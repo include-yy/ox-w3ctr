@@ -1,83 +1,8 @@
 /*
- * get from https://github.com/w3c/tr-design/blob/gh-pages/src/base.css
- * commit: https://github.com/w3c/tr-design/commit/914ccdd066f0e8dc77611a903b9f0c3f7c2561b3
- * date: 2024-04-18 17:59 steal by <include-yy yy@egh0bww1.com>
-*/
-
-/******************************************************************************
- *                   Style sheet for the W3C specifications                   *
- *
- * Special classes handled by this style sheet include:
- *
- * Indices
- *   - .toc for the Table of Contents (<ol class="toc">)
- *     + <span class="secno"> for the section numbers
- *   - #toc for the Table of Contents (<nav id="toc">)
- *   - ul.index for Indices (<a href="#ref">term</a><span>, in §N.M</span>)
- *   - table.index for Index Tables (e.g. for properties or elements)
- *
- * Structural Markup
- *   - table.data for general data tables
- *     -> use 'scope' attribute, <colgroup>, <thead>, and <tbody> for best results !
- *     -> use <table class='complex data'> for extra-complex tables
- *     -> use <td class='long'> for paragraph-length cell content
- *     -> use <td class='pre'> when manual line breaks/indentation would help readability
- *   - dl.switch for switch statements
- *   - ol.algorithm for algorithms (helps to visualize nesting)
- *   - .figure and .caption (HTML4) and figure and figcaption (HTML5)
- *     -> .sidefigure for right-floated figures
- *   - ins/del
- *     -> ins/del[cite] for candidate and proposed changes (amendments)
- *
- * Code
- *   - pre and code
- *
- * Special Sections
- *   - .note       for informative notes             (div, p, span, aside, details)
- *   - .example    for informative examples          (div, p, pre, span)
- *   - .issue      for issues                        (div, p, span)
- *   - .advisement for loud normative statements     (div, p, strong)
- *   - .annoying-warning for spec obsoletion notices (div, aside, details)
- *   - .correction for "candidate corrections"       (div, aside, details, section)
- *   - .addition   for "candidate additions"         (div, aside, details, section)
- *   - .correction.proposed for "proposed corrections" (div, aside, details, section)
- *   - .addition.proposed   for "proposed additions"   (div, aside, details, section)
- *
- * Definition Boxes
- *   - pre.def   for WebIDL definitions
- *   - table.def for tables that define other entities (e.g. CSS properties)
- *   - dl.def    for definition lists that define other entitles (e.g. HTML elements)
- *
- * Numbering
- *   - .secno for section numbers in .toc and headings (<span class='secno'>3.2</span>)
- *   - .marker for source-inserted example/figure/issue numbers (<span class='marker'>Issue 4</span>)
- *   - ::before styled for CSS-generated issue/example/figure numbers:
- *     -> Documents wishing to use this only need to add
- *        figcaption::before,
- *        .caption::before { content: "Figure "  counter(figure) " ";  }
- *        .example::before { content: "Example " counter(example) " "; }
- *        .issue::before   { content: "Issue "   counter(issue) " ";   }
- *
- * Header Stuff (ignore, just don't conflict with these classes)
- *   - .head for the header
- *   - .copyright for the copyright
- *
- * Outdated warning for old specs
- *
- * Miscellaneous
- *   - .overlarge for things that should be as wide as possible, even if
- *     that overflows the body text area. This can be used on an item or
- *     on its container, depending on the effect desired.
- *     Note that this styling basically doesn't help at all when printing,
- *     since A4 paper isn't much wider than the max-width here.
- *     It's better to design things to fit into a narrower measure if possible.
- *
- *   - js-added ToC jump links (see fixup.js)
- *
- *   - .uname and .codepoint for character names and examples
- *
- ******************************************************************************/
-
+ * Pruned W3C TR stylesheet for ox-w3ctr.
+ * Base: w3c/tr-design (base.css + dark.css), Bikeshed selflinks.css & counters,
+ * ReSpec .warning box, plus ox-w3ctr layout and fontify palette.
+ */
 
 /******************************************************************************/
 /*                                  Colors                                    */
@@ -87,23 +12,6 @@
 :root {
 	--text: black;
 	--bg: white;
-
-	/* Absolute URLs due to https://bugs.webkit.org/show_bug.cgi?id=230243 */
-	/*
-	--unofficial-watermark: url(https://www.w3.org/StyleSheets/TR/2021/logos/UD-watermark-light-unofficial.svg);
-	--draft-watermark: url(https://www.w3.org/StyleSheets/TR/2021/logos/UD-watermark-light-draft.svg);
-	*/
-
-	--logo-bg: #1a5e9a;
-	--logo-active-bg: #c00;
-	--logo-text: white;
-
-	--tocnav-normal-text: #707070;
-	--tocnav-normal-bg: var(--bg);
-	--tocnav-hover-text: var(--tocnav-normal-text);
-	--tocnav-hover-bg: #f8f8f8;
-	--tocnav-active-text: #c00;
-	--tocnav-active-bg: var(--tocnav-normal-bg);
 
 	--tocsidebar-text: var(--text);
 	--tocsidebar-bg: #f7f8f9;
@@ -133,6 +41,8 @@
 	--a-hover-bg: rgba(75%, 75%, 75%, .25);
 	--a-active-text: #c00;
 	--a-active-underline: #c00;
+
+	--src-bg: rgba(0, 0, 0, 0.03);
 
 	--blockquote-border: silver;
 	--blockquote-bg: transparent;
@@ -164,9 +74,10 @@
 	--amendment-text: var(--text);
 	--amendmentheading-text: #220066;
 
-	--warning-border: red;
-	--warning-bg: hsla(40,100%,50%,0.95);
+	--warning-border: #f11;
+	--warning-bg: #fbe9e9;
 	--warning-text: var(--text);
+	--warningheading-text: #831616;
 
 	--def-border: #8ccbf2;
 	--def-bg: #def;
@@ -179,14 +90,95 @@
 
 	--indextable-hover-text: black;
 	--indextable-hover-bg: #f7f8f9;
+}
 
-	--outdatedspec-bg: rgba(0, 0, 0, .5);
-	--outdatedspec-text: black;
-	--outdated-bg: maroon;
-	--outdated-text: white;
-	--outdated-shadow: red;
+@media (prefers-color-scheme: dark) {
+	:root {
+		--text: #ddd;
+		--bg: black;
 
-	--editedrec-bg: darkorange;
+		--tocsidebar-text: var(--text);
+		--tocsidebar-bg: #080808;
+		--tocsidebar-shadow: rgba(255,255,255,.1);
+		--tocsidebar-heading-text: hsla(203,20%,40%,.7);
+
+		--toclink-text: var(--text);
+		--toclink-underline: #6af;
+		--toclink-visited-text: var(--toclink-text);
+		--toclink-visited-underline: #054572;
+
+		--heading-text: #8af;
+
+		--hr-text: var(--text);
+
+		--algo-border: #456;
+
+		--del-text: #f44;
+		--del-bg: transparent;
+		--ins-text: #4a4;
+		--ins-bg: transparent;
+
+		--a-normal-text: #6af;
+		--a-normal-underline: #555;
+		--a-visited-text: var(--a-normal-text);
+		--a-visited-underline: var(--a-normal-underline);
+		--a-hover-bg: rgba(25%, 25%, 25%, .2);
+		--a-active-text: #f44;
+		--a-active-underline: var(--a-active-text);
+
+		--borderedblock-bg: rgba(255, 255, 255, .05);
+		--src-bg: var(--borderedblock-bg);
+
+		--blockquote-border: silver;
+		--blockquote-bg: var(--borderedblock-bg);
+		--blockquote-text: currentcolor;
+
+		--issue-border: #e05252;
+		--issue-bg: var(--borderedblock-bg);
+		--issue-text: var(--text);
+		--issueheading-text: hsl(0deg, 70%, 70%);
+
+		--example-border: hsl(50deg, 90%, 60%);
+		--example-bg: var(--borderedblock-bg);
+		--example-text: var(--text);
+		--exampleheading-text: hsl(50deg, 70%, 70%);
+
+		--note-border: hsl(120deg, 100%, 35%);
+		--note-bg: var(--borderedblock-bg);
+		--note-text: var(--text);
+		--noteheading-text: hsl(120, 70%, 70%);
+		--notesummary-underline: silver;
+
+		--advisement-border: orange;
+		--advisement-bg: #222218;
+		--advisement-text: var(--text);
+		--advisementheading-text: #f84;
+
+		--amendment-border: #330099;
+		--amendment-bg: #080010;
+		--amendment-text: var(--text);
+		--amendmentheading-text: #cc00ff;
+
+		--warning-border: #f44;
+		--warning-bg: rgba(255, 68, 68, .12);
+		--warning-text: var(--text);
+		--warningheading-text: hsl(0deg, 70%, 70%);
+
+		--def-border: #8ccbf2;
+		--def-bg: #080818;
+		--def-text: var(--text);
+		--defrow-border: #136;
+
+		--datacell-border: silver;
+
+		--indexinfo-text: #aaa;
+
+		--indextable-hover-text: var(--text);
+		--indextable-hover-bg: #181818;
+	}
+	/* In case a transparent-bg image doesn't expect to be on a dark bg,
+	   which is quite common in practice... */
+	img { background: white; }
 }
 
 /******************************************************************************/
@@ -200,7 +192,7 @@
 		max-width: 50em;             /* limit line length to 50em for readability   */
 		margin: 0 auto 4em;          /* center text within page, space for footers  */
 		padding: 1.6em 1.5em 0 50px; /* assume 16px font size for downlevel clients */
-		padding: 1.6em 1.5em 0 calc(26px + 1.5em); /* leave space for status flag   */
+		padding: 1.6em 1.5em 0 calc(26px + 1.5em); /* leave space for self-links    */
 
 		/* Typography */
 		line-height: 1.5;
@@ -244,169 +236,13 @@
 		color: var(--heading-text);
 	}
 
-/** W3C Logo ******************************************************************/
-
-	.head p:not(.copyright):first-child {
-		margin: 0;
-	}
-
-	.head p:not(.copyright):first-child > a,
-	.head > a:first-child {
-		float: right;
-		margin: 0.4rem 0 0.2rem .4rem;
-	}
-
-	.head img[src*="logos/W3C"] {
-		display: block;
-		border: solid #1a5e9a;
-		border: solid var(--logo-bg);
-		border-width: .65rem .7rem .6rem;
-		border-radius: .4rem;
-		background: #1a5e9a;
-		background: var(--logo-bg);
-		color: white;
-		color: var(--logo-text);
-		font-weight: bold;
-	}
-
-	.head a:hover > img[src*="logos/W3C"],
-	.head a:focus > img[src*="logos/W3C"] {
-		opacity: .8;
-	}
-
-	.head a:active > img[src*="logos/W3C"] {
-		background: #c00;
-		background: var(--logo-active-bg);
-		border-color: #c00;
-		border-color: var(--logo-active-bg);
-	}
-
-	/* see also additional rules in Link Styling section */
-
 /** Copyright *****************************************************************/
 
 	p.copyright,
 	p.copyright small { font-size: small; }
 
-/** Back to Top / ToC Toggle **************************************************/
+/** ToC Sidebar (wide screens, pure CSS) **************************************/
 
-	@media print {
-		#toc-nav {
-			display: none;
-		}
-	}
-	@media not print {
-		#toc-nav {
-			position: fixed;
-			z-index: 3;
-			bottom: 0; left: 0;
-			margin: 0;
-			min-width: 1.33em;
-			border-top-right-radius: 2rem;
-			box-shadow: 0 0 2px;
-			font-size: 1.5em;
-		}
-		#toc-nav > a {
-			display: block;
-			white-space: nowrap;
-
-			height: 1.33em;
-			padding: .1em 0.3em;
-			margin: 0;
-
-			box-shadow: 0 0 2px;
-			border: none;
-			border-top-right-radius: 1.33em;
-
-			color: #707070;
-			color: var(--tocnav-normal-text);
-			background: white;
-			background: var(--tocnav-normal-bg);
-		}
-		#toc-nav > a:hover,
-		#toc-nav > a:focus {
-			color: black;
-			color: var(--tocnav-hover-text);
-			background: #f8f8f8;
-			background: var(--tocnav-hover-bg);
-		}
-		#toc-nav > a:active {
-			color: #c00;
-			color: var(--tocnav-active-text);
-			background: white;
-			background: var(--tocnav-active-bg);
-		}
-
-		#toc-nav > #toc-jump,
-		#toc-nav > #toc-toggle {
-			padding-bottom: 2em;
-			margin-bottom: -1.9em;
-		}
-
-		/* statusbar gets in the way on keyboard focus; remove once browsers fix */
-		#toc-nav > a[href="#toc"]:not(:hover):focus:last-child {
-			padding-bottom: 1.5rem;
-		}
-
-		#toc-nav:not(:hover) > a:not(:focus) > span + span {
-			/* Ideally this uses :focus-within on #toc-nav */
-			display: none;
-		}
-		#toc-nav > a > span + span {
-			padding-right: 0.2em;
-		}
-	}
-
-/** ToC Sidebar ***************************************************************/
-
-	/* Floating sidebar */
-	@media screen {
-		body.toc-sidebar #toc {
-			position: fixed;
-			top: 0; bottom: 0;
-			left: 0;
-			width: 23.5em;
-			max-width: 80%;
-			max-width: calc(100% - 2em - 26px);
-			overflow: auto;
-			padding: 0 1em;
-			padding-left: 42px;
-			padding-left: calc(1em + 26px);
-			color: black;
-			color: var(--tocsidebar-text);
-			background: inherit;
-			background-color: #f7f8f9;
-			background-color: var(--tocsidebar-bg);
-			z-index: 1;
-			box-shadow: -.1em 0 .25em rgba(0,0,0,.1) inset;
-			box-shadow: -.1em 0 .25em var(--tocsidebar-shadow) inset;
-		}
-		body.toc-sidebar #toc h2 {
-			margin-top: .8rem;
-			font-variant: small-caps;
-			font-variant: all-small-caps;
-			text-transform: lowercase;
-			font-weight: bold;
-			color: gray;
-			color: hsla(203,20%,40%,.7);
-			color: var(--tocsidebar-heading-text);
-		}
-		body.toc-sidebar #toc-jump:not(:focus) {
-			width: 0;
-			height: 0;
-			padding: 0;
-			position: absolute;
-			overflow: hidden;
-		}
-	}
-	/* Hide main scroller when only the ToC is visible anyway */
-	@media screen and (max-width: 28em) {
-		body.toc-sidebar {
-			overflow: hidden;
-		}
-	}
-
-	/* Sidebar with its own space */
 	@media screen and (min-width: 78em) {
 		body:not(.toc-inline) #toc {
 			position: fixed;
@@ -436,22 +272,12 @@
 			color: hsla(203,20%,40%,.7);
 			color: var(--tocsidebar-heading-text);
 		}
-
-		body:not(.toc-inline) {
+		body:not(.toc-inline):has(#toc) {
 			padding-left: 29em;
-		}
-		/* See also Overflow section at the bottom */
-
-		body:not(.toc-inline) #toc-jump:not(:focus) {
-			width: 0;
-			height: 0;
-			padding: 0;
-			position: absolute;
-			overflow: hidden;
 		}
 	}
 	@media screen and (min-width: 90em) {
-		body:not(.toc-inline) {
+		body:not(.toc-inline):has(#toc) {
 			margin: 0 4em;
 		}
 	}
@@ -552,43 +378,40 @@
 	/* Style for algorithms */
 	ol.algorithm ol:not(.algorithm),
 	.algorithm > ol ol:not(.algorithm) {
-	 border-left: 0.5em solid #def;
-	 border-left: 0.5em solid var(--algo-border);
+		border-left: 0.5em solid #def;
+		border-left: 0.5em solid var(--algo-border);
 	}
 
 	/* Style for switch/case <dl>s */
 	dl.switch > dd > ol.only {
-	 margin-left: 0;
+		margin-left: 0;
 	}
 	dl.switch > dd > ol.algorithm {
-	 margin-left: -2em;
+		margin-left: -2em;
 	}
 	dl.switch {
-	 padding-left: 2em;
+		padding-left: 2em;
 	}
 	dl.switch > dt {
-	 margin-top: 1em;
+		margin-top: 1em;
 	}
 	dl.switch > dt + dt {
-	 margin-top: 0;
+		margin-top: 0;
 	}
-
-	/* For older browsers */
 	dl.switch > dt::before {
-	 content: '\21AA';
-	 padding: 0 0.5em 0 0;
-	 display: inline-block;
-	 width: 1em;
-	 text-align: right;
-	 line-height: 0.5em;
+		content: '\21AA';
+		padding: 0 0.5em 0 0;
+		display: inline-block;
+		width: 1em;
+		text-align: right;
+		line-height: 0.5em;
 	}
 	dl.switch > dt {
-	 text-indent: -1.5em;
+		text-indent: -1.5em;
 	}
 	:where(dl.switch > dt > *) {
 		text-indent: 0; /* break inheritance on e.g. list children */
 	}
-	/* Undo above styling and use list-style for proper bullets */
 	@supports (list-style: "\21AA  ") {
 		dl.switch > dt {
 			display: list-item;
@@ -602,22 +425,19 @@
 		}
 	}
 
-
-/** Terminology Markup ********************************************************/
-
-
 /******************************************************************************/
 /*                                 Inline Markup                              */
 /******************************************************************************/
 
 /** Terminology Markup ********************************************************/
+
 	dfn   { /* Defining instance */
 		font-weight: bolder;
 	}
 	a > i { /* Instance of term */
 		font-style: normal;
 	}
-	dt dfn code, code.idl {
+	dt dfn code {
 		font-size: inherit;
 	}
 	dfn var {
@@ -641,28 +461,10 @@
 		text-decoration: underline;
 		text-decoration-style: dashed;
 	}
-	ins:not(#dontusethisid) *,
-	del:not(#dontusethisid) * {
+	ins *,
+	del * {
 		color: inherit;
 	}
-	ins:not([hidden]).diff-inactive,
-	del:not([hidden]).diff-inactive {
-		all: unset;
-	}
-	ins:not(.diff-inactive) *,
-	del:not(.diff-inactive) * {
-		color: inherit;
-	}
-
-	/* for amendments (candidate/proposed changes) */
-	.amendment ins, .correction ins, .addition ins,
-	ins[cite] { text-decoration-style: dotted; }
-	.amendment del, .correction del, .addition del,
-	del[cite] { text-decoration-style: dotted; }
-	.amendment.proposed ins, .correction.proposed ins, .addition.proposed ins,
-	ins[cite].proposed { text-decoration-style: double; }
-	.amendment.proposed del, .correction.proposed del, .addition.proposed del,
-	del[cite].proposed { text-decoration-style: double; }
 
 /** Miscellaneous improvements to inline formatting ***************************/
 
@@ -674,8 +476,6 @@
 /******************************************************************************/
 /*                                    Code                                    */
 /******************************************************************************/
-
-/** General monospace/pre rules ***********************************************/
 
 	pre, code, samp {
 		font-family: Menlo, Consolas, "DejaVu Sans Mono", Monaco, monospace;
@@ -700,15 +500,18 @@
 		overflow: auto;
 	}
 
-/** Inline Code fragments *****************************************************/
-
-  /* Do something nice. */
+	pre > code {
+		display: block;
+		padding: 1em;
+		margin: .5em 0;
+		overflow: auto;
+		border-radius: 0;
+		background: var(--src-bg);
+	}
 
 /******************************************************************************/
 /*                                    Links                                   */
 /******************************************************************************/
-
-/** General Hyperlinks ********************************************************/
 
 	/* We hyperlink a lot, so make it less intrusive */
 	a[href] {
@@ -738,52 +541,35 @@
 		text-decoration-color: var(--a-active-underline);
 	}
 
-	/* Backout above styling for W3C logo */
-	.head p:not(.copyright):first-child > a,
-	.head > a:first-child {
-		border: none;
-		text-decoration: none;
-		background: transparent;
-	}
-
 /******************************************************************************/
 /*                                    Images                                  */
 /******************************************************************************/
 
 	img {
 		border-style: none;
+		max-width: 100%;
+		height: auto;
 	}
 
-	/* For autogen numbers, add
-	   .caption::before, figcaption::before { content: "Figure " counter(figure) ". "; }
-	*/
-
-	figure, .figure, .sidefigure {
+	figure, .figure {
 		page-break-inside: avoid;
 		text-align: center;
 		margin: 2.5em 0;
 	}
-	.figure img,    .sidefigure img,    figure img,
-	.figure object, .sidefigure object, figure object,
-        .figure svg,    .sidefigure svg,    figure svg {
+	.figure img,    figure img,
+	.figure object, figure object,
+	.figure svg,    figure svg {
 		max-width: 100%;
 		margin: auto;
 		height: auto;
 	}
-	.figure pre, .sidefigure pre, figure pre {
+	.figure pre, figure pre {
 		text-align: left;
 		display: table;
 		margin: 1em auto;
 	}
 	.figure table, figure table {
 		margin: auto;
-	}
-	@media screen and (min-width: 20em) {
-		.sidefigure {
-			float: right;
-			width: 50%;
-			margin: 0 0 0.5em 0.5em;
-		}
 	}
 	.caption, figcaption, caption {
 		font-style: italic;
@@ -818,6 +604,7 @@
 
 	.note  > p:first-child,
 	.issue > p:first-child,
+	.warning > p:first-child,
 	blockquote > :first-child,
 	.amendment > p:first-child,
 	.correction > p:first-child,
@@ -826,6 +613,7 @@
 	}
 	.note  > p:last-child,
 	.issue > p:last-child,
+	.warning > p:last-child,
 	blockquote > :last-child,
 	.amendment > p:last-child,
 	.correction > p:last-child,
@@ -850,6 +638,13 @@
 	.example::before, .example > .marker {
 		display: block;
 		padding-right: 0em;
+	}
+
+	details:not([hidden]) {
+		display: block;
+	}
+	summary {
+		font-weight: bolder;
 	}
 
 /** Blockquotes ***************************************************************/
@@ -877,8 +672,6 @@
 		color: #831616;
 		color: var(--issueheading-text);
 	}
-	/* Add .issue::before { content: "Issue " counter(issue) " "; } for autogen numbers,
-	   or use class="marker" to mark up the issue number in source. */
 
 /** Example *******************************************************************/
 
@@ -897,8 +690,6 @@
 		color: #574b0f;
 		color: var(--exampleheading-text);
 	}
-	/* Add .example::before { content: "Example " counter(example) " "; } for autogen numbers,
-	   or use class="marker" to mark up the example number in source. */
 
 /** Non-normative Note ********************************************************/
 
@@ -917,8 +708,6 @@
 		color: hsl(120, 70%, 22%);
 		color: var(--noteheading-text);
 	}
-	/* Add .note::before { content: "Note "; } for autogen label,
-	   or use class="marker" to mark up the label in source. */
 
 	details.note[open] > summary {
 		border-bottom: 1px silver solid;
@@ -926,7 +715,6 @@
 	}
 
 /** Advisement Box ************************************************************/
-	/*  for attention-grabbing normative statements */
 
 	.advisement {
 		border-color: orange;
@@ -946,17 +734,37 @@
 		color: var(--advisementheading-text);
 	}
 
-/** Amendment Box *************************************************************/
+/** Warning Box (from ReSpec) *************************************************/
+
+	.warning {
+		padding: .5em;
+		margin: 1em auto;
+		border: .2em solid var(--warning-border);
+		background: var(--warning-bg);
+		color: var(--warning-text);
+		page-break-inside: avoid;
+	}
+	.warning:not(.no-marker)::before,
+	.warning > .marker {
+		color: var(--warningheading-text);
+		font-weight: bold;
+		display: block;
+	}
+	.warning:not(.no-marker)::before {
+		content: "\26A0  Warning";
+	}
+	span.warning {
+		padding: .1em .5em .15em;
+	}
+
+/** Amendment / Correction / Addition Box *************************************/
 
 	.amendment, .correction, .addition {
 		border-color: #330099;
 		border-color: var(--amendment-border);
 		background: #F5F0FF;
 		background: var(--amendment-bg);
-	}
-	.amendment.proposed, .correction.proposed, .addition.proposed {
-		border-style: solid;
-		border-block-width: 0.25em;
+		color: var(--amendment-text);
 	}
 	.amendment::before, .amendment > .marker,
 	details.amendment > summary::before, details.amendment > summary > .marker,
@@ -966,56 +774,6 @@
 	details.addition > summary::before, details.addition > summary > .marker {
 		color: #220066;
 		color: var(--amendmentheading-text);
-	}
-	.amendment.proposed::before, .amendment.proposed > .marker,
-	details.amendment.proposed > summary::before, details.amendment.proposed > summary > .marker,
-	.correction.proposed::before, .correction.proposed > .marker,
-	details.correction.proposed > summary::before, details.correction.proposed > summary > .marker,
-	.addition.proposed::before, .addition.proposed > .marker,
-	details.addition.proposed > summary::before, details.addition.proposed > summary > .marker {
-		font-weight: bold;
-	}
-
-/** Spec Obsoletion Notice ****************************************************/
-	/* obnoxious obsoletion notice for older/abandoned specs. */
-
-	details:not([hidden]) {
-		display: block;
-	}
-	summary {
-		font-weight: bolder;
-	}
-
-	.annoying-warning:not(details),
-	details.annoying-warning:not([open]) > summary,
-	details.annoying-warning[open] {
-		background: hsla(40,100%,50%,0.95);
-		background: var(--warning-bg);
-		color: black;
-		color: var(--warning-text);
-		padding: .75em 1em;
-		border: red;
-		border: var(--warning-border);
-		border-style: solid none;
-		box-shadow: 0 2px 8px black;
-		text-align: center;
-	}
-	.annoying-warning :last-child {
-		margin-bottom: 0;
-	}
-
-@media not print {
-	details.annoying-warning[open] {
-		position: fixed;
-		left: 0;
-		right: 0;
-		bottom: 2em;
-		z-index: 1000;
-	}
-}
-
-	details.annoying-warning:not([open]) > summary {
-		text-align: center;
 	}
 
 /** Entity Definition Boxes ***************************************************/
@@ -1068,12 +826,10 @@
 		width: 3em;
 	}
 
-	/* For when values are extra-complex and need formatting for readability */
 	table td.pre {
 		white-space: pre-wrap;
 	}
 
-	/* A footnote at the bottom of a def table */
 	table.def td.footnote {
 		padding-top: 0.6em;
 	}
@@ -1086,17 +842,6 @@
 	}
 
 /** Data tables (and properly marked-up index tables) *************************/
-	/*
-		 <table class="data"> highlights structural relationships in a table
-		 when correct markup is used (e.g. thead/tbody, th vs. td, scope attribute)
-
-		 Use class="complex data" for particularly complicated tables --
-		 (This will draw more lines: busier, but clearer.)
-
-		 Use class="long" on table cells with paragraph-like contents
-		 (This will adjust text alignment accordingly.)
-		 Alternately use class="longlastcol" on tables, to have the last column assume "long".
-	*/
 
 	table {
 		word-wrap: normal;
@@ -1165,66 +910,25 @@
 
 	table.data.longlastcol td:last-child,
 	table.data td.long {
-	 vertical-align: baseline;
-	 text-align: left;
+		vertical-align: baseline;
+		text-align: left;
 	}
 
 	table.data img {
 		vertical-align: middle;
 	}
 
-
-/*
-Alternate table alignment rules
-
-	table.data,
-	table.index {
-		text-align: center;
-	}
-
-	table.data  thead th[scope="row"],
-	table.index thead th[scope="row"] {
-		text-align: right;
-	}
-
-	table.data  tbody th:first-child,
-	table.index tbody th:first-child  {
-		text-align: right;
-	}
-
-Possible extra rowspan handling
-
-	table.data  tbody th[rowspan]:not([rowspan='1']),
-	table.index tbody th[rowspan]:not([rowspan='1']),
-	table.data  tbody td[rowspan]:not([rowspan='1']),
-	table.index tbody td[rowspan]:not([rowspan='1']) {
-		border-left: 1px solid silver;
-	}
-
-	table.data  tbody th[rowspan]:first-child,
-	table.index tbody th[rowspan]:first-child,
-	table.data  tbody td[rowspan]:first-child,
-	table.index tbody td[rowspan]:first-child{
-		border-left: 0;
-		border-right: 1px solid silver;
-	}
-*/
-
 /******************************************************************************/
 /*                                  Indices                                   */
 /******************************************************************************/
-
 
 /** Table of Contents *********************************************************/
 
 	.toc a {
 		color: black;
 		color: var(--toclink-text);
-		/* More spacing; use padding to make it part of the click target. */
 		padding: 0.1rem 1px 0;
-		/* Larger, more consistently-sized click target */
 		display: block;
-		/* Switch to using border-bottom */
 		text-decoration: none;
 		border-bottom: 3px solid transparent;
 		margin-bottom: -2px;
@@ -1248,16 +952,14 @@ Possible extra rowspan handling
 	}
 
 	.toc, .toc ol, .toc ul, .toc li {
-		list-style: none; /* Numbers must be inlined into source */
-		/* because generated content isn't search/selectable and markers can't do multilevel yet */
+		list-style: none;
 		margin:  0;
 		padding: 0;
 	}
 	.toc {
-		line-height: 1.1em; /* consistent spacing */
+		line-height: 1.1em;
 	}
 
-	/* ToC not indented until third level, but font style & margins show hierarchy */
 	.toc > li             { font-weight: bold;   }
 	.toc > li li          { font-weight: normal; }
 	.toc > li li li       { font-size:   95%;    }
@@ -1268,7 +970,6 @@ Possible extra rowspan handling
 	.toc > li li          { margin: 0.3rem 0;    }
 	.toc > li li li       { margin-left: 2rem;   }
 
-	/* Section numbers in a column of their own */
 	.toc .secno {
 		float: left;
 		width: 4rem;
@@ -1287,7 +988,6 @@ Possible extra rowspan handling
 	.toc > li li li li .secno    { margin-left: -9rem; }
 	.toc > li li li li li .secno { margin-left: -11rem; }
 
-	/* Tighten up indentation in narrow ToCs */
 	@media (max-width: 30em) {
 		:not(li) > .toc              { margin-left:  4rem; }
 		.toc .secno                  { margin-left: -4rem; }
@@ -1304,28 +1004,19 @@ Possible extra rowspan handling
 		body:not(.toc-inline) .toc > li li li li .secno    { margin-left: -6rem; }
 		body:not(.toc-inline) .toc > li li li li li .secno { margin-left: -7rem; }
 	}
-	body.toc-sidebar #toc :not(li) > .toc              { margin-left:  4rem; }
-	body.toc-sidebar #toc .toc .secno                  { margin-left: -4rem; }
-	body.toc-sidebar #toc .toc > li li li              { margin-left:  1rem; }
-	body.toc-sidebar #toc .toc > li li li .secno       { margin-left: -5rem; }
-	body.toc-sidebar #toc .toc > li li li li .secno    { margin-left: -6rem; }
-	body.toc-sidebar #toc .toc > li li li li li .secno { margin-left: -7rem; }
 
 	.toc li {
 		clear: both;
 	}
 
-
 /** Index *********************************************************************/
 
-	/* Index Lists: Layout */
 	ul.index       { margin-left: 0; columns: 15em; text-indent: 1em hanging; }
 	ul.index li    { margin-left: 0; list-style: none; break-inside: avoid; }
 	ul.index li li { margin-left: 1em; }
 	ul.index dl    { margin-top: 0; }
-	ul.index dt    { margin: .2em 0 .2em 20px;}
-	ul.index dd    { margin: .2em 0 .2em 40px;}
-	/* Index Lists: Typography */
+	ul.index dt    { margin: .2em 0 .2em 20px; }
+	ul.index dd    { margin: .2em 0 .2em 40px; }
 	ul.index ul,
 	ul.index dl { font-size: smaller; }
 	@media not print {
@@ -1340,8 +1031,7 @@ Possible extra rowspan handling
 		}
 	}
 
-/** Index Tables *****************************************************/
-	/* See also the data table styling section, which this effectively subclasses */
+/** Index Tables **************************************************************/
 
 	table.index {
 		font-size: small;
@@ -1364,118 +1054,20 @@ Possible extra rowspan handling
 		background: var(--indextable-hover-bg);
 	}
 
-	/* The link in the first column in the property table (formerly a TD) */
 	table.index th:first-child a {
 		font-weight: bold;
 	}
-
-/** Unicode characters and character sequences *******************************/
-
-	.codepoint bdi {
-		line-height: 1em;
-		font-size: 1.25em;
-		padding-inline: 0.25em;
-	}
-
-	.codepoint img {
-		height: 2em;
-		margin-inline: 0.25em;
-		vertical-align: bottom;
-	}
-
-	.uname {
-		font-family: Arial, monospace;
-		font-size: 0.75em;
-		letter-spacing: 0.03em;
-		color: brown;
-	}
-
-/** Outdated warning **********************************************************/
-
-.outdated-spec {
-	color: black;
-	color: var(--outdatedspec-text);
-	background-color: rgba(0,0,0,0.5);
-	background-color: var(--outdatedspec-bg);
-}
-
-.outdated-warning {
-	position: fixed;
-	bottom: 50%;
-	left: 0;
-	right: 0;
-	margin: 0 auto;
-	width: 50%;
-	background: maroon;
-	background: var(--outdated-bg);
-	color: white;
-	color: var(--outdated-text);
-	border-radius: 1em;
-	box-shadow: 0 0 1em red;
-	box-shadow: 0 0 1em var(--outdated-shadow);
-	padding: 2em;
-	text-align: center;
-	z-index: 2;
-}
-
-.outdated-warning a {
-	color: currentcolor;
-	background: transparent;
-}
-
-.edited-rec-warning {
-	background: darkorange;
-	background: var(--editedrec-bg);
-	box-shadow: 0 0 1em;
-}
-
-.outdated-warning button {
-	position: absolute;
-	top: 0;
-	right:0;
-	margin: 0;
-	border: 0;
-	padding: 0.25em 0.5em;
-	background: transparent;
-	color: white;
-	color: var(--outdated-text);
-	font:1em sans-serif;
-	text-align:center;
-}
-
-.outdated-warning span {
-	display: block;
-}
-
-.outdated-collapsed {
-	bottom: 0;
-	border-radius: 0;
-	width: 100%;
-	padding: 0;
-}
 
 /******************************************************************************/
 /*                                    Print                                   */
 /******************************************************************************/
 
 	@media print {
-		/* Pages have their own margins. */
 		html {
 			margin: 0;
 		}
-		/* Serif for print. */
 		body {
 			font-family: serif;
-		}
-
-		.outdated-warning {
-			position: absolute;
-			border-style: solid;
-			border-color: red;
-		}
-
-		.outdated-warning input {
-			display: none;
 		}
 	}
 	@page {
@@ -1483,38 +1075,19 @@ Possible extra rowspan handling
 	}
 
 /******************************************************************************/
-/*                                    Legacy                                  */
-/******************************************************************************/
-
-	/* This rule is inherited from past style sheets. No idea what it's for. */
-	.hide { display: none; }
-
-
-
-/******************************************************************************/
 /*                             Overflow Control                               */
 /******************************************************************************/
 
-	.figure .caption, .sidefigure .caption, figcaption {
-		/* in case figure is overlarge, limit caption to 50em */
+	.figure .caption, figcaption {
 		max-width: 50rem;
 		margin-left: auto;
 		margin-right: auto;
 	}
 	.overlarge {
-		/* Magic to create good item positioning:
-		   "content column" is 50ems wide at max; less on smaller screens.
-		   Extra space (after ToC + content) is empty on the right.
-
-		   1. When item < content column, centers item in column.
-		   2. When content < item < available, left-aligns.
-		   3. When item > available, fills available and is scrollable.
-		*/
 		display: grid;
 		grid-template-columns: minmax(0, 50em);
 	}
 	.overlarge > table {
-		/* limit preferred width of table */
 		max-width: 50em;
 		margin-left: auto;
 		margin-right: auto;
@@ -1527,14 +1100,12 @@ Possible extra rowspan handling
 		}
 	}
 	@media screen and (min-width: 78em) {
-		body:not(.toc-inline) .overlarge {
-			/* 30.5em body padding 50em content area */
+		body:not(.toc-inline):has(#toc) .overlarge {
 			margin-right: calc(40em - 50vw) !important;
 		}
 	}
 	@media screen and (min-width: 90em) {
-		body:not(.toc-inline) .overlarge {
-			/* 4em html margin 30.5em body padding 50em content area */
+		body:not(.toc-inline):has(#toc) .overlarge {
 			margin-right: calc(84.5em - 100vw) !important;
 		}
 	}
@@ -1542,286 +1113,75 @@ Possible extra rowspan handling
 	@media not print {
 		.overlarge {
 			overflow-x: auto;
-			/* See Lea Verou's explanation background-attachment:
-			 * http://lea.verou.me/2012/04/background-attachment-local/
-			 *
-			background: top left  / 4em 100% linear-gradient(to right,  #ffffff, rgba(255, 255, 255, 0)) local,
-			            top right / 4em 100% linear-gradient(to left, #ffffff, rgba(255, 255, 255, 0)) local,
-			            top left  / 1em 100% linear-gradient(to right,  #c3c3c5, rgba(195, 195, 197, 0)) scroll,
-			            top right / 1em 100% linear-gradient(to left, #c3c3c5, rgba(195, 195, 197, 0)) scroll,
-			            white;
-			background-repeat: no-repeat;
-			*/
 		}
 	}
 
 /******************************************************************************/
-/*                             Dark mode toggle                               */
+/*                           Counters & Self-links                            */
 /******************************************************************************/
 
-	#toc-theme-toggle input {
+	.issue:not(.no-marker)::before   { content: "Issue " counter(issue) " "; }
+	.example:not(.no-marker)::before { content: "Example " counter(example) " "; }
+	.note:not(.no-marker)::before    { content: "Note "; }
+	figcaption:not(.no-marker)::before,
+	.caption:not(.no-marker)::before { content: "Figure " counter(figure) " "; }
+
+	/* Bikeshed selflinks.css subset */
+	.heading, .issue, .note, .example {
+		position: relative;
+	}
+	a.self-link {
 		position: absolute;
-		clip: rect(1px, 1px, 1px, 1px);
-		clip-path: inset(0px 0px 99.9% 99.9%);
-		overflow: hidden;
-		height: 1px;
-		width: 1px;
-		padding: 0;
-		border: 0;
+		top: 0;
+		left: calc(-1 * (3.5rem - 26px));
+		width: calc(3.5rem - 26px);
+		height: 2em;
+		text-align: center;
+		border: none;
+		text-decoration: none;
+		color: inherit;
+		transition: opacity .2s;
+		opacity: .5;
+	}
+	a.self-link:hover,
+	a.self-link:focus {
+		opacity: 1;
+		text-decoration: none;
+	}
+	.heading > a.self-link {
+		font-size: 83%;
+	}
+	.example > a.self-link,
+	.note > a.self-link,
+	.issue > a.self-link {
+		/* These blocks are overflow:auto, so positioning outside doesn't work. */
+		left: auto;
+		right: 0;
+	}
+	a.self-link::before            { content: "¶"; }
+	.heading > a.self-link::before { content: "§"; }
+
+/******************************************************************************/
+/*                              Org-mode extras                               */
+/******************************************************************************/
+
+	#navbar {
+		position: fixed;
+		z-index: 3;
+		top: 0; right: 0.5em;
+		margin: 0;
+		min-height: 1.5em;
+		font-size: 1.5em;
+	}
+	#navbar > a {
+		padding: .1em 0.25em;
+		margin: 0;
+		border: none;
 	}
 
-	#toc-theme-toggle img {
-		background-color: transparent;
-        }
-
-	#toc-theme-toggle span {
-		padding: 5px;
-		border-radius: 30px;
+	.underline {
+		text-decoration: underline;
 	}
-
-	#toc-theme-toggle input:checked + span {
-		background-color: var(--logo-bg);
-		color: var(--logo-text);
-		padding: 3px 10px;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		body.toc-sidebar #toc {
-			position: absolute;
-			overflow: initial;
-			bottom: unset;
-		}
-	}
-
-/* dark theme */
-@media (prefers-color-scheme: dark) {
-    :root {
-        --text: #ddd;
-        --bg: black;
-
-        --logo-bg: #1a5e9a;
-        --logo-active-bg: #c00;
-        --logo-text: white;
-
-        --tocnav-normal-text: #999;
-        --tocnav-normal-bg: var(--bg);
-        --tocnav-hover-text: var(--tocnav-normal-text);
-        --tocnav-hover-bg: #080808;
-        --tocnav-active-text: #f44;
-        --tocnav-active-bg: var(--tocnav-normal-bg);
-
-        --tocsidebar-text: var(--text);
-        --tocsidebar-bg: #080808;
-        --tocsidebar-shadow: rgba(255,255,255,.1);
-        --tocsidebar-heading-text: hsla(203,20%,40%,.7);
-
-        --toclink-text: var(--text);
-        --toclink-underline: #6af;
-        --toclink-visited-text: var(--toclink-text);
-        --toclink-visited-underline: #054572;
-
-        --heading-text: #8af;
-
-        --hr-text: var(--text);
-
-        --algo-border: #456;
-
-        --del-text: #f44;
-        --del-bg: transparent;
-        --ins-text: #4a4;
-        --ins-bg: transparent;
-
-        --a-normal-text: #6af;
-        --a-normal-underline: #555;
-        --a-visited-text: var(--a-normal-text);
-        --a-visited-underline: var(--a-normal-underline);
-        --a-hover-bg: rgba(25%, 25%, 25%, .2);
-        --a-active-text: #f44;
-        --a-active-underline: var(--a-active-text);
-
-        --borderedblock-bg: rgba(255, 255, 255, .05);
-
-        --blockquote-border: silver;
-        --blockquote-bg: var(--borderedblock-bg);
-        --blockquote-text: currentcolor;
-
-        --issue-border: #e05252;
-        --issue-bg: var(--borderedblock-bg);
-        --issue-text: var(--text);
-        --issueheading-text: hsl(0deg, 70%, 70%);
-
-        --example-border: hsl(50deg, 90%, 60%);
-        --example-bg: var(--borderedblock-bg);
-        --example-text: var(--text);
-        --exampleheading-text: hsl(50deg, 70%, 70%);
-
-        --note-border: hsl(120deg, 100%, 35%);
-        --note-bg: var(--borderedblock-bg);
-        --note-text: var(--text);
-        --noteheading-text: hsl(120, 70%, 70%);
-        --notesummary-underline: silver;
-
-        --assertion-border: #444;
-        --assertion-bg: var(--borderedblock-bg);
-        --assertion-text: var(--text);
-
-        --advisement-border: orange;
-        --advisement-bg: #222218;
-        --advisement-text: var(--text);
-        --advisementheading-text: #f84;
-
-        --warning-border: red;
-        --warning-bg: hsla(40,100%,20%,0.95);
-        --warning-text: var(--text);
-
-        --amendment-border: #330099;
-        --amendment-bg: #080010;
-        --amendment-text: var(--text);
-        --amendmentheading-text: #cc00ff;
-
-        --def-border: #8ccbf2;
-        --def-bg: #080818;
-        --def-text: var(--text);
-        --defrow-border: #136;
-
-        --datacell-border: silver;
-
-        --indexinfo-text: #aaa;
-
-        --indextable-hover-text: var(--text);
-        --indextable-hover-bg: #181818;
-
-        --outdatedspec-bg: rgba(255, 255, 255, .5);
-        --outdatedspec-text: black;
-        --outdated-bg: maroon;
-        --outdated-text: white;
-        --outdated-shadow: red;
-
-        --editedrec-bg: darkorange;
-    }
-    /* In case a transparent-bg image doesn't expect to be on a dark bg,
-       which is quite common in practice... */
-    img { background: white; }
-}
-
-/* add some counter */
-.issue::before { content: "Issue " counter(issue) " "; }
-.example::before { content: "Example " counter(example) " "; }
-.note::before { content: "Note "; }
-figcaption::before,
-.caption::before { content: "Figure "  counter(figure) " ";  }
-
-/* self-link for headline */
-/* take from view-source:https://www.w3.org/TR/CSP3/ */
-.heading, .issue, .note, .example, li, dt {
-    position: relative;
-}
-
-a.self-link {
-    position: absolute;
-    top: 0;
-    left: calc(-1 * (3.5rem - 26px));
-    /* width: calc(3.5rem - 26px); */
-    height: 2em;
-    text-align: center;
-    border: none;
-    transition: opacity .2s;
-    opacity: .5;
-}
-a.self-link:hover {
-    opacity: 1;
-}
-.heading > a.self-link {
-    font-size: 83%;
-}
-.example > a.self-link,
-.note > a.self-link,
-.issue > a.self-link {
-    /* These blocks are overflow:auto, so positioning outside
-       doesn't work. */
-    left: auto;
-    right: 0;
-}
-li > a.self-link {
-    left: calc(-1 * (3.5rem - 26px) - 2em);
-}
-dfn > a.self-link {
-    top: auto;
-    left: auto;
-    opacity: 0;
-    width: 1.5em;
-    height: 1.5em;
-    background: var(--selflink-bg);
-    color: var(--selflink-text);
-    font-style: normal;
-    transition: opacity .2s, background-color .2s, color .2s;
-}
-dfn:hover > a.self-link {
-    opacity: 1;
-}
-dfn > a.self-link:hover {
-    color: var(--selflink-hover-text);
-}
-
-a.self-link::before            { content: "¶"; }
-.heading > a.self-link::before { content: "§"; }
-dfn > a.self-link::before      { content: "#"; }
-
-/* take from view-source:https://www.w3.org/TR/rdf12-concepts/ */
-.self-link:hover{opacity:1;text-decoration:none;background-color:transparent}
-aside.example .marker>a.self-link{color:inherit}
-.header-wrapper{display:flex;align-items:baseline}
-:is(h2,h3,h4,h5,h6):not(#toc>h2,#abstract>h2,#sotd>h2,.head>h2){position:relative;left:-.5em}
-:is(h2,h3,h4,h5,h6):not(#toch2)+a.self-link{color:inherit;order:-1;position:relative;left:-1.1em;font-size:1rem;opacity:.5}
-:is(h2,h3,h4,h5,h6)+a.self-link::before{content:"§";text-decoration:none;color:var(--heading-text)}
-:is(h2,h3)+a.self-link{top:-.2em}
-:is(h4,h5,h6)+a.self-link::before{color:#000}
-
-/* org related style */
-#navbar {
-    position: fixed;
-    z-index: 3;
-    top: 0; right: 0.5em;
-    margin: 0;
-    min-height: 1.5em;
-    font-size: 1.5em;
-}
-#navbar > a {
-    padding: .1em 0.25em;
-    margin: 0;
-    border: none;
-}
-
-pre > code {
-    display: block;
-    padding: 1em;
-    margin: .5em 0;
-    overflow: auto;
-    border-radius: 0;
-    background: rgba(0, 0, 0, 0.03);
-}
-
-@media (prefers-color-scheme: dark) {
-    pre > code {
-        background: rgba(255, 255, 255, 0.05);
-    }
-}
-
-.org-center {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-}
-
-img {
-    max-width: 100%;
-    height: auto;
-}
-
-.underline {
-    text-decoration: underline;
-}
 
 /* source code highlight: the colours come from org-w3ctr-fontify-palette */
 /* BEGIN generated by org-w3ctr-fontify-update-stylesheet */

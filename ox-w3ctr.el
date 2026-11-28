@@ -1040,10 +1040,11 @@ The function is called with six arguments:
 - CLASS    the `:HTML_HEADLINE_CLASS:' value (string or nil).
 - INFO     the export options (plist).
 
-It returns the HTML for the heading block (for example, the `.header-wrapper'
-div).  The default is `org-w3ctr-heading-default-format-function', which
-builds the section number and self-link from `org-w3ctr--headline-secno'
-and `org-w3ctr--headline-self-link'."
+It returns the HTML for the heading element (for example,
+`<h2 class=\"heading\">...</h2>').  The default is
+`org-w3ctr-heading-default-format-function', which builds the section
+number and self-link from `org-w3ctr--headline-secno' and
+`org-w3ctr--headline-self-link'."
   :group 'org-export-w3ctr
   :type 'function)
 
@@ -6383,7 +6384,7 @@ non-nil, else nil."
     ;; The <a> is empty, so aria-label gives it an accessible
     ;; name for screen readers (WCAG 2.4.4/4.1.2).
     (format (concat "<a class=\"self-link\" href=\"#%s\""
-                    " aria-label=\"Link to this section\"></a>\n")
+                    " aria-label=\"Link to this section\"></a>")
             (t--encode-plain-text* id))))
 
 (defun t--headline-secno (headline info)
@@ -6400,21 +6401,21 @@ dotted section number (for example, \"1.1. \"), else nil."
             (mapconcat #'number-to-string numbers "."))))
 
 (defun t-heading-default-format-function (headline title h id class info)
-  "Return the `.header-wrapper' div holding the heading and its self-link.
+  "Return the heading element with class \"heading\", section number and self-link.
 
 See `org-w3ctr-heading-format-function' for the descriptions of
 HEADLINE, TITLE, H, ID, CLASS, and INFO."
   (declare (ftype (function (t string string string (or null string) list)
                             string))
            (important-return-value t))
-  (let ((secno (t--headline-secno headline info))
-        (self-link (t--headline-self-link id info))
-        (class (t--headline-class class)))
-    (format (concat "<div class=\"header-wrapper\">\n"
-                    "<%s%s>%s</%s>\n"
-                    "%s</div>\n")
-            h (or (and class (format " class=\"%s\"" class)) "")
-            (concat secno title) h (or self-link ""))))
+  (let* ((secno (t--headline-secno headline info))
+         (self-link (t--headline-self-link id info))
+         (class (t--headline-class class))
+         (classes (cond ((null class) "heading")
+                        ((member "heading" (split-string class)) class)
+                        (t (concat "heading " class)))))
+    (format "<%s class=\"%s\">%s%s%s</%s>\n"
+            h classes (or secno "") title (or self-link "") h)))
 
 (defun t--build-normal-headline (headline contents info)
   "Build HTML for a standard headline and its section.

@@ -7601,7 +7601,7 @@ COUNTER, a cons cell, has its car incremented on every call."
            ":UNNUMBERED: t\n:END:\n456")
        'w3ctr t '(:with-toc nil :html-self-link-headlines nil))
       ($c "<p>123</p>\n<main>\n<section id=\"t\">\n"
-          "<div class=\"header-wrapper\">\n<h2>test</h2>\n</div>\n"
+          "<h2 class=\"heading\">test</h2>\n"
           "<p>456</p>\n</section>\n</main>\n")))
 
 ;;;; Todo
@@ -7964,14 +7964,14 @@ COUNTER, a cons cell, has its car incremented on every call."
           (i2 '(:html-self-link-headlines nil))
           (i3 '()))
       ($l (it "0" i1) ($c "<a class=\"self-link\" href=\"#0\" "
-                          "aria-label=\"Link to this section\"></a>\n"))
+                          "aria-label=\"Link to this section\"></a>"))
       ($l (it "0" i2) nil)
       ;; An absent :html-self-link-headlines is falsy too.
       ($l (it "0" i3) nil)
       ;; Special characters in ID are attribute-escaped.
       ($l (it "a\"&b" i1)
           ($c "<a class=\"self-link\" href=\"#a&quot;&amp;b\" "
-              "aria-label=\"Link to this section\"></a>\n")))))
+              "aria-label=\"Link to this section\"></a>")))))
 
 (ert-deftest t--headline-secno ()
   "Tests for `org-w3ctr--headline-secno'."
@@ -7999,30 +7999,32 @@ COUNTER, a cons cell, has its car incremented on every call."
 
 (ert-deftest t-heading-default-format-function ()
   "Tests for `org-w3ctr-heading-default-format-function'."
-  ;; Full: secno + title in <hN>, self-link beside, class on <hN>.
+  ;; Full: secno + title + self-link inside <hN class="heading ...">.
   (cl-letf* (((symbol-function 't--headline-secno)
               (lambda (_h _i) "<span class=\"secno\">1. </span>"))
              ((symbol-function 't--headline-self-link)
-              (lambda (_id _i) "<a class=\"self-link\"></a>\n")))
+              (lambda (_id _i) "<a class=\"self-link\"></a>")))
     ($l (t-heading-default-format-function
          'hl "title" "h2" "id" "  cls1  cls2 " nil)
-        ($c "<div class=\"header-wrapper\">\n"
-            "<h2 class=\"cls1 cls2\">"
-            "<span class=\"secno\">1. </span>title</h2>\n"
-            "<a class=\"self-link\"></a>\n"
-            "</div>\n"))
+        ($c "<h2 class=\"heading cls1 cls2\">"
+            "<span class=\"secno\">1. </span>title"
+            "<a class=\"self-link\"></a></h2>\n"))
+    ;; Author-supplied "heading" class is not duplicated.
+    ($l (t-heading-default-format-function
+         'hl "title" "h2" "id" "heading cls1" nil)
+        ($c "<h2 class=\"heading cls1\">"
+            "<span class=\"secno\">1. </span>title"
+            "<a class=\"self-link\"></a></h2>\n"))
     ($e! (t-heading-default-format-function
           'hl "title" "h2" "id" "bad\"cls" nil)
          'org-w3ctr-error))
-  ;; Minimal: no secno, no self-link, no class.
+  ;; Minimal: no secno, no self-link, no extra class.
   (cl-letf* (((symbol-function 't--headline-secno) (lambda (_h _i) nil))
              ((symbol-function 't--headline-self-link)
               (lambda (_id _i) nil)))
     ($l (t-heading-default-format-function
          'hl "title" "h3" "id" nil nil)
-        ($c "<div class=\"header-wrapper\">\n"
-            "<h3>title</h3>\n"
-            "</div>\n"))))
+        "<h3 class=\"heading\">title</h3>\n")))
 
 (ert-deftest t--build-normal-headline ()
   "Tests for `org-w3ctr--build-normal-headline'."
@@ -8037,48 +8039,47 @@ COUNTER, a cons cell, has its car incremented on every call."
             ((symbol-function 't--headline-container)
              (lambda (_h _i) "section"))
             ((symbol-function 't--headline-self-link)
-             (lambda (_id _info) "<a href=\"#x\"></a>\n")))
+             (lambda (_id _info) "<a href=\"#x\"></a>")))
     ($l (t--build-normal-headline nil nil nil)
-        ($c "<section id=\"pid\">\n<div class=\"header-wrapper\">\n"
-            "<h2>1. text</h2>\n<a href=\"#x\"></a>\n"
-            "</div>\n</section>\n"))
+        ($c "<section id=\"pid\">\n"
+            "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
+            "</section>\n"))
     ($l (t--build-normal-headline nil "<p>hello world</p>\n" nil)
-        ($c "<section id=\"pid\">\n<div class=\"header-wrapper\">\n"
-            "<h2>1. text</h2>\n<a href=\"#x\"></a>\n"
-            "</div>\n<p>hello world</p>\n</section>\n"))
+        ($c "<section id=\"pid\">\n"
+            "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
+            "<p>hello world</p>\n</section>\n"))
     ;; Heading level is capped at h6.
     (cl-letf (((symbol-function 't--get-headline-hlevel)
                (lambda (_h _i) 7)))
       ($l (t--build-normal-headline nil nil nil)
-          ($c "<section id=\"pid\">\n<div class=\"header-wrapper\">\n"
-              "<h6>1. text</h6>\n<a href=\"#x\"></a>\n"
-              "</div>\n</section>\n")))
+          ($c "<section id=\"pid\">\n"
+              "<h6 class=\"heading\">1. text<a href=\"#x\"></a></h6>\n"
+              "</section>\n")))
     ;; Special characters in id are attribute-escaped.
     (cl-letf (((symbol-function 't--reference)
                (lambda (_h _i &optional _n) "a\"b")))
       ($l (t--build-normal-headline nil nil nil)
-          ($c "<section id=\"a&quot;b\">\n<div class=\"header-wrapper\">\n"
-              "<h2>1. text</h2>\n<a href=\"#x\"></a>\n"
-              "</div>\n</section>\n"))))
+          ($c "<section id=\"a&quot;b\">\n"
+              "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
+              "</section>\n"))))
   ;; :PROPERTIES:\n:UNNUMBERED:t\n:CUSTOM_ID:1\n:END:\n
   (t-check-element-values
    #'t--build-normal-headline
    `(("* a\n:PROPERTIES:\n:UNNUMBERED: t\n:CUSTOM_ID: 1\n:END:\n"
-      ,($c "<section id=\"1\">\n<div class=\"header-wrapper\">\n"
-           "<h2>a</h2>\n<a class=\"self-link\" href=\"#1\" "
-           "aria-label=\"Link to this section\"></a>\n</div>\n</section>\n"))
+      ,($c "<section id=\"1\">\n"
+           "<h2 class=\"heading\">a<a class=\"self-link\" href=\"#1\" "
+           "aria-label=\"Link to this section\"></a></h2>\n</section>\n"))
      ("* a\n:PROPERTIES:\n:UNNUMBERED: t\n:CUSTOM_ID: 1\n:END:\n123456"
-      ,($c "<section id=\"1\">\n<div class=\"header-wrapper\">\n"
-           "<h2>a</h2>\n<a class=\"self-link\" href=\"#1\" "
-           "aria-label=\"Link to this section\"></a>\n</div>\n"
+      ,($c "<section id=\"1\">\n"
+           "<h2 class=\"heading\">a<a class=\"self-link\" href=\"#1\" "
+           "aria-label=\"Link to this section\"></a></h2>\n"
            "<p>123456</p>\n</section>\n"))
      (,($c "* a\n:PROPERTIES:\n:UNNUMBERED: t\n:CUSTOM_ID: 1\n"
            ":HTML_CONTAINER_CLASS: c1  c2\n:HTML_HEADLINE_CLASS: h1\n:END:\n")
       ,($c "<section id=\"1\" class=\"c1 c2\">\n"
-           "<div class=\"header-wrapper\">\n"
-           "<h2 class=\"h1\">a</h2>\n"
+           "<h2 class=\"heading h1\">a"
            "<a class=\"self-link\" href=\"#1\" "
-           "aria-label=\"Link to this section\"></a>\n</div>\n</section>\n"))))
+           "aria-label=\"Link to this section\"></a></h2>\n</section>\n"))))
   ;; Custom :html-heading-format-function hook and nil fallback.
   (t-check-element-values
    #'t--build-normal-headline
@@ -8091,8 +8092,7 @@ COUNTER, a cons cell, has its car incremented on every call."
   (t-check-element-values
    #'t--build-normal-headline
    `(("* a\n:PROPERTIES:\n:UNNUMBERED: t\n:CUSTOM_ID: 1\n:END:\n"
-      ,($c "<section id=\"1\">\n<div class=\"header-wrapper\">\n"
-           "<h2>a</h2>\n</div>\n</section>\n")))
+      "<section id=\"1\">\n<h2 class=\"heading\">a</h2>\n</section>\n"))
    t '(:with-toc nil :html-self-link-headlines nil
                  :html-heading-format-function nil))
   ;; Invalid CSS class signals org-w3ctr-error.
