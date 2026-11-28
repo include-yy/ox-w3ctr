@@ -38,6 +38,23 @@ string options with =*-function= ones.  Known divergences to chart:
   gets =class="example"= only when the author supplies no attributes
   (the class positions the self-link and hosts the caption box).
 
+*** Document header logo (=#+HTML_LOGO:=)                           :header:
+
+Add an opt-in header logo component for the top of =<div class="head">=
+(before =<h1>=, floated right as in W3C =tr-design= =base.css=).
+
+- Naming: =#+HTML_LOGO:= / =:html-logo= / =org-w3ctr-logo= (avoid
+  =HTML_HEAD_LOGO=, since =HTML_HEAD*= targets =<head>= rather than
+  =<div class="head">=), paired with =org-w3ctr-logo-format-function=
+  (default =nil=, zero-impact when unset).
+- Component & sizing: treat as a self-contained header component (e.g.
+  inline SVG or =<a class="logo">=) whose height/margins are tuned for
+  both narrow and wide viewports, with explicit =background: transparent=
+  to bypass the dark-mode =img { background: white; }= rule in
+  =assets/style.css=.
+- Candidate SVG drafts and live showcase live in
+  =scratch/logo-concepts/= (e.g. =11-v3-*=, =12a-v3-*=, =12c-v3-*=).
+
 ** Later
 
 Deferred features, architectural cleanups, and low-priority notes;
