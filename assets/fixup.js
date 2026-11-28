@@ -27,7 +27,11 @@
 
   function saveTheme(theme) {
     try {
-      localStorage.setItem(STORAGE_KEY, theme);
+      if (theme === "light" || theme === "dark") {
+        localStorage.setItem(STORAGE_KEY, theme);
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
     } catch {
       /* ignore storage errors (e.g. restricted file:// contexts) */
     }
@@ -89,7 +93,7 @@
 
     const autoToggle = (e) => toggleSidebar(e.matches, false);
 
-    function toggleSidebar(on, skipScroll) {
+    function toggleSidebar(on, skipScroll, moveFocus) {
       if (on === undefined) {
         on = !document.body.classList.contains("toc-sidebar");
       }
@@ -104,20 +108,29 @@
         document.body.classList.remove("toc-inline");
         toggle.innerHTML = collapseHTML;
         if (!skipScroll) window.scrollBy(0, -tocHeight);
+        if (moveFocus) {
+          toc.tabIndex = -1;
+          toc.focus({ preventScroll: true });
+        }
         sidebarMedia.addEventListener("change", autoToggle);
       } else {
         document.body.classList.add("toc-inline");
         document.body.classList.remove("toc-sidebar");
         toggle.innerHTML = expandHTML;
         if (!skipScroll) window.scrollBy(0, toc.offsetHeight);
-        if (toggle.matches(":hover")) toggle.blur();
+        if (moveFocus) {
+          toggle.focus();
+        } else if (toggle.matches(":hover")) {
+          toggle.blur();
+        }
       }
     }
 
     toggle.addEventListener("click", (e) => {
       e.preventDefault();
       sidebarMedia.removeEventListener("change", autoToggle);
-      toggleSidebar();
+      const opening = !document.body.classList.contains("toc-sidebar");
+      toggleSidebar(opening, false, opening);
     });
 
     toc.addEventListener("click", (e) => {
@@ -126,7 +139,7 @@
         !sidebarMedia.matches &&
         e.target.closest("a")
       ) {
-        toggleSidebar(false, false);
+        toggleSidebar(false, true, false);
       }
     });
 
@@ -136,12 +149,12 @@
         document.body.classList.contains("toc-sidebar") &&
         !sidebarMedia.matches
       ) {
-        toggleSidebar(false, false);
+        toggleSidebar(false, false, true);
       }
     });
 
     sidebarMedia.addEventListener("change", autoToggle);
-    toggleSidebar(sidebarMedia.matches, true);
+    toggleSidebar(sidebarMedia.matches, true, false);
   }
 
   /* ------------------------------------------------------------------ */
@@ -155,6 +168,7 @@
 
     const themeEl = document.createElement("a");
     themeEl.id = "toc-theme-toggle";
+    themeEl.tabIndex = 0;
     themeEl.setAttribute("role", "radiogroup");
     themeEl.setAttribute("aria-label", "Select a color scheme");
     themeEl.innerHTML =
@@ -174,6 +188,13 @@
       saveTheme(value);
       applyTheme(value);
     });
+    window.addEventListener("storage", (e) => {
+      if (e.key !== STORAGE_KEY) return;
+      const synced = readSavedTheme();
+      applyTheme(synced);
+      const radio = themeEl.querySelector(`input[value="${synced}"]`);
+      if (radio) radio.checked = true;
+    });
     nav.appendChild(themeEl);
   }
 
@@ -187,7 +208,7 @@
   for (const table of tables) {
     if (
       !table.matches(
-        ".example *, .note *, .advisement *, .warning *, .def *, .issue *"
+        ".example *, .note *, .advisement *, .warning *, .def *, .issue *, .amendment *, .correction *, .addition *"
       )
     ) {
       const wrapper = document.createElement("div");

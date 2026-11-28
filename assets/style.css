@@ -228,7 +228,7 @@
 			margin-bottom: -1.9em;
 		}
 
-		#toc-nav:not(:hover) > a:not(:focus) > span + span {
+		#toc-nav:not(:hover) > a:not(:focus-within) > span + span {
 			display: none;
 		}
 		#toc-nav > a > span + span {
