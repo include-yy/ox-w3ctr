@@ -5,56 +5,7 @@ Grouped by priority and action type (=Next= / =Design= / =Later= /
 
 ** Next
 
-The next active track: settle the ReSpec vs Bikeshed subset, then
-prune and clean =assets/style.css= to match.
-
-*** Heading wrapper and self-link markup (ReSpec vs Bikeshed)    :html:css:
-
-=org-w3ctr-heading-default-format-function= currently wraps every
-normal heading in =<div class="header-wrapper">= with =<a
-class="self-link">= as a sibling after =<hN>=, which is the *ReSpec*
-pattern (as in =rdf12-concepts=): flex + =order: -1= places =§= to the
-left aligned to the heading baseline without putting =<a>= inside
-=<hN>= (cleaner accessible name), at the cost of an extra wrapper
-=<div>= around every heading -- even when =:html-self-link-headlines=
-is nil.
-
-The alternative is the *Bikeshed* pattern (as in =CSP3=): no wrapper
-=<div>=; emit =<hN class="heading">...<a class="self-link"></a></hN>=
-and position =§= to the left with =position: relative= / =absolute=.
-Bikeshed's static-compiler model is closer to =ox-w3ctr='s overall
-architecture, and =assets/style.css= (L1714--1779) currently carries
-spliced rules from both patterns.  When revisiting =assets/style.css=
-cleanup, decide between:
-
-- Keeping the ReSpec =.header-wrapper= (optionally omitting the =<div>=
-  when =self-link= is nil, scoping =left: -.5em= to
-  =.header-wrapper > :is(h2,h3,h4,h5,h6)=); or
-- Switching to the Bikeshed wrapper-less =<hN class="heading">= markup
-  and dropping the ReSpec =.header-wrapper= CSS rules.
-
-*** CSS cleanup in =assets/style.css=                                 :css:
-
-Not urgent (~50 KB, inlined into every exported document by
-=org-w3ctr--load-css=).
-
-- Dead rules: =.org-center= (never emitted).
-- Spliced =self-link= / heading block (L1714--1779, from CSP3 and
-  rdf12-concepts): undefined =--selflink-bg= / =--selflink-text= /
-  =--selflink-hover-text= variables on =dfn > a.self-link=, typo
-  =:not(#toch2)= (missing space vs =#toc > h2=), overlapping
-  =.self-link:hover= / =::before= rules, and hardcoded =color:#000=
-  on =:is(h4,h5,h6)+a.self-link::before= (invisible in dark mode).
-- Unify local overrides: fold =pre > code= background (=--src-bg=)
-  into the main =:root= light/dark blocks instead of keeping a
-  separate =@media (prefers-color-scheme: dark)=.
-- Prune unused W3C/Bikeshed rules (~30 classes not emitted by
-  =ox-w3ctr.el=): keep author-usable special-block / table hooks
-  (=.note=, =.issue=, =.advisement=, =.algorithm=, =.data=), and
-  consider dropping spec-status / Bikeshed UI rules
-  (=.outdated-warning=, =.annoying-warning=, =.edited-rec-warning=,
-  =.amendment=, =.correction=, =.addition=, =.codepoint=, =.uname=,
-  =#toc-theme-toggle=, =.toc-sidebar=).
+Nothing currently queued; pick the next track from =Design= or =Later=.
 
 ** Design
 
