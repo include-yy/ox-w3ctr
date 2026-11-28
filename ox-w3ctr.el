@@ -4226,9 +4226,9 @@ table knows."
   "Return the CSS for the highlighting PALETTE, marker lines included.
 
 PALETTE has the shape of `org-w3ctr-fontify-palette'.  The CSS
-defines --tok-SLUG for the light theme on :root, redefines it under
-`prefers-color-scheme: dark', and gives each slug a .tok-SLUG rule
-using it.
+defines --tok-SLUG on :root using `light-dark()' (following
+`color-scheme' and manual theme toggles), and gives each slug a
+.tok-SLUG rule using it.
 
 Signal `org-w3ctr-error' unless PALETTE is a non-empty proper list of
 entries (SLUG . PLIST) with distinct slugs, each SLUG a lowercase
@@ -4241,7 +4241,7 @@ a property list with the keys `:light' and `:dark', each a lowercase
   (unless (and (proper-list-p palette) palette)
     (t-error "Fontify palette must be a non-empty list: %S" palette))
   (let ((case-fold-search nil)
-        light dark rules seen)
+        vars rules seen)
     (dolist (entry palette)
       (let* ((slug (car-safe entry))
              (plist (cdr-safe entry))
@@ -4259,17 +4259,14 @@ a property list with the keys `:light' and `:dark', each a lowercase
         (when (member slug seen)
           (t-error "Duplicate fontify palette slug: %S" slug))
         (push slug seen)
-        (push (format "  --tok-%s: %s;" slug lc) light)
-        (push (format "    --tok-%s: %s;" slug dc) dark)
+        (push (format "  --tok-%s: light-dark(%s, %s);" slug lc dc) vars)
         (push (concat (format ".tok-%s { color: var(--tok-%s);" slug slug)
                       (if (memq 'bold styles) " font-weight: 700;" "")
                       (if (memq 'italic styles) " font-style: italic;" "")
                       " }")
               rules)))
     (concat t--fontify-css-begin "\n"
-            ":root {\n" (mapconcat #'identity (nreverse light) "\n") "\n}\n"
-            "@media (prefers-color-scheme: dark) {\n  :root {\n"
-            (mapconcat #'identity (nreverse dark) "\n") "\n  }\n}\n"
+            ":root {\n" (mapconcat #'identity (nreverse vars) "\n") "\n}\n"
             (mapconcat #'identity (nreverse rules) "\n") "\n"
             t--fontify-css-end "\n")))
 

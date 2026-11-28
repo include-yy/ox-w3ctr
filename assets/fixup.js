@@ -1,215 +1,197 @@
-/******************************************************************************
- *                 JS Extension for the W3C Spec Style Sheet                  *
- *                                                                            *
- * This code handles:                                                         *
- * - some fixup to improve the table of contents                              *
- * - the obsolete warning on outdated specs                                   *
- ******************************************************************************/
-
-/**
- * Steal by include-yy
- * 2024-05-01 17:32
- * delete the Deprecation warning and dark mode toggle part
- **/
-
-(function() {
+/*
+ * Runtime UI helper for ox-w3ctr exported HTML:
+ * - Collapsible / pop-out Table of Contents sidebar (#toc-nav)
+ * - W3C-style 3-way theme toggle (light / dark / auto via data-theme)
+ * - Overflow wrapper (.overlarge) for wide data/index tables
+ */
+(function () {
   "use strict";
 
-  var ESCAPEKEY = 27;
-  var collapseSidebarText = '<span aria-hidden="true">←</span> '
-                          + '<span>Collapse Sidebar</span>';
-  var expandSidebarText   = '<span aria-hidden="true">→</span> '
-                          + '<span>Pop Out Sidebar</span>';
-  var tocJumpText         = '<span aria-hidden="true">↑</span> '
-                          + '<span>Jump to Table of Contents</span>';
+  const STORAGE_KEY = "ox-w3ctr-theme";
+  const sidebarMedia = window.matchMedia("screen and (min-width: 78em)");
+  const root = document.documentElement;
+  const toc = document.getElementById("toc");
 
-  var sidebarMedia = window.matchMedia('screen and (min-width: 78em)');
-  var autoToggle   = function(e){ toggleSidebar(e.matches) };
-  var toc = document.getElementById('toc');
-  if(sidebarMedia.addListener && toc) {
-    sidebarMedia.addListener(autoToggle);
-  }
+  /* ------------------------------------------------------------------ */
+  /* Theme state (light / dark / auto)                                  */
+  /* ------------------------------------------------------------------ */
 
-  function toggleSidebar(on, skipScroll) {
-    if (on == undefined) {
-      on = !document.body.classList.contains('toc-sidebar');
-    }
-
-    if (!skipScroll) {
-      /* Don't scroll to compensate for the ToC if we're above it already. */
-      var headY = 0;
-      var head = document.querySelector('.head');
-      if (head) {
-        // terrible approx of "top of ToC"
-        headY += head.offsetTop + head.offsetHeight;
-      }
-      skipScroll = window.scrollY < headY;
-    }
-
-    var toggle = document.getElementById('toc-toggle');
-    var tocNav = document.getElementById('toc');
-    if (on) {
-      var tocHeight = tocNav.offsetHeight;
-      document.body.classList.add('toc-sidebar');
-      document.body.classList.remove('toc-inline');
-      toggle.innerHTML = collapseSidebarText;
-      if (!skipScroll) {
-        window.scrollBy(0, 0 - tocHeight);
-      }
-      tocNav.focus();
-      sidebarMedia.addListener(autoToggle); // auto-collapse when out of room
-    }
-    else {
-      document.body.classList.add('toc-inline');
-      document.body.classList.remove('toc-sidebar');
-      toggle.innerHTML = expandSidebarText;
-      if (!skipScroll) {
-        window.scrollBy(0, tocNav.offsetHeight);
-      }
-      if (toggle.matches(':hover')) {
-        /* Unfocus button when not using keyboard navigation,
-           because I don't know where else to send the focus. */
-        toggle.blur();
-      }
+  function readSavedTheme() {
+    try {
+      const v = localStorage.getItem(STORAGE_KEY);
+      return v === "light" || v === "dark" ? v : "auto";
+    } catch {
+      return "auto";
     }
   }
 
-  function createSidebarToggle() {
-    /* Create the sidebar toggle in JS; it shouldn't exist when JS is off. */
-    var toggle = document.createElement('a');
-      /* This should probably be a button, but appearance isn't standards-track.*/
-    toggle.id = 'toc-toggle';
-    toggle.class = 'toc-toggle';
-    toggle.href = '#toc';
-    toggle.innerHTML = collapseSidebarText;
-
-    sidebarMedia.addListener(autoToggle);
-    var toggler = function(e) {
-      e.preventDefault();
-      sidebarMedia.removeListener(autoToggle); // persist explicit off states
-      toggleSidebar();
-      return false;
+  function saveTheme(theme) {
+    try {
+      localStorage.setItem(STORAGE_KEY, theme);
+    } catch {
+      /* ignore storage errors (e.g. restricted file:// contexts) */
     }
-    toggle.addEventListener('click', toggler, false);
-
-
-    /* Get <nav id=toc-nav>, or make it if we don't have one. */
-    var tocNav = document.getElementById('toc-nav');
-    if (!tocNav) {
-      tocNav = document.createElement('p');
-      tocNav.id = 'toc-nav';
-      /* Prepend for better keyboard navigation */
-      document.body.insertBefore(tocNav, document.body.firstChild);
-    }
-    /* While we're at it, make sure we have a Jump to Toc link. */
-    var tocJump = document.getElementById('toc-jump');
-    if (!tocJump) {
-      tocJump = document.createElement('a');
-      tocJump.id = 'toc-jump';
-      tocJump.href = '#toc';
-      tocJump.innerHTML = tocJumpText;
-      tocNav.appendChild(tocJump);
-    }
-
-    tocNav.appendChild(toggle);
   }
 
-  var toc = document.getElementById('toc');
+  function applyTheme(theme) {
+    if (theme === "light" || theme === "dark") {
+      root.setAttribute("data-theme", theme);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+  }
+
+  const initialTheme = readSavedTheme();
+  applyTheme(initialTheme);
+
+  /* ------------------------------------------------------------------ */
+  /* Navigation pill stack (#toc-nav)                                   */
+  /* ------------------------------------------------------------------ */
+
+  let nav = document.getElementById("toc-nav");
+  if (!nav) {
+    nav = document.createElement("nav");
+    nav.id = "toc-nav";
+    nav.setAttribute("aria-label", "Document navigation");
+    document.body.insertBefore(nav, document.body.firstChild);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* ToC sidebar toggle                                                 */
+  /* ------------------------------------------------------------------ */
+
   if (toc) {
-    if (!document.getElementById('toc-toggle')) {
-      createSidebarToggle();
+    const collapseHTML =
+      '<span aria-hidden="true">\u2190</span> <span>Collapse Sidebar</span>';
+    const expandHTML =
+      '<span aria-hidden="true">\u2192</span> <span>Pop Out Sidebar</span>';
+    const jumpHTML =
+      '<span aria-hidden="true">\u2191</span> <span>Jump to Table of Contents</span>';
+
+    let tocJump = document.getElementById("toc-jump");
+    if (!tocJump) {
+      tocJump = document.createElement("a");
+      tocJump.id = "toc-jump";
+      tocJump.href = "#toc";
+      tocJump.innerHTML = jumpHTML;
+      nav.appendChild(tocJump);
     }
-    toggleSidebar(sidebarMedia.matches, true);
 
-    /* If the sidebar has been manually opened and is currently overlaying the text
-       (window too small for the MQ to add the margin to body),
-       then auto-close the sidebar once you click on something in there. */
-    toc.addEventListener('click', function(e) {
-      if(document.body.classList.contains('toc-sidebar') && !sidebarMedia.matches) {
-        var el = e.target;
-        while (el != toc) { // find closest <a>
-          if (el.tagName.toLowerCase() == "a") {
-            toggleSidebar(false);
-            return;
-          }
-          el = el.parentElement;
-        }
+    let toggle = document.getElementById("toc-toggle");
+    if (!toggle) {
+      toggle = document.createElement("a");
+      toggle.id = "toc-toggle";
+      toggle.className = "toc-toggle";
+      toggle.href = "#toc";
+      toggle.innerHTML = collapseHTML;
+      nav.appendChild(toggle);
+    }
+
+    const autoToggle = (e) => toggleSidebar(e.matches, false);
+
+    function toggleSidebar(on, skipScroll) {
+      if (on === undefined) {
+        on = !document.body.classList.contains("toc-sidebar");
       }
-    }, false);
+      if (!skipScroll) {
+        const head = document.querySelector(".head");
+        const headY = head ? head.offsetTop + head.offsetHeight : 0;
+        skipScroll = window.scrollY < headY;
+      }
+      if (on) {
+        const tocHeight = toc.offsetHeight;
+        document.body.classList.add("toc-sidebar");
+        document.body.classList.remove("toc-inline");
+        toggle.innerHTML = collapseHTML;
+        if (!skipScroll) window.scrollBy(0, -tocHeight);
+        sidebarMedia.addEventListener("change", autoToggle);
+      } else {
+        document.body.classList.add("toc-inline");
+        document.body.classList.remove("toc-sidebar");
+        toggle.innerHTML = expandHTML;
+        if (!skipScroll) window.scrollBy(0, toc.offsetHeight);
+        if (toggle.matches(":hover")) toggle.blur();
+      }
+    }
+
+    toggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      sidebarMedia.removeEventListener("change", autoToggle);
+      toggleSidebar();
+    });
+
+    toc.addEventListener("click", (e) => {
+      if (
+        document.body.classList.contains("toc-sidebar") &&
+        !sidebarMedia.matches &&
+        e.target.closest("a")
+      ) {
+        toggleSidebar(false, false);
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (
+        e.key === "Escape" &&
+        document.body.classList.contains("toc-sidebar") &&
+        !sidebarMedia.matches
+      ) {
+        toggleSidebar(false, false);
+      }
+    });
+
+    sidebarMedia.addEventListener("change", autoToggle);
+    toggleSidebar(sidebarMedia.matches, true);
   }
-  else {
-    console.warn("Can't find Table of Contents. Please use <nav id='toc'> around the ToC.");
+
+  /* ------------------------------------------------------------------ */
+  /* W3C-style 3-way theme toggle (#toc-theme-toggle)                   */
+  /* ------------------------------------------------------------------ */
+
+  if (!document.getElementById("toc-theme-toggle")) {
+    const iconSVG =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 50 50" fill="currentColor">' +
+      '<path d="M 19.984375 1.9863281 A 1.0001 1.0001 0 0 0 19 3 L 19 8 A 1.0001 1.0001 0 1 0 21 8 L 21 3 A 1.0001 1.0001 0 0 0 19.984375 1.9863281 z M 45.980469 2.9902344 A 1.0001 1.0001 0 0 0 45.292969 3.2929688 L 3.2929688 45.292969 A 1.0001 1.0001 0 1 0 4.7070312 46.707031 L 46.707031 4.7070312 A 1.0001 1.0001 0 0 0 45.980469 2.9902344 z M 7.96875 6.96875 A 1.0001 1.0001 0 0 0 7.2714844 8.6855469 L 10.808594 12.222656 A 1.0001 1.0001 0 1 0 12.222656 10.808594 L 8.6855469 7.2714844 A 1.0001 1.0001 0 0 0 7.96875 6.96875 z M 32.001953 6.96875 A 1.0001 1.0001 0 0 0 31.314453 7.2714844 L 27.777344 10.808594 A 1.0001 1.0001 0 1 0 29.191406 12.222656 L 32.728516 8.6855469 A 1.0001 1.0001 0 0 0 32.001953 6.96875 z M 20.001953 11.007812 C 17.697328 11.007812 15.391719 11.885625 13.636719 13.640625 C 11.935719 15.339625 11 17.601859 11 20.005859 C 11 22.408859 11.936719 24.668188 13.636719 26.367188 C 14.141719 26.872188 14.694344 27.293391 15.277344 27.650391 L 16.746094 26.181641 C 16.137094 25.865641 15.561781 25.464125 15.050781 24.953125 C 13.728781 23.631125 13 21.874859 13 20.005859 C 13 18.135859 13.728781 16.376688 15.050781 15.054688 C 16.415781 13.690687 18.207 13.007813 20 13.007812 C 21.793 13.007812 23.584219 13.690687 24.949219 15.054688 C 25.454219 15.559688 25.860641 16.133047 26.181641 16.748047 L 27.650391 15.279297 C 27.289391 14.692297 26.864234 14.139625 26.365234 13.640625 C 24.610734 11.885625 22.306578 11.007812 20.001953 11.007812 z M 44.984375 15.986328 A 1.0001 1.0001 0 0 0 44 17 L 44 18 L 43 18 A 1.0001 1.0001 0 1 0 43 20 L 44 20 L 44 21 A 1.0001 1.0001 0 1 0 46 21 L 46 20 L 47 20 A 1.0001 1.0001 0 1 0 47 18 L 46 18 L 46 17 A 1.0001 1.0001 0 0 0 44.984375 15.986328 z M 3 19 A 1.0001 1.0001 0 1 0 3 21 L 8 21 A 1.0001 1.0001 0 1 0 8 19 L 3 19 z M 37.5 25 C 31.712628 25 27 29.712628 27 35.5 C 27 41.287372 31.712628 46 37.5 46 C 43.287372 46 48 41.287372 48 35.5 C 48 35.262723 47.97994 35.077373 47.972656 34.941406 A 1.0001 1.0001 0 0 0 46.130859 34.457031 C 45.153502 35.985739 43.454476 37 41.5 37 C 38.45039 37 36 34.54961 36 31.5 C 36 29.545524 37.014261 27.846498 38.542969 26.869141 A 1.0001 1.0001 0 0 0 38.058594 25.027344 C 37.922627 25.02006 37.737277 25 37.5 25 z M 35.34375 27.433594 C 34.552049 28.621678 34 29.969352 34 31.5 C 34 35.63039 37.36961 39 41.5 39 C 43.030648 39 44.378322 38.447951 45.566406 37.65625 C 44.596955 41.284819 41.441121 44 37.5 44 C 32.793372 44 29 40.206628 29 35.5 C 29 31.558879 31.715181 28.403045 35.34375 27.433594 z M 11.496094 27.474609 A 1.0001 1.0001 0 0 0 10.808594 27.777344 L 7.2714844 31.314453 A 1.0001 1.0001 0 1 0 8.6855469 32.728516 L 12.222656 29.191406 A 1.0001 1.0001 0 0 0 11.496094 27.474609 z M 21.984375 41.986328 A 1.0001 1.0001 0 0 0 21 43 L 21 44 L 20 44 A 1.0001 1.0001 0 1 0 20 46 L 21 46 L 21 47 A 1.0001 1.0001 0 1 0 23 47 L 23 46 L 24 46 A 1.0001 1.0001 0 1 0 24 44 L 23 44 L 23 43 A 1.0001 1.0001 0 0 0 21.984375 41.986328 z"/></svg>';
+
+    const themeEl = document.createElement("a");
+    themeEl.id = "toc-theme-toggle";
+    themeEl.setAttribute("role", "radiogroup");
+    themeEl.setAttribute("aria-label", "Select a color scheme");
+    themeEl.innerHTML =
+      `<span aria-hidden="true">${iconSVG}</span>` +
+      "<span>" +
+      ["light", "dark", "auto"]
+        .map(
+          (opt) =>
+            `<label><input name="color-scheme" type="radio" value="${opt}"${
+              opt === initialTheme ? " checked" : ""
+            }><span>${opt}</span></label>`
+        )
+        .join("") +
+      "</span>";
+    themeEl.addEventListener("change", (e) => {
+      const value = e.target.value;
+      saveTheme(value);
+      applyTheme(value);
+    });
+    nav.appendChild(themeEl);
   }
 
-  /* Amendment Diff Toggling */
-  var showDiff = function(event) {
-    var a = event.target.parentElement.parentElement;
-    var ins = document.querySelectorAll("ins[cite='#" + a.id + "'], #" + a.id + " ins" );
-    var del = document.querySelectorAll("del[cite='#" + a.id + "'], #" + a.id + " del" );
-    ins.forEach( function(e) { e.hidden = false; e.classList.remove("diff-inactive") });
-    del.forEach( function(e) { e.hidden = false; e.classList.remove("diff-inactive") });
-    a.querySelectorAll("button[value=diff]")[0].disabled = true;
-    a.querySelectorAll("button[value=old]")[0].disabled = false;
-    a.querySelectorAll("button[value=new]")[0].disabled = false;
-  }
-  var showOld = function(event) {
-    var a = event.target.parentElement.parentElement;
-    var ins = document.querySelectorAll("ins[cite='#" + a.id + "'], #" + a.id + " ins" );
-    var del = document.querySelectorAll("del[cite='#" + a.id + "'], #" + a.id + " del" );
-    ins.forEach( function(e) { e.hidden = true;  e.classList.add("diff-inactive") });
-    del.forEach( function(e) { e.hidden = false; e.classList.add("diff-inactive") });
-    a.querySelectorAll("button[value=diff]")[0].disabled = false;
-    a.querySelectorAll("button[value=old]")[0].disabled = true;
-    a.querySelectorAll("button[value=new]")[0].disabled = false;
-  }
-  var showNew = function(event) {
-    var a = event.target.parentElement.parentElement;
-    var ins = document.querySelectorAll("ins[cite='#" + a.id + "'], #" + a.id + " ins" );
-    var del = document.querySelectorAll("del[cite='#" + a.id + "'], #" + a.id + " del" );
-    ins.forEach( function(e) { e.hidden = false;  e.classList.add("diff-inactive") });
-    del.forEach( function(e) { e.hidden = true; e.classList.add("diff-inactive") });
-    a.querySelectorAll("button[value=diff]")[0].disabled = false;
-    a.querySelectorAll("button[value=old]")[0].disabled = false;
-    a.querySelectorAll("button[value=new]")[0].disabled = true;
-  }
-  var amendments = document.querySelectorAll('[id].amendment, [id].correction, [id].addition');
-  amendments.forEach( function(a) {
-    var ins = document.querySelectorAll("ins[cite='#" + a.id + "'], #" + a.id + " ins" );
-    var del = document.querySelectorAll("del[cite='#" + a.id + "'], #" + a.id + " del" );
-    if (ins.length == 0 && del.length == 0) { return; }
+  /* ------------------------------------------------------------------ */
+  /* Wrap wide data/index tables in .overlarge                          */
+  /* ------------------------------------------------------------------ */
 
-    var tbar = document.createElement('div');
-    tbar.lang = 'en'; tbar.class = 'amendment-toggles';
-
-    var toggle = document.createElement('button');
-    toggle.value = 'diff'; toggle.innerHTML = 'Show Change'; toggle.disabled = true;
-    toggle.addEventListener('click', showDiff, false);
-    tbar.appendChild(toggle);
-
-    toggle = document.createElement('button');
-    toggle.value = 'old'; toggle.innerHTML = 'Show Current';
-    toggle.addEventListener('click', showOld, false);
-    tbar.appendChild(toggle);
-
-    toggle = document.createElement('button');
-    toggle.value = 'new'; toggle.innerHTML = 'Show Future';
-    toggle.addEventListener('click', showNew, false);
-    tbar.appendChild(toggle);
-
-    a.appendChild(tbar);
-  });
-
-  /* Wrap tables in case they overflow */
-  var tables = document.querySelectorAll(':not(.overlarge) > table.data, :not(.overlarge) > table.index');
-  var numTables = tables.length;
-  for (var i = 0; i < numTables; i++) {
-    var table = tables[i];
-    if (!table.matches('.example *, .note *, .advisement *, .def *, .issue *')) {
-      /* Overflowing colored boxes looks terrible, and also
-         the kinds of tables inside these boxes
-         are less likely to need extra space. */
-      var wrapper = document.createElement('div');
-      wrapper.className = 'overlarge';
+  const tables = document.querySelectorAll(
+    ":not(.overlarge) > table.data, :not(.overlarge) > table.index"
+  );
+  for (const table of tables) {
+    if (
+      !table.matches(
+        ".example *, .note *, .advisement *, .warning *, .def *, .issue *"
+      )
+    ) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "overlarge";
       table.parentNode.insertBefore(wrapper, table);
       wrapper.appendChild(table);
     }

@@ -10,175 +10,115 @@
 
 /* Any --*-text not paired with a --*-bg is assumed to have a transparent bg */
 :root {
-	--text: black;
-	--bg: white;
+	color-scheme: light dark;
+
+	--text: light-dark(black, #ddd);
+	--bg: light-dark(white, black);
+
+	--logo-bg: #1a5e9a;
+	--logo-text: white;
+
+	--tocnav-normal-text: light-dark(#707070, #999);
+	--tocnav-normal-bg: var(--bg);
+	--tocnav-hover-text: light-dark(black, #ddd);
+	--tocnav-hover-bg: light-dark(#f8f8f8, #080808);
+	--tocnav-active-text: light-dark(#c00, #f44);
+	--tocnav-active-bg: var(--tocnav-normal-bg);
 
 	--tocsidebar-text: var(--text);
-	--tocsidebar-bg: #f7f8f9;
-	--tocsidebar-shadow: rgba(0,0,0,.1);
+	--tocsidebar-bg: light-dark(#f7f8f9, #080808);
+	--tocsidebar-shadow: light-dark(rgba(0,0,0,.1), rgba(255,255,255,.1));
 	--tocsidebar-heading-text: hsla(203,20%,40%,.7);
 
 	--toclink-text: var(--text);
-	--toclink-underline: #3980b5;
+	--toclink-underline: light-dark(#3980b5, #6af);
 	--toclink-visited-text: var(--toclink-text);
 	--toclink-visited-underline: #054572;
 
-	--heading-text: #005a9c;
+	--heading-text: light-dark(#005a9c, #8af);
 
 	--hr-text: var(--text);
 
-	--algo-border: #def;
+	--algo-border: light-dark(#def, #456);
 
-	--del-text: #AA0000;
+	--del-text: light-dark(#AA0000, #f44);
 	--del-bg: transparent;
-	--ins-text: #006100;
+	--ins-text: light-dark(#006100, #4a4);
 	--ins-bg: transparent;
 
-	--a-normal-text: #034575;
-	--a-normal-underline: #707070;
+	--a-normal-text: light-dark(#034575, #6af);
+	--a-normal-underline: light-dark(#707070, #555);
 	--a-visited-text: var(--a-normal-text);
-	--a-visited-underline: #bbb;
-	--a-hover-bg: rgba(75%, 75%, 75%, .25);
-	--a-active-text: #c00;
-	--a-active-underline: #c00;
+	--a-visited-underline: light-dark(#bbb, #555);
+	--a-hover-bg: light-dark(rgba(75%, 75%, 75%, .25), rgba(25%, 25%, 25%, .2));
+	--a-active-text: light-dark(#c00, #f44);
+	--a-active-underline: var(--a-active-text);
 
-	--src-bg: rgba(0, 0, 0, 0.03);
+	--src-bg: light-dark(rgba(0, 0, 0, .03), rgba(255, 255, 255, .05));
 
 	--blockquote-border: silver;
-	--blockquote-bg: transparent;
+	--blockquote-bg: light-dark(transparent, rgba(255, 255, 255, .05));
 	--blockquote-text: var(--text);
 
 	--issue-border: #e05252;
-	--issue-bg: #fbe9e9;
+	--issue-bg: light-dark(#fbe9e9, rgba(255, 255, 255, .05));
 	--issue-text: var(--text);
-	--issueheading-text: #831616;
+	--issueheading-text: light-dark(#831616, hsl(0deg, 70%, 70%));
 
-	--example-border: #e0cb52;
-	--example-bg: #fcfaee;
+	--example-border: light-dark(#e0cb52, hsl(50deg, 90%, 60%));
+	--example-bg: light-dark(#fcfaee, rgba(255, 255, 255, .05));
 	--example-text: var(--text);
-	--exampleheading-text: #574b0f;
+	--exampleheading-text: light-dark(#574b0f, hsl(50deg, 70%, 70%));
 
-	--note-border: #52e052;
-	--note-bg: #e9fbe9;
+	--note-border: light-dark(#52e052, hsl(120deg, 100%, 35%));
+	--note-bg: light-dark(#e9fbe9, rgba(255, 255, 255, .05));
 	--note-text: var(--text);
-	--noteheading-text: hsl(120, 70%, 22%);
+	--noteheading-text: light-dark(hsl(120, 70%, 22%), hsl(120, 70%, 70%));
 	--notesummary-underline: silver;
 
 	--advisement-border: orange;
-	--advisement-bg: #fec;
+	--advisement-bg: light-dark(#fec, #222218);
 	--advisement-text: var(--text);
-	--advisementheading-text: #b35f00;
+	--advisementheading-text: light-dark(#b35f00, #f84);
 
 	--amendment-border: #330099;
-	--amendment-bg: #F5F0FF;
+	--amendment-bg: light-dark(#F5F0FF, #080010);
 	--amendment-text: var(--text);
-	--amendmentheading-text: #220066;
+	--amendmentheading-text: light-dark(#220066, #cc00ff);
 
-	--warning-border: #f11;
-	--warning-bg: #fbe9e9;
+	--warning-border: light-dark(#f11, #f44);
+	--warning-bg: light-dark(#fbe9e9, rgba(255, 68, 68, .12));
 	--warning-text: var(--text);
-	--warningheading-text: #831616;
+	--warningheading-text: light-dark(#831616, hsl(0deg, 70%, 70%));
 
 	--def-border: #8ccbf2;
-	--def-bg: #def;
+	--def-bg: light-dark(#def, #080818);
 	--def-text: var(--text);
-	--defrow-border: #bbd7e9;
+	--defrow-border: light-dark(#bbd7e9, #136);
 
 	--datacell-border: silver;
 
-	--indexinfo-text: #707070;
+	--indexinfo-text: light-dark(#707070, #aaa);
 
-	--indextable-hover-text: black;
-	--indextable-hover-bg: #f7f8f9;
+	--indextable-hover-text: var(--text);
+	--indextable-hover-bg: light-dark(#f7f8f9, #181818);
 }
 
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+/* In case a transparent-bg image doesn't expect to be on a dark bg */
+:root[data-theme="dark"] img {
+	background: white;
+}
 @media (prefers-color-scheme: dark) {
-	:root {
-		--text: #ddd;
-		--bg: black;
-
-		--tocsidebar-text: var(--text);
-		--tocsidebar-bg: #080808;
-		--tocsidebar-shadow: rgba(255,255,255,.1);
-		--tocsidebar-heading-text: hsla(203,20%,40%,.7);
-
-		--toclink-text: var(--text);
-		--toclink-underline: #6af;
-		--toclink-visited-text: var(--toclink-text);
-		--toclink-visited-underline: #054572;
-
-		--heading-text: #8af;
-
-		--hr-text: var(--text);
-
-		--algo-border: #456;
-
-		--del-text: #f44;
-		--del-bg: transparent;
-		--ins-text: #4a4;
-		--ins-bg: transparent;
-
-		--a-normal-text: #6af;
-		--a-normal-underline: #555;
-		--a-visited-text: var(--a-normal-text);
-		--a-visited-underline: var(--a-normal-underline);
-		--a-hover-bg: rgba(25%, 25%, 25%, .2);
-		--a-active-text: #f44;
-		--a-active-underline: var(--a-active-text);
-
-		--borderedblock-bg: rgba(255, 255, 255, .05);
-		--src-bg: var(--borderedblock-bg);
-
-		--blockquote-border: silver;
-		--blockquote-bg: var(--borderedblock-bg);
-		--blockquote-text: currentcolor;
-
-		--issue-border: #e05252;
-		--issue-bg: var(--borderedblock-bg);
-		--issue-text: var(--text);
-		--issueheading-text: hsl(0deg, 70%, 70%);
-
-		--example-border: hsl(50deg, 90%, 60%);
-		--example-bg: var(--borderedblock-bg);
-		--example-text: var(--text);
-		--exampleheading-text: hsl(50deg, 70%, 70%);
-
-		--note-border: hsl(120deg, 100%, 35%);
-		--note-bg: var(--borderedblock-bg);
-		--note-text: var(--text);
-		--noteheading-text: hsl(120, 70%, 70%);
-		--notesummary-underline: silver;
-
-		--advisement-border: orange;
-		--advisement-bg: #222218;
-		--advisement-text: var(--text);
-		--advisementheading-text: #f84;
-
-		--amendment-border: #330099;
-		--amendment-bg: #080010;
-		--amendment-text: var(--text);
-		--amendmentheading-text: #cc00ff;
-
-		--warning-border: #f44;
-		--warning-bg: rgba(255, 68, 68, .12);
-		--warning-text: var(--text);
-		--warningheading-text: hsl(0deg, 70%, 70%);
-
-		--def-border: #8ccbf2;
-		--def-bg: #080818;
-		--def-text: var(--text);
-		--defrow-border: #136;
-
-		--datacell-border: silver;
-
-		--indexinfo-text: #aaa;
-
-		--indextable-hover-text: var(--text);
-		--indextable-hover-bg: #181818;
+	:root:not([data-theme="light"]) img {
+		background: white;
 	}
-	/* In case a transparent-bg image doesn't expect to be on a dark bg,
-	   which is quite common in practice... */
-	img { background: white; }
 }
 
 /******************************************************************************/
@@ -203,10 +143,8 @@
 		overflow-wrap: break-word;
 
 		/* Colors */
-		color: black;
 		color: var(--text);
-		background: white top left fixed no-repeat;
-		background-color: var(--bg);
+		background: var(--bg) top left fixed no-repeat;
 		background-size: 25px auto;
 	}
 
@@ -228,11 +166,10 @@
 	#w3c-state {
 		margin-top: 0;
 		margin-bottom: 1.5em;
-		font: 140% sans-serif;   /* Reset all font styling to clear out UA styles */
-		font-family: inherit;    /* Inherit the font family. */
-		line-height: 1.2;        /* Keep wrapped headings compact */
-		hyphens: manual;         /* Hyphenated headings look weird */
-		color: #005a9c;
+		font: 140% sans-serif;
+		font-family: inherit;
+		line-height: 1.2;
+		hyphens: manual;
 		color: var(--heading-text);
 	}
 
@@ -241,8 +178,140 @@
 	p.copyright,
 	p.copyright small { font-size: small; }
 
-/** ToC Sidebar (wide screens, pure CSS) **************************************/
+/** ToC / Theme Navigation Stack (#toc-nav) ***********************************/
 
+	@media print {
+		#toc-nav {
+			display: none;
+		}
+	}
+	@media not print {
+		#toc-nav {
+			position: fixed;
+			z-index: 3;
+			bottom: 0; left: 0;
+			margin: 0;
+			min-width: 1.33em;
+			border-top-right-radius: 2rem;
+			box-shadow: 0 0 2px;
+			font-size: 1.5em;
+		}
+		#toc-nav > a {
+			display: block;
+			white-space: nowrap;
+
+			height: 1.33em;
+			line-height: 1.33em;
+			padding: .1em 0.3em;
+			margin: 0;
+
+			box-shadow: 0 0 2px;
+			border: none;
+			border-top-right-radius: 1.33em;
+
+			color: var(--tocnav-normal-text);
+			background: var(--tocnav-normal-bg);
+		}
+		#toc-nav > a:hover,
+		#toc-nav > a:focus {
+			color: var(--tocnav-hover-text);
+			background: var(--tocnav-hover-bg);
+		}
+		#toc-nav > a:active {
+			color: var(--tocnav-active-text);
+			background: var(--tocnav-active-bg);
+		}
+
+		#toc-nav > #toc-jump,
+		#toc-nav > #toc-toggle {
+			padding-bottom: 2em;
+			margin-bottom: -1.9em;
+		}
+
+		#toc-nav:not(:hover) > a:not(:focus) > span + span {
+			display: none;
+		}
+		#toc-nav > a > span + span {
+			padding-right: 0.2em;
+		}
+
+		#toc-nav > #toc-theme-toggle {
+			display: flex;
+			align-items: center;
+		}
+		#toc-theme-toggle > span:first-child {
+			display: inline-flex;
+			align-items: center;
+			padding: 0 2px;
+		}
+		#toc-theme-toggle svg {
+			display: block;
+		}
+		#toc-theme-toggle label {
+			cursor: pointer;
+		}
+		#toc-theme-toggle input {
+			position: absolute;
+			clip: rect(1px, 1px, 1px, 1px);
+			clip-path: inset(0px 0px 99.9% 99.9%);
+			overflow: hidden;
+			height: 1px;
+			width: 1px;
+			padding: 0;
+			border: 0;
+		}
+		#toc-theme-toggle label > span {
+			padding: 2px 6px;
+			border-radius: 30px;
+		}
+		#toc-theme-toggle input:checked + span {
+			background-color: var(--logo-bg);
+			color: var(--logo-text);
+			padding: 2px 10px;
+		}
+	}
+
+/** ToC Sidebar ***************************************************************/
+
+	/* Floating sidebar (toggled via fixup.js) */
+	@media screen {
+		body.toc-sidebar #toc {
+			position: fixed;
+			top: 0; bottom: 0;
+			left: 0;
+			width: 23.5em;
+			max-width: calc(100% - 2em - 26px);
+			overflow: auto;
+			padding: 0 1em;
+			padding-left: calc(1em + 26px);
+			color: var(--tocsidebar-text);
+			background-color: var(--tocsidebar-bg);
+			z-index: 1;
+			box-shadow: -.1em 0 .25em var(--tocsidebar-shadow) inset;
+		}
+		body.toc-sidebar #toc h2 {
+			margin-top: .8rem;
+			font-variant: small-caps;
+			font-variant: all-small-caps;
+			text-transform: lowercase;
+			font-weight: bold;
+			color: var(--tocsidebar-heading-text);
+		}
+		body.toc-sidebar #toc-jump:not(:focus) {
+			width: 0;
+			height: 0;
+			padding: 0;
+			position: absolute;
+			overflow: hidden;
+		}
+	}
+	@media screen and (max-width: 28em) {
+		body.toc-sidebar {
+			overflow: hidden;
+		}
+	}
+
+	/* Sidebar with its own space on wide screens */
 	@media screen and (min-width: 78em) {
 		body:not(.toc-inline) #toc {
 			position: fixed;
@@ -251,15 +320,10 @@
 			width: 23.5em;
 			overflow: auto;
 			padding: 0 1em;
-			padding-left: 42px;
 			padding-left: calc(1em + 26px);
-			color: black;
 			color: var(--tocsidebar-text);
-			background: inherit;
-			background-color: #f7f8f9;
 			background-color: var(--tocsidebar-bg);
 			z-index: 1;
-			box-shadow: -.1em 0 .25em rgba(0,0,0,.1) inset;
 			box-shadow: -.1em 0 .25em var(--tocsidebar-shadow) inset;
 		}
 		body:not(.toc-inline) #toc h2 {
@@ -268,17 +332,29 @@
 			font-variant: all-small-caps;
 			text-transform: lowercase;
 			font-weight: bold;
-			color: gray;
-			color: hsla(203,20%,40%,.7);
 			color: var(--tocsidebar-heading-text);
 		}
 		body:not(.toc-inline):has(#toc) {
 			padding-left: 29em;
 		}
+		body:not(.toc-inline) #toc-jump:not(:focus) {
+			width: 0;
+			height: 0;
+			padding: 0;
+			position: absolute;
+			overflow: hidden;
+		}
 	}
 	@media screen and (min-width: 90em) {
 		body:not(.toc-inline):has(#toc) {
 			margin: 0 4em;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		body.toc-sidebar #toc {
+			position: absolute;
+			overflow: initial;
+			bottom: unset;
 		}
 	}
 
@@ -291,10 +367,10 @@
 	h1, h2, h3, h4, h5, h6, dt {
 		page-break-after: avoid;
 		page-break-inside: avoid;
-		font: 100% sans-serif;   /* Reset all font styling to clear out UA styles */
-		font-family: inherit;    /* Inherit the font family. */
-		line-height: 1.2;        /* Keep wrapped headings compact */
-		hyphens: manual;         /* Hyphenated headings look weird */
+		font: 100% sans-serif;
+		font-family: inherit;
+		line-height: 1.2;
+		hyphens: manual;
 	}
 
 	h2, h3, h4, h5, h6 {
@@ -302,7 +378,6 @@
 	}
 
 	h1, h2, h3 {
-		color: #005a9c;
 		color: var(--heading-text);
 	}
 
@@ -318,7 +393,6 @@
 
 	h1 + h2,
 	#subtitle {
-		/* #subtitle is a subtitle in an H2 under the H1 */
 		margin-top: 0;
 	}
 	h2 + h3,
@@ -335,7 +409,6 @@
 		text-align: center;
 		margin: 1em auto;
 		height: auto;
-		color: black;
 		color: var(--hr-text);
 		border: transparent solid 0;
 		background: transparent;
@@ -378,7 +451,6 @@
 	/* Style for algorithms */
 	ol.algorithm ol:not(.algorithm),
 	.algorithm > ol ol:not(.algorithm) {
-		border-left: 0.5em solid #def;
 		border-left: 0.5em solid var(--algo-border);
 	}
 
@@ -447,16 +519,12 @@
 /** Change Marking ************************************************************/
 
 	del {
-		color: #AA0000;
 		color: var(--del-text);
-		background: transparent;
 		background: var(--del-bg);
 		text-decoration: line-through;
 	}
 	ins {
-		color: #006100;
 		color: var(--ins-text);
-		background: transparent;
 		background: var(--ins-bg);
 		text-decoration: underline;
 		text-decoration-style: dashed;
@@ -515,16 +583,12 @@
 
 	/* We hyperlink a lot, so make it less intrusive */
 	a[href] {
-		color: #034575;
 		color: var(--a-normal-text);
-		text-decoration-color: #707070;
 		text-decoration-color: var(--a-normal-underline);
 		text-decoration-skip-ink: none;
 	}
 	a:visited {
-		color: #034575;
 		color: var(--a-visited-text);
-		text-decoration-color: #bbb;
 		text-decoration-color: var(--a-visited-underline);
 	}
 
@@ -535,9 +599,7 @@
 		text-decoration-skip-ink: none;
 	}
 	a[href]:active {
-		color: #c00;
 		color: var(--a-active-text);
-		text-decoration-color: #c00;
 		text-decoration-color: var(--a-active-underline);
 	}
 
@@ -650,7 +712,6 @@
 /** Blockquotes ***************************************************************/
 
 	blockquote {
-		border-color: silver;
 		border-color: var(--blockquote-border);
 		background: var(--blockquote-bg);
 		color: var(--blockquote-text);
@@ -659,70 +720,54 @@
 /** Open issue ****************************************************************/
 
 	.issue {
-		border-color: #e05252;
 		border-color: var(--issue-border);
-		background: #fbe9e9;
 		background: var(--issue-bg);
-		color: black;
 		color: var(--issue-text);
 		counter-increment: issue;
 		overflow: auto;
 	}
 	.issue::before, .issue > .marker {
-		color: #831616;
 		color: var(--issueheading-text);
 	}
 
 /** Example *******************************************************************/
 
 	.example {
-		border-color: #e0cb52;
 		border-color: var(--example-border);
-		background: #fcfaee;
 		background: var(--example-bg);
-		color: black;
 		color: var(--example-text);
 		counter-increment: example;
 		overflow: auto;
 		clear: both;
 	}
 	.example::before, .example > .marker {
-		color: #574b0f;
 		color: var(--exampleheading-text);
 	}
 
 /** Non-normative Note ********************************************************/
 
 	.note {
-		border-color: #52e052;
 		border-color: var(--note-border);
-		background: #e9fbe9;
 		background: var(--note-bg);
-		color: black;
 		color: var(--note-text);
 		overflow: auto;
 	}
 
 	.note::before, .note > .marker,
 	details.note > summary {
-		color: hsl(120, 70%, 22%);
 		color: var(--noteheading-text);
 	}
 
 	details.note[open] > summary {
-		border-bottom: 1px silver solid;
 		border-bottom: 1px var(--notesummary-underline) solid;
 	}
 
 /** Advisement Box ************************************************************/
 
 	.advisement {
-		border-color: orange;
 		border-color: var(--advisement-border);
 		border-style: none solid;
-		background: #fec;
 		background: var(--advisement-bg);
-		color: black;
 		color: var(--advisement-text);
 	}
 	strong.advisement {
@@ -730,7 +775,6 @@
 		text-align: center;
 	}
 	.advisement::before, .advisement > .marker {
-		color: #b35f00;
 		color: var(--advisementheading-text);
 	}
 
@@ -760,9 +804,7 @@
 /** Amendment / Correction / Addition Box *************************************/
 
 	.amendment, .correction, .addition {
-		border-color: #330099;
 		border-color: var(--amendment-border);
-		background: #F5F0FF;
 		background: var(--amendment-bg);
 		color: var(--amendment-text);
 	}
@@ -772,7 +814,6 @@
 	details.correction > summary::before, details.correction > summary > .marker,
 	.addition::before, .addition > .marker,
 	details.addition > summary::before, details.addition > summary > .marker {
-		color: #220066;
 		color: var(--amendmentheading-text);
 	}
 
@@ -780,12 +821,9 @@
 
 	.def {
 		padding: .5em 1em;
-		background: #def;
 		background: var(--def-bg);
 		margin: 1.2em 0;
-		border-left: 0.5em solid #8ccbf2;
 		border-left: 0.5em solid var(--def-border);
-		color: black;
 		color: var(--def-text);
 	}
 
@@ -810,7 +848,6 @@
 	table.def th {
 		padding: 0.5em;
 		vertical-align: baseline;
-		border-bottom: 1px solid #bbd7e9;
 		border-bottom: 1px solid var(--defrow-border);
 	}
 
@@ -866,7 +903,6 @@
 	table.index td, table.index th {
 		padding: 0.5em 1em;
 		border-width: 1px;
-		border-color: silver;
 		border-color: var(--datacell-border);
 		border-top-style: solid;
 	}
@@ -891,7 +927,6 @@
 	table.data  tbody th:first-child,
 	table.index tbody th:first-child  {
 		border-right: 2px solid;
-		border-top: 1px solid silver;
 		border-top: 1px solid var(--datacell-border);
 		padding-right: 1em;
 	}
@@ -903,7 +938,6 @@
 
 	table.complex.data th,
 	table.complex.data td {
-		border: 1px solid silver;
 		border: 1px solid var(--datacell-border);
 		text-align: center;
 	}
@@ -925,7 +959,6 @@
 /** Table of Contents *********************************************************/
 
 	.toc a {
-		color: black;
 		color: var(--toclink-text);
 		padding: 0.1rem 1px 0;
 		display: block;
@@ -934,20 +967,15 @@
 		margin-bottom: -2px;
 	}
 	.toc a:visited {
-		color: black;
 		color: var(--toclink-visited-text);
 	}
 	.toc a:focus,
 	.toc a:hover {
-		background: #f8f8f8;
-		background: rgba(75%, 75%, 75%, .25);
 		background: var(--a-hover-bg);
-		border-bottom-color: #3980b5;
 		border-bottom-color: var(--toclink-underline);
 	}
 	.toc a:visited:focus,
 	.toc a:visited:hover {
-		border-bottom-color: #054572;
 		border-bottom-color: var(--toclink-visited-underline);
 	}
 
@@ -1004,6 +1032,12 @@
 		body:not(.toc-inline) .toc > li li li li .secno    { margin-left: -6rem; }
 		body:not(.toc-inline) .toc > li li li li li .secno { margin-left: -7rem; }
 	}
+	body.toc-sidebar #toc :not(li) > .toc              { margin-left:  4rem; }
+	body.toc-sidebar #toc .toc .secno                  { margin-left: -4rem; }
+	body.toc-sidebar #toc .toc > li li li              { margin-left:  1rem; }
+	body.toc-sidebar #toc .toc > li li li .secno       { margin-left: -5rem; }
+	body.toc-sidebar #toc .toc > li li li li .secno    { margin-left: -6rem; }
+	body.toc-sidebar #toc .toc > li li li li li .secno { margin-left: -7rem; }
 
 	.toc li {
 		clear: both;
@@ -1026,7 +1060,6 @@
 		}
 		ul.index li a:hover + span,
 		ul.index li a:focus + span {
-			color: #707070;
 			color: var(--indexinfo-text);
 		}
 	}
@@ -1048,9 +1081,7 @@
 
 	table.index tr:hover td:not([rowspan]),
 	table.index tr:hover th:not([rowspan]) {
-		color: black;
 		color: var(--indextable-hover-text);
-		background: #f7f8f9;
 		background: var(--indextable-hover-bg);
 	}
 
@@ -1186,54 +1217,28 @@
 /* source code highlight: the colours come from org-w3ctr-fontify-palette */
 /* BEGIN generated by org-w3ctr-fontify-update-stylesheet */
 :root {
-  --tok-h: #57606a;
-  --tok-sc: #116329;
-  --tok-w: #7d4e00;
-  --tok-e: #cf222e;
-  --tok-c: #57606a;
-  --tok-cd: #57606a;
-  --tok-s: #0a3069;
-  --tok-d: #1a7f37;
-  --tok-m: #0550ae;
-  --tok-k: #cf222e;
-  --tok-b: #953800;
-  --tok-f: #6f42c1;
-  --tok-v: #0550ae;
-  --tok-t: #0b6e75;
-  --tok-o: #0550ae;
-  --tok-wr: #cf222e;
-  --tok-nc: #cf222e;
-  --tok-pp: #8a4600;
-  --tok-rc: #116329;
-  --tok-rb: #7d4e00;
-  --tok-n: #0550ae;
-  --tok-op: #a0361c;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --tok-h: #8b949e;
-    --tok-sc: #56d364;
-    --tok-w: #e3b341;
-    --tok-e: #ff7b72;
-    --tok-c: #8b949e;
-    --tok-cd: #8b949e;
-    --tok-s: #a5d6ff;
-    --tok-d: #7ee787;
-    --tok-m: #79c0ff;
-    --tok-k: #ff7b72;
-    --tok-b: #ffa657;
-    --tok-f: #d2a8ff;
-    --tok-v: #79c0ff;
-    --tok-t: #56d4dd;
-    --tok-o: #79c0ff;
-    --tok-wr: #ff7b72;
-    --tok-nc: #ff7b72;
-    --tok-pp: #f0883e;
-    --tok-rc: #56d364;
-    --tok-rb: #e3b341;
-    --tok-n: #79c0ff;
-    --tok-op: #ff9b80;
-  }
+  --tok-h: light-dark(#57606a, #8b949e);
+  --tok-sc: light-dark(#116329, #56d364);
+  --tok-w: light-dark(#7d4e00, #e3b341);
+  --tok-e: light-dark(#cf222e, #ff7b72);
+  --tok-c: light-dark(#57606a, #8b949e);
+  --tok-cd: light-dark(#57606a, #8b949e);
+  --tok-s: light-dark(#0a3069, #a5d6ff);
+  --tok-d: light-dark(#1a7f37, #7ee787);
+  --tok-m: light-dark(#0550ae, #79c0ff);
+  --tok-k: light-dark(#cf222e, #ff7b72);
+  --tok-b: light-dark(#953800, #ffa657);
+  --tok-f: light-dark(#6f42c1, #d2a8ff);
+  --tok-v: light-dark(#0550ae, #79c0ff);
+  --tok-t: light-dark(#0b6e75, #56d4dd);
+  --tok-o: light-dark(#0550ae, #79c0ff);
+  --tok-wr: light-dark(#cf222e, #ff7b72);
+  --tok-nc: light-dark(#cf222e, #ff7b72);
+  --tok-pp: light-dark(#8a4600, #f0883e);
+  --tok-rc: light-dark(#116329, #56d364);
+  --tok-rb: light-dark(#7d4e00, #e3b341);
+  --tok-n: light-dark(#0550ae, #79c0ff);
+  --tok-op: light-dark(#a0361c, #ff9b80);
 }
 .tok-h { color: var(--tok-h); }
 .tok-sc { color: var(--tok-sc); }
