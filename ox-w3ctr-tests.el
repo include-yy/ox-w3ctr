@@ -5645,6 +5645,16 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($l (t--plain-tokens "<a>" "c" nil) '((nil . "<a>")))
   ($n (t--plain-tokens "" "c" nil)))
 
+(ert-deftest t--client-tokens ()
+  "Tests for `org-w3ctr--client-tokens'."
+  (let ((info (list :html-fontify-method 'client)))
+    ($l (t--client-tokens "<a>" "rust" info) '((nil . "<a>")))
+    ($l (t--client-tokens "b" "zig" info) '((nil . "b")))
+    ;; Duplicate languages and empty code are not recorded twice.
+    ($l (t--client-tokens "c" "rust" info) '((nil . "c")))
+    ($n (t--client-tokens "" "ocaml" info))
+    ($l (t--pget info :html-client-fontify-langs) '("rust" "zig"))))
+
 (ert-deftest t--fontify-engine ()
   "Tests for `org-w3ctr--fontify-engine'."
   ($q (plist-get (t--fontify-engine 'font-lock) :fontify) 't--font-lock-tokens)
@@ -6140,6 +6150,16 @@ COUNTER, a cons cell, has its car incremented on every call."
   ;; Values are read when called.
   (let ((t-fontify-method nil))
     ($n (plist-get (t--fontify-default-info) :html-fontify-method))))
+
+(ert-deftest t--fontify-code ()
+  "Tests for `org-w3ctr--fontify-code'."
+  (let ((t--fontify-last-state nil))
+    ($l (t--fontify-code "" "emacs-lisp" (t-test-fontify-info) nil)
+        '(plain . ""))
+    ($l (t--fontify-code "x < y" "zig"
+                         (t-test-fontify-info :html-fontify-method 'client)
+                         nil)
+        '(client . "x &lt; y"))))
 
 (ert-deftest t-fontify-code ()
   "Tests for `org-w3ctr-fontify-code'."
@@ -8734,6 +8754,58 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($n (t--normalize-string-or-function (lambda () nil)))
   ($l (t--normalize-string-or-function (lambda () 42)) "42\n")
   ($e! (t--normalize-string-or-function 42) 'org-w3ctr-error))
+
+(ert-deftest t-fontify-client-head-default-function ()
+  "Tests for `org-w3ctr-fontify-client-head-default-function'."
+  ($l (t-fontify-client-head-default-function
+       '(:html-fontify-client-config "<script></script>"))
+      "<script></script>")
+  ($l (t-fontify-client-head-default-function nil) ""))
+
+(ert-deftest t--build-fontify-client-head ()
+  "Tests for `org-w3ctr--build-fontify-client-head'."
+  ($l (t--build-fontify-client-head
+       '(:html-fontify-client-config "CFG"))
+      "CFG")
+  ($l (t--build-fontify-client-head
+       (list :html-client-fontify-langs '("rust")
+             :html-fontify-client-head-function
+             (lambda (info)
+               (mapconcat #'identity
+                          (t--pget info :html-client-fontify-langs) ","))))
+      "rust")
+  ($n (t--build-fontify-client-head
+       (list :html-fontify-client-head-function (lambda (_i) nil))))
+  ($e! (t--build-fontify-client-head
+        (list :html-fontify-client-head-function (lambda (_i) 42)))
+       'org-w3ctr-error)
+  ;; End-to-end: mixed server + client + plain blocks stay isolated, and
+  ;; <head> receives the client setup only when a block uses `client'.
+  (let* ((t--fontify-last-state nil)
+         (opts (list :html-include-fixup-js nil
+                     :html-head-include-default-style nil
+                     :html-fontify-client-config "<!-- CLIENT-HL -->\n"))
+         (mixed (org-export-string-as
+                 ($c "#+options: fontify:(font-lock client)\n\n"
+                     "#+begin_src emacs-lisp\n(defun f () 1)\n#+end_src\n\n"
+                     "#+begin_src unknown-lang-xyz\nx = 1\n#+end_src\n\n"
+                     "#+begin_src text :fontify nil\nplain\n#+end_src\n")
+                 'w3ctr nil opts))
+         (server-only (org-export-string-as
+                       ($c "#+options: fontify:(font-lock client)\n\n"
+                           "#+begin_src emacs-lisp\n(defun f () 1)\n#+end_src")
+                       'w3ctr nil opts)))
+    ($s (string-match-p "<!-- CLIENT-HL -->" mixed))
+    ($s (string-match-p
+         "<code class=\"language-unknown-lang-xyz\" data-fontify=\"client\">"
+         mixed))
+    ($n (string-match-p
+         "<code class=\"language-emacs-lisp\" data-fontify=\"client\">"
+         mixed))
+    ($n (string-match-p
+         "<code class=\"language-text\" data-fontify=\"client\">"
+         mixed))
+    ($n (string-match-p "<!-- CLIENT-HL -->" server-only))))
 
 (ert-deftest t--build-head ()
   "Tests for `org-w3ctr--build-head'."

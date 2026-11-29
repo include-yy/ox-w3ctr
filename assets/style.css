@@ -198,6 +198,9 @@
 	div.head:has(> .logo) > :not(.logo):not(h1):not(#w3c-state) {
 		grid-column: 1 / -1;
 	}
+	div.head:has(> .logo) > hr {
+		width: 100%;
+	}
 	@media (max-width: 34em) {
 		div.head:has(> .logo) {
 			display: block;

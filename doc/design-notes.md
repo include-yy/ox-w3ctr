@@ -117,6 +117,12 @@ Node engine, writing an engine of your own).
 header argument, else `#+OPTIONS: fontify:`, else
 `org-w3ctr-fontify-method`) into a chain of engines ending with `plain`
 (`t--fontify-chain-for`), and `t--fontify-dispatch` runs the engines of
+that chain.  The `client` engine emits plain escaped tokens, records
+each handled language in `:html-client-fontify-langs`, and marks only
+those `<code>` elements with `data-fontify="client"`; `t--build-head`
+then injects `:html-fontify-client-head-function` (highlight.js by
+default, targeting `code[data-fontify="client"]` only so server-rendered
+and plain blocks are untouched).
 `org-w3ctr-fontify-engines` (`font-lock`, `shiki`, `plain`) until one
 returns tokens.  The contract:
 

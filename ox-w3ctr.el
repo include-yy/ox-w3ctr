@@ -228,6 +228,8 @@
     (:html-fontify-method nil "fontify" t-fontify-method)
     (:html-fontify-on-error nil nil t-fontify-on-error)
     (:html-fontify-unknown-language nil nil t-fontify-unknown-language)
+    (:html-fontify-client-config nil nil t-fontify-client-config)
+    (:html-fontify-client-head-function nil nil t-fontify-client-head-function)
     ;; Markup texts
     (:html-text-markup-alist nil nil t-text-markup-alist)
     ;; Timestamp
@@ -661,6 +663,8 @@ code, always ends the list.  The shipped engines are:
   language's major mode (see `org-w3ctr--font-lock-tokens').
 - `shiki': colour it with Shiki in the jstools Node helper (see
   `org-w3ctr--shiki-tokens').
+- `client': leave highlighting to the browser (see
+  `org-w3ctr--client-tokens' and `org-w3ctr-fontify-client-config').
 - `plain': no colour.
 
 An unknown name signals `org-w3ctr-error' during export.  Set it
@@ -680,6 +684,7 @@ example `#+begin_src python :fontify nil'."
   '((font-lock :fontify t--font-lock-tokens :available always)
     (shiki :fontify t--shiki-tokens :available t--shiki-available-p
            :hint "it needs node on `exec-path' and \"npm ci\" in jstools/")
+    (client :fontify t--client-tokens :available always)
     (plain :fontify t--plain-tokens :available always))
   "Alist of (NAME . PLIST): the highlighting engines.
 
@@ -725,6 +730,45 @@ A block without a language never counts."
   :group 'org-export-w3ctr
   :type '(choice (const error) (const warn) (const plain))
   :safe (lambda (v) (memq v '(error warn plain))))
+
+(defcustom t-fontify-client-config "\
+<link rel=\"stylesheet\" media=\"(prefers-color-scheme: light)\"
+  href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css\">
+<link rel=\"stylesheet\" media=\"(prefers-color-scheme: dark)\"
+  href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github-dark.min.css\">
+<style>
+code.hljs { background: transparent; padding: 0; }
+pre > code.hljs { background: var(--src-bg); padding: 1em; }
+</style>
+<script src=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js\"></script>
+<script>
+document.addEventListener(\"DOMContentLoaded\", function () {
+  document.querySelectorAll('code[data-fontify=\"client\"]').forEach(function (el) {
+    hljs.highlightElement(el);
+  });
+});
+</script>
+"
+  "Configuration for client-side code highlighting in <head>.
+
+Used by `org-w3ctr-fontify-client-head-default-function' when one or
+more blocks in the export used the `client' fontify engine.  The
+default loads highlight.js and highlights only elements carrying
+`data-fontify=\"client\"', leaving server-fontified and plain blocks
+untouched."
+  :group 'org-export-w3ctr
+  :type 'string)
+
+(defcustom t-fontify-client-head-function
+  #'t-fontify-client-head-default-function
+  "Function returning the client-side highlighting setup for <head>.
+
+Called with one argument, the INFO plist, only when at least one
+block used the `client' engine (`:html-client-fontify-langs' is
+non-nil).  Should return a string or nil; when nil, fall back to
+`org-w3ctr-fontify-client-head-default-function'."
+  :group 'org-export-w3ctr
+  :type '(choice (const :tag "Default" nil) function))
 
 ;;;; Markup texts
 (defcustom t-text-markup-alist
@@ -4882,6 +4926,21 @@ An empty CODE gives no token.  LANG and INFO are ignored."
            (pure t) (important-return-value t))
   (and (not (string-empty-p code)) (list (cons nil code))))
 
+(defun t--client-tokens (code lang info)
+  "Return CODE as a single classless token for the `client' engine.
+
+Record LANG in INFO's `:html-client-fontify-langs' (deduplicated, in
+first-seen order) so `org-w3ctr--build-head' injects client-side
+highlighting assets.  An empty CODE gives no token."
+  (declare (ftype (function (string t list) list))
+           (important-return-value t))
+  (when (and (not (string-empty-p code)) info (stringp lang))
+    (let ((langs (t--pget info :html-client-fontify-langs)))
+      (unless (member lang langs)
+        (t--pput info :html-client-fontify-langs
+                 (append langs (list lang))))))
+  (t--plain-tokens code lang info))
+
 (defun t--fontify-engine (name)
   "Return the plist of the engine NAME in `org-w3ctr-fontify-engines'.
 
@@ -5159,6 +5218,24 @@ time so callers may store `:html-fontify-state' in it."
     (nreverse plist)))
 
 ;; Pipeline: chain-for -> check-options -> dispatch -> merge -> render.
+(defun t--fontify-code (code lang info element)
+  "Fontify CODE for LANG under INFO and ELEMENT, returning (ENGINE . HTML).
+
+Internal workhorse for `org-w3ctr-fontify-code', `org-w3ctr-src-block',
+and `org-w3ctr-inline-src-block'.  ENGINE is the symbol name of the
+engine that produced the tokens (for example `font-lock', `client', or
+`plain'), and HTML is the rendered inner markup."
+  (declare (ftype (function (string (or null string) list t)
+                            (cons symbol string)))
+           (important-return-value t))
+  (let ((chain (t--fontify-chain-for element info)))
+    (t--fontify-check-options info)
+    (if (or (string-empty-p code) (null lang))
+        (cons 'plain (t--encode-plain-text code))
+      (let ((res (t--fontify-dispatch code lang chain info element)))
+        (cons (car res)
+              (t--fontify-render (t--fontify-merge (cdr res))))))))
+
 (defun t-fontify-code (code lang &optional info element)
   "Return CODE fontified for LANG as bare HTML without a <code> tag.
 
@@ -5179,14 +5256,7 @@ under policy `error'."
   (declare (ftype (function (string (or null string) &optional list t)
                             string))
            (important-return-value t))
-  (let* ((info (or info (t--fontify-default-info)))
-         (chain (t--fontify-chain-for element info)))
-    (t--fontify-check-options info)
-    (if (or (string-empty-p code) (null lang))
-        (t--encode-plain-text code)
-      (t--fontify-render
-       (t--fontify-merge
-        (cdr (t--fontify-dispatch code lang chain info element)))))))
+  (cdr (t--fontify-code code lang (or info (t--fontify-default-info)) element)))
 
 (defun t-src-block (src-block _contents info)
   "Transcode a SRC-BLOCK element from Org to HTML.
@@ -5196,15 +5266,19 @@ Return a <div><pre><code>...</code></pre></div> string, with the
 block's attributes and id on the <div>.  A block with a non-blank
 caption adds the caption in an unstyled <span> (plus a self-link
 when the block has an id), and its <div> carries class=\"example\"
-unless the author supplies attributes."
+unless the author supplies attributes.  A block highlighted by the
+`client' engine carries `data-fontify=\"client\"' on <code>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language src-block))
-         (body (t-fontify-code (t--code-text src-block) lang info src-block))
+         (res (t--fontify-code (t--code-text src-block) lang info src-block))
          (class (if (not lang) ""
                   (format " class=\"language-%s\""
                           (t--encode-plain-text* lang))))
-         (code (format "<code%s>%s</code>" class body))
+         (client-attr (if (eq (car res) 'client)
+                          " data-fontify=\"client\""
+                        ""))
+         (code (format "<code%s%s>%s</code>" class client-attr (cdr res)))
          (caption (when-let* ((cap (org-export-get-caption src-block)))
                     (t--nw-trim (org-export-data cap info)))))
     (if caption
@@ -5234,18 +5308,23 @@ CONTENTS is nil.  INFO is the info plist.
 Return a single <code class=\"language-LANG\"> element (or bare
 <code> when `:language' is nil, with no nesting), with the code, a
 missing `:value' defaulting to \"\", fontified bare by
-`org-w3ctr-fontify-code'."
+`org-w3ctr-fontify-code'.  Add `data-fontify=\"client\"' when the
+`client' engine handled the block."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language inline-src-block))
-         (code (t-fontify-code
-                (or (org-element-property :value inline-src-block) "")
-                lang info inline-src-block)))
-    (format "<code%s>%s</code>"
+         (res (t--fontify-code
+               (or (org-element-property :value inline-src-block) "")
+               lang info inline-src-block))
+         (client-attr (if (eq (car res) 'client)
+                          " data-fontify=\"client\""
+                        "")))
+    (format "<code%s%s>%s</code>"
             (if (not lang) ""
               (format " class=\"language-%s\""
                       (t--encode-plain-text* lang)))
-            code)))
+            client-attr
+            (cdr res))))
 
 ;;; Objects
 
@@ -6935,11 +7014,36 @@ nil, a string, nor a function."
                  (t (t-error "Invalid head content: %S" input)))))
     (org-element-normalize-string s)))
 
+(defun t-fontify-client-head-default-function (info)
+  "Return the client-side highlighting setup for <head>, by default.
+
+INFO is the info plist.  Return `:html-fontify-client-config' (or \"\"
+when nil)."
+  (declare (ftype (function (list) string))
+           (important-return-value t))
+  (or (t--pget info :html-fontify-client-config) ""))
+
+(defun t--build-fontify-client-head (info)
+  "Return the client-side highlighting setup to insert into <head>.
+
+INFO is the info plist.  Call `:html-fontify-client-head-function', or
+`org-w3ctr-fontify-client-head-default-function' when nil.  A custom
+function may return nil; any other non-string signals `org-w3ctr-error'."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (let ((out (funcall (or (t--pget info :html-fontify-client-head-function)
+                          #'t-fontify-client-head-default-function)
+                      info)))
+    (unless (string-or-null-p out)
+      (t-error "Client fontify head function returned a non-string: %S" out))
+    out))
+
 (defun t--build-head (info)
   "Return the <head>...</head> block of the HTML output.
 
 INFO is the info plist.  Return the <meta> block, the default style,
-the math configuration, the user's `:html-head' and
+the math configuration, the client-side highlighting setup (when any
+block used the `client' engine), the user's `:html-head' and
 `:html-head-extra' contents, and any custom-element scripts from
 `org-w3ctr--special-block-head', wrapped in a <head> element."
   (declare (ftype (function (list) string))
@@ -6952,6 +7056,9 @@ the math configuration, the user's `:html-head' and
    (when (t--use-default-style-p info) (t--load-css info))
    ;; Mathjax or MathML config.
    (when (t--has-math-p info) (t--build-math-config info))
+   ;; Client-side code highlighting config.
+   (when (t--pget info :html-client-fontify-langs)
+     (t--build-fontify-client-head info))
    ;; User defined <head> contents
    (t--normalize-string-or-function (t--pget info :html-head) info)
    (t--normalize-string-or-function (t--pget info :html-head-extra) info)
