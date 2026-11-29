@@ -53,7 +53,7 @@
 ;;
 ;; Acknowledgments:
 ;;
-;; Thanks to the AI assistants that helped with refactoring, testing,
+;; Thanks to the AI models that helped with refactoring, testing,
 ;; and reviewing this package:
 ;; - Claude 5.5 Opus, Claude Fable 5 (https://www.anthropic.com/)
 ;; - DeepSeek 4.0 Pro, DeepSeek 4.0 Flash, DeepSeek 4.1 Flash
@@ -62,6 +62,13 @@
 ;;   (https://mimo.mi.com/)
 ;; - Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 4 Carbon
 ;;   (https://gemini.google.com/)
+;;
+;; And to the coding agents that drove the workflow:
+;; - OpenCode (https://opencode.ai/)
+;; - Pi (https://pi.dev/)
+;; - Claude Code (https://claude.com/product/claude-code)
+;; - DeepSeek Harness (https://www.deepseek.com/harness/)
+;; - Antigravity (https://antigravity.google/)
 ;;
 ;; Special thanks to Shikasar7 <cicalashi@gmail.com>, who pushed me down
 ;; the coding-agent rabbit hole and is therefore indirectly responsible
