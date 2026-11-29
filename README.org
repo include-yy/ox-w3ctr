@@ -1,6 +1,6 @@
-#+HTML: <img align="right" src="assets/logo-badge.svg" alt="ox-w3ctr" height="60">
-
 * ox-w3ctr --- org export backend for W3C TR CSS style
+
+#+HTML: <img align="right" src="assets/logo-badge.svg" alt="ox-w3ctr" height="84">
 
 Based on Org-mode's ox-html.el and CSS of W3C Technical Report [[https://github.com/w3c/tr-design][tr-design]]'s base.css.
 
