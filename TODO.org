@@ -29,19 +29,6 @@ for this link"=.  Revisit if explicit descriptions are ever required
 across internal links; also note =org-w3ctr--link-org-files-as-html=
 rewrites =.org= only (not =.org.gpg= as ox-html does).
 
-*** Self-links on literal blocks                                   :blocks:
-
-Headlines and captioned src blocks emit =<a class="self-link">=;
-example blocks do not, and the coderef-target rule (2026-10-17)
-deliberately skips it.  The open question is the gate.  The block's id
-(a =#+name:= that becomes an id, or an explicit attribute id) is the
-only condition that is both explicit and free of invented syntax;
-reusing a begin-line switch (=-n=, =-k=) would make a coderef or
-line-number switch control presentation.  Placement is the
-=.example > a.self-link= slot (top right), as in a captioned src
-block; do not use =.marker=, because the automatic =.example::before=
-counter would duplicate the example number.
-
 *** SVG global font cache                                            :math:
 
 =svg-by-mathjax= uses =fontCache: 'local'=.  MathJax's =fontCache:

@@ -2320,6 +2320,20 @@ returns nil for elements whose transcoders emit no id."
           (and (stringp (cdr explicit)) (t--nw-p (cdr explicit)))
         (t--reference element info named-only))))))
 
+(defun t--block-self-link (id label)
+  "Return a block self-link anchor for ID with accessible LABEL, or \"\".
+
+ID is the block's HTML id string, or nil when the block has no id.
+LABEL is the `aria-label' text (for example \"example block\").  Return
+\"\" when ID is nil; otherwise return an `<a class=\"self-link\">'
+element ending with a newline, ready to prepend inside the block."
+  (declare (ftype (function ((or null string) string) string))
+           (pure t) (important-return-value t))
+  (if (not id) ""
+    (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
+            (t--encode-plain-text* id)
+            (t--encode-plain-text* label))))
+
 ;;;; Filter Functions
 
 (defun t-image-link-filter (data _backend info)
@@ -2890,6 +2904,13 @@ automatic id.  Captions are dropped."
 Copied from `org-html-html5-elements' for compatibility; matched
 case-sensitively.")
 
+(defconst t--self-link-special-blocks '("note" "issue")
+  "Special block types whose W3C CSS styles a `> a.self-link' slot.
+
+Matches the `.note > a.self-link' and `.issue > a.self-link' rules in
+`assets/style.css'.  A block of one of these types emits a self-link
+when it carries an id (`#+name:' or explicit `:id').")
+
 (defun t--special-block-builtin (special-block contents info)
   "Transcode SPECIAL-BLOCK as an HTML5 element or a <div>.
 CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
@@ -2898,22 +2919,30 @@ Return the formatted element string.  A type in
 `org-w3ctr-html5-elements' becomes that element; any other type
 becomes a <div> with the type as its class.  With `#+attr__:' or
 `#+attr_html:' (even when empty), drop that default class and let the
-user control attributes.  Only named blocks get an automatic id."
+user control attributes.  Only named blocks get an automatic id; a
+block whose type is in `org-w3ctr--self-link-special-blocks' prepends a
+self-link anchor when it has an id."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let* ((type (org-element-property :type special-block))
-         (attrs (t--element-attrs special-block info t))
-         (body (t--prepend-newline contents)))
+         (attrs (t--element-attrs special-block info t)))
     (if (member type t-html5-elements)
-        (format "<%s%s>%s</%s>" type attrs body type)
-      (let ((user-attrs-p
-             (or (org-element-property :attr__ special-block)
-                 (org-element-property :attr_html special-block))))
+        (format "<%s%s>%s</%s>"
+                type attrs (t--prepend-newline contents) type)
+      (let* ((user-attrs-p
+              (or (org-element-property :attr__ special-block)
+                  (org-element-property :attr_html special-block)))
+             (self-link
+              (if (member type t--self-link-special-blocks)
+                  (t--block-self-link
+                   (t--element-id special-block info t)
+                   (concat type " block"))
+                "")))
         (format "<div%s%s>%s</div>"
                 attrs
                 (if user-attrs-p ""
                   (format " class=\"%s\"" (t--encode-plain-text* type)))
-                body)))))
+                (t--prepend-newline (concat self-link contents)))))))
 
 ;; See https://html.spec.whatwg.org/#valid-custom-element-name
 (defconst t--custom-element-name-regexp
@@ -3913,7 +3942,9 @@ Return a <div><pre>...</pre></div> string with common indentation
 and `&' HTML-escaped; a missing `:value' defaults to \"\".  Without
 `#+attr__:' or `#+attr_html:', the <div> gets class=\"example\"; only
 named blocks or blocks defining code references get an automatic id.
-A non-blank caption becomes an unstyled <span> before <pre>."
+A block with a user-supplied id (`#+name:' or explicit `:id') prepends
+a self-link anchor; an unnamed coderef-only block does not.  A
+non-blank caption becomes an unstyled <span> before <pre>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((has-user-attrs (or (org-element-property :attr__ example-block)
@@ -3921,6 +3952,11 @@ A non-blank caption becomes an unstyled <span> before <pre>."
          (attrs (t--element-attrs
                  example-block info
                  (not (t--coderef-labels example-block))))
+         ;; Only a named block or explicit `:id' gets a self-link; an
+         ;; unnamed coderef-only block gets an id for its target only.
+         (self-link (t--block-self-link
+                     (t--element-id example-block info t)
+                     "example block"))
          ;; `org-w3ctr--code-text' drops the labels and the final newline;
          ;; a non-empty value is wrapped in newlines inside <pre>.
          (value (or (org-element-property :value example-block) ""))
@@ -3931,9 +3967,10 @@ A non-blank caption becomes an unstyled <span> before <pre>."
                             "\n")))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s%s>\n%s<pre>%s</pre>\n</div>"
+    (format "<div%s%s>\n%s%s<pre>%s</pre>\n</div>"
             attrs
             (if has-user-attrs "" " class=\"example\"")
+            self-link
             (if caption (format "<span>%s</span>\n" caption) "")
             content)))
 
@@ -5152,10 +5189,7 @@ unless the author supplies attributes."
                   ;; suppresses it: the self-link needs one.
                   (t--element-attrs src-block info)
                   (if has-user-attrs "" " class=\"example\"")
-                  (if (not id) ""
-                    (format (concat "<a class=\"self-link\" href=\"#%s\""
-                                    " aria-label=\"source block\"></a>\n")
-                            (t--encode-plain-text* id)))
+                  (t--block-self-link id "source block")
                   caption
                   code))
       (format "<div%s>\n<pre>%s</pre></div>"

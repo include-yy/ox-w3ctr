@@ -1526,6 +1526,17 @@ stubs `random' to hand back a taken number first and counts the draws."
         (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
         (list :html-prefer-user-labels nil)))))
 
+(ert-deftest t--block-self-link ()
+  "Tests for `org-w3ctr--block-self-link'."
+  ($l (t--block-self-link nil "example block") "")
+  ($l (t--block-self-link "ex1" "example block")
+      ($c "<a class=\"self-link\" href=\"#ex1\" "
+          "aria-label=\"example block\"></a>\n"))
+  ;; Both ID and LABEL are attribute-escaped.
+  ($l (t--block-self-link "a\"&b" "x<y>")
+      ($c "<a class=\"self-link\" href=\"#a&quot;&amp;b\" "
+          "aria-label=\"x&lt;y&gt;\"></a>\n")))
+
 ;;;; Filter Functions
 
 (ert-deftest t-image-link-filter ()
@@ -2534,11 +2545,17 @@ int a = 1;</code></p>\n</details>")
   (require 'ox-html)
   ($l t-html5-elements org-html-html5-elements))
 
+(ert-deftest t--self-link-special-blocks ()
+  "Tests for `org-w3ctr--self-link-special-blocks'."
+  ;; Drift check: must match the `.TYPE > a.self-link' rules in
+  ;; `assets/style.css' (excluding `.heading' and `.example').
+  ($l t--self-link-special-blocks '("note" "issue")))
+
 (ert-deftest t--special-block-builtin ()
   "Tests for `org-w3ctr--special-block-builtin'."
   (t-check-element-values
    #'t--special-block-builtin
-   '(;; an HTML5 element keeps its name
+   `(;; an HTML5 element keeps its name
      ("#+begin_section\nhello\n#+end_section"
       "<section>\n<p>hello</p>\n</section>")
      ("#+begin_section\n#+end_section"
@@ -2554,7 +2571,31 @@ int a = 1;</code></p>\n</details>")
       "<div class=\"bar\">\n<p>hello</p>\n</div>")
      ;; an empty #+attr__: gives a plain <div>
      ("#+attr__:\n#+begin_div\nhello\n#+end_div"
-      "<div>\n<p>hello</p>\n</div>"))
+      "<div>\n<p>hello</p>\n</div>")
+     ;; `note' and `issue' emit a self-link when they have an id
+     ("#+name: n1\n#+begin_note\nhello\n#+end_note"
+      ,($c "<div id=\"n1\" class=\"note\">\n"
+           "<a class=\"self-link\" href=\"#n1\" "
+           "aria-label=\"note block\"></a>\n"
+           "<p>hello</p>\n</div>"))
+     ("#+attr_html: :id i1 :class issue\n#+begin_issue\nbug\n#+end_issue"
+      ,($c "<div id=\"i1\" class=\"issue\">\n"
+           "<a class=\"self-link\" href=\"#i1\" "
+           "aria-label=\"issue block\"></a>\n"
+           "<p>bug</p>\n</div>"))
+     ;; empty named note still formats cleanly
+     ("#+name: n2\n#+begin_note\n#+end_note"
+      ,($c "<div id=\"n2\" class=\"note\">\n"
+           "<a class=\"self-link\" href=\"#n2\" "
+           "aria-label=\"note block\"></a>\n</div>"))
+     ;; unnamed note / suppressed id / other named blocks get no self-link
+     ("#+begin_note\nhello\n#+end_note"
+      "<div class=\"note\">\n<p>hello</p>\n</div>")
+     (,($c "#+name: n3\n#+attr_html: :id nil :class note\n"
+           "#+begin_note\nhi\n#+end_note")
+      "<div class=\"note\">\n<p>hi</p>\n</div>")
+     ("#+name: f1\n#+begin_foo\nhello\n#+end_foo"
+      "<div id=\"f1\" class=\"foo\">\n<p>hello</p>\n</div>"))
    nil '(:html-prefer-user-labels t)))
 
 (ert-deftest t--custom-element-name-p ()
@@ -4210,24 +4251,34 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
 (ert-deftest t-example-block ()
   "Tests for `org-w3ctr-example-block'."
   (let ((org-src-preserve-indentation nil)
-        (org-coderef-label-format "(ref:%s)"))
+        (org-coderef-label-format "(ref:%s)")
+        (sl ($c "<a class=\"self-link\" href=\"#t\" "
+                "aria-label=\"example block\"></a>\n")))
     (t-check-element-values
      #'t-example-block
      `(("#+name: t\n#+begin_example\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre></pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl "<pre></pre>\n</div>"))
        ("#+name: t\n#+begin_example\n1\n2\n3\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre>\n1\n2\n3\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<pre>\n1\n2\n3\n</pre>\n</div>"))
        ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
        ;; (quotes stay raw)
        ("#+begin_example\n<b>&\"x\"</b>\n#+end_example"
         ,($c "<div class=\"example\">\n<pre>\n"
              "&lt;b&gt;&amp;\"x\"&lt;/b&gt;\n</pre>\n</div>"))
        ("#+name: t\n#+attr__: [ex]\n#+BEGIN_EXAMPLE\n123\n#+END_EXAMPLE"
-        "<div id=\"t\" class=\"ex\">\n<pre>\n123\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"ex\">\n" sl "<pre>\n123\n</pre>\n</div>"))
+       ;; explicit `:id' gets a self-link; `:id nil' suppresses both
+       ("#+attr_html: :id t\n#+begin_example\n1\n#+end_example"
+        ,($c "<div id=\"t\">\n" sl "<pre>\n1\n</pre>\n</div>"))
+       ("#+name: t\n#+attr_html: :id nil\n#+begin_example\n1\n#+end_example"
+        "<div>\n<pre>\n1\n</pre>\n</div>")
        ("#+name: t\n#+begin_example\n 1\n 2\n 3\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre>\n1\n2\n3\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<pre>\n1\n2\n3\n</pre>\n</div>"))
        ("#+name:t\n#+begin_example\n\n\n\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre>\n\n\n\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<pre>\n\n\n\n</pre>\n</div>"))
        ;; `:attr_html' is a user attribute too: no class="example"
        ("#+attr_html: :class foo\n#+begin_example\n1\n#+end_example"
         "<div class=\"foo\">\n<pre>\n1\n</pre>\n</div>")
@@ -4249,14 +4300,16 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
         "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
        ;; code-reference labels are removed from the code, as in ox-html
        ("#+name: t\n#+begin_example\nfoo (ref:sc)\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre>\nfoo\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<pre>\nfoo\n</pre>\n</div>"))
        ;; label removal uses the block's own `-l' format
        ("#+name: t\n#+begin_example -l \"((%s))\"\nfoo ((sc))\n#+end_example"
-        "<div id=\"t\" class=\"example\">\n<pre>\nfoo\n</pre>\n</div>")
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<pre>\nfoo\n</pre>\n</div>"))
        ;; a non-blank caption becomes a bare span before the <pre>
        ("#+name: t\n#+caption: Cap\n#+begin_example\nx\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n<span>Cap</span>\n"
-             "<pre>\nx\n</pre>\n</div>"))
+        ,($c "<div id=\"t\" class=\"example\">\n" sl
+             "<span>Cap</span>\n<pre>\nx\n</pre>\n</div>"))
        ;; caption markup is exported, not escaped
        ("#+caption: *Bold* and /italic/\n#+begin_example\nx\n#+end_example"
         ,($c "<div class=\"example\">\n"
@@ -4276,11 +4329,12 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
         "<div class=\"example\">\n<pre></pre>\n</div>")))
 
 (ert-deftest t-example-block-coderef-id ()
-  "An example block that defines a code reference always gets an id."
+  "An unnamed coderef example block gets an id, but no self-link."
   (let ((out (org-export-string-as
               "#+begin_example\nx (ref:sc)\n#+end_example" 'w3ctr t)))
     ($s (string-match-p "<div id=\"org[0-9a-f]+\" class=\"example\">"
-                        out)))
+                        out))
+    ($n (string-match-p "self-link" out)))
   ;; Without a code reference there is no id.
   (let ((out (org-export-string-as "#+begin_example\nx\n#+end_example"
                                    'w3ctr t)))
