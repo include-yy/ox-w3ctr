@@ -65,6 +65,10 @@ split by ownership (`org-w3ctr--img-attr-names`): the 13 current WHATWG
 
 - `:src` is the only rejected attribute (`org-w3ctr-error`): the link
   itself owns the image URL.
+- Without an explicit `:alt`, `org-w3ctr--format-image` emits `alt=""`
+  (the decorative-image marker) for all images rather than leaking a
+  file name or URI tail as `ox-html` does; an explicit `:alt` overrides
+  it, and `:alt nil` omits `alt` (matching `ox-html`).
 - Historical `<img>` attributes (`align`, `border`, `hspace`, `vspace`,
   `name`, `longdesc`, `lowsrc`, `datasrc`, `datafld`) are routed
   verbatim to `<img>` without error or rewriting.  HTML conformance of

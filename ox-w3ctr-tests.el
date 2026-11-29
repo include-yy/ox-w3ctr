@@ -3883,9 +3883,9 @@ cookie-less column is remembered as the `none' marker."
      ;; a standalone image in a list item is still wrapped in <figure>
      ("- [[./1.png]]\n\n  after"
       "<p>after</p>"
-      "<figure>\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure>\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ("-\n  #+attr_html: :class foo\n  [[./1.png]]"
-      "<figure class=\"foo\">\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure class=\"foo\">\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ;; single-paragraph list item with attributes gets <span>; in a
      ;; multi-paragraph item the first paragraph gets <p>
      ("-\n  #+attr__: [example]\n  123"
@@ -3894,31 +3894,31 @@ cookie-less column is remembered as the `none' marker."
       "<p id=\"id2\">456</p>" "<p id=\"id\">123</p>")
      ;; standalone image
      ("[[./1.png]]"
-      "<figure>\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure>\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ("  [[./1.png]]  "
-      "<figure>\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure>\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ("#+name: id\n#+caption:cap\n[[./1.png]]"
-      ,($c "<figure id=\"id\">\n<img src=\"./1.png\" alt=\"1.png\">\n"
+      ,($c "<figure id=\"id\">\n<img src=\"./1.png\" alt=\"\">\n"
            "<figcaption>cap</figcaption>\n</figure>"))
      ("#+caption: *Bold*\n[[./1.png]]"
-      ,($c "<figure>\n<img src=\"./1.png\" alt=\"1.png\">\n"
+      ,($c "<figure>\n<img src=\"./1.png\" alt=\"\">\n"
            "<figcaption><b>Bold</b></figcaption>\n</figure>"))
      ;; empty caption
      ("#+caption: \n[[./1.png]]"
-      "<figure>\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure>\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ("#+attr__:[sidefigure]\n[[./2.gif]]"
       ,($c "<figure class=\"sidefigure\">"
-           "\n<img src=\"./2.gif\" alt=\"2.gif\">\n</figure>"))
+           "\n<img src=\"./2.gif\" alt=\"\">\n</figure>"))
      ("[[./1.png][name]]" "<p><a href=\"./1.png\">name</a></p>")
      ("[[https://example.com/1.jpg][file:1.jpg]]"
       ,($c "<figure>\n<a href=\"https://example.com/1.jpg\">"
-           "<img src=\"1.jpg\" alt=\"1.jpg\"></a>\n</figure>"))
+           "<img src=\"1.jpg\" alt=\"\"></a>\n</figure>"))
      ;; `#+attr_html' applies to the <figure>, just like every other block
      ("#+attr_html: :class foo\n[[./1.png]]"
-      "<figure class=\"foo\">\n<img src=\"./1.png\" alt=\"1.png\">\n</figure>")
+      "<figure class=\"foo\">\n<img src=\"./1.png\" alt=\"\">\n</figure>")
      ("#+attr_html: :class foo\n[[https://example.com/1.jpg][file:1.jpg]]"
       ,($c "<figure class=\"foo\">\n<a href=\"https://example.com/1.jpg\">"
-           "<img src=\"1.jpg\" alt=\"1.jpg\"></a>\n</figure>"))
+           "<img src=\"1.jpg\" alt=\"\"></a>\n</figure>"))
      ;; image attributes go to the <img>; the rest stay on the <figure>
      ("#+name: id\n#+attr_html: :alt Tile :width 48 :class foo\n[[./1.png]]"
       ,($c "<figure id=\"id\" class=\"foo\">\n"
@@ -3929,7 +3929,7 @@ cookie-less column is remembered as the `none' marker."
            "<img src=\"./1.png\" alt=\"Tile\" width=\"48\" ismap>\n</figure>"))
      ;; historical image attributes stay on the <img>, unchanged
      ("#+attr_html: :border 0 :align center\n[[./1.png]]"
-      ,($c "<figure>\n<img src=\"./1.png\" alt=\"1.png\" border=\"0\" "
+      ,($c "<figure>\n<img src=\"./1.png\" alt=\"\" border=\"0\" "
            "align=\"center\">\n</figure>"))
      (,($c "#+attr_html: :alt Tile :class foo\n"
            "[[https://example.com/1.jpg][file:1.jpg]]")
@@ -3938,17 +3938,17 @@ cookie-less column is remembered as the `none' marker."
      ;; in a non-standalone paragraph `:attr_html' stays on the <p>,
      ;; image attributes included
      ("#+attr_html: :width 4\n[[./1.png]] text"
-      ,($c "<p width=\"4\"><img src=\"./1.png\" alt=\"1.png\"> text</p>"))
+      ,($c "<p width=\"4\"><img src=\"./1.png\" alt=\"\"> text</p>"))
      ;; in a non-standalone paragraph `:attr_html' stays on the <p>
      ("#+attr_html: :class foo\n[[./1.png]] [[./2.png]]"
-      ,($c "<p class=\"foo\"><img src=\"./1.png\" alt=\"1.png\"> "
-           "<img src=\"./2.png\" alt=\"2.png\"></p>"))
+      ,($c "<p class=\"foo\"><img src=\"./1.png\" alt=\"\"> "
+           "<img src=\"./2.png\" alt=\"\"></p>"))
      ;; `#+attr__' takes priority over `#+attr_html' on <figure>
      (,($c "#+attr__: [bar]\n#+attr_html: :class foo\n"
            "[[https://example.com/1.jpg][file:1.jpg]]")
       ,($c "<figure class=\"bar\">\n"
            "<a href=\"https://example.com/1.jpg\">"
-           "<img src=\"1.jpg\" alt=\"1.jpg\"></a>\n</figure>"))
+           "<img src=\"1.jpg\" alt=\"\"></a>\n</figure>"))
      ;; a caption on a regular paragraph is dropped
      ("#+caption: Cap\nregular text" "<p>regular text</p>"))
    t '(:html-prefer-user-labels t))
@@ -7424,18 +7424,18 @@ COUNTER, a cons cell, has its car incremented on every call."
 
 (ert-deftest t--format-image ()
   "Tests for `org-w3ctr--format-image'."
+  ;; Without an explicit `alt', emit an empty alt rather than the file name.
   ($l (t--format-image "dir/img.png")
-      "<img src=\"dir/img.png\" alt=\"img.png\">")
+      "<img src=\"dir/img.png\" alt=\"\">")
   ($l (t--format-image "dir/a\"&b.png")
-      "<img src=\"dir/a&quot;&amp;b.png\" alt=\"a&quot;&amp;b.png\">")
-  ;; A data: URI gets an empty alt, not its Base64 payload tail.
+      "<img src=\"dir/a&quot;&amp;b.png\" alt=\"\">")
   ($l (t--format-image "data:image/png;base64,QUJD")
       "<img src=\"data:image/png;base64,QUJD\" alt=\"\">")
   ;; ATTRS follow src in order; an `alt' entry replaces the default.
   ($l (t--format-image "a.png" '(("width" . "48") ("alt" . "Tile")))
       "<img src=\"a.png\" width=\"48\" alt=\"Tile\">")
   ($l (t--format-image "a.png" '(("ismap" . t)))
-      "<img src=\"a.png\" alt=\"a.png\" ismap>")
+      "<img src=\"a.png\" alt=\"\" ismap>")
   ($l (t--format-image "data:image/png;base64,QUJD" '(("alt" . "Tile")))
       "<img src=\"data:image/png;base64,QUJD\" alt=\"Tile\">")
   ;; Values are escaped; a nil value is omitted (including `alt',
@@ -7709,15 +7709,15 @@ COUNTER, a cons cell, has its car incremented on every call."
        ("[[file:a\"b.html][go]]"
         "<a href=\"a&quot;b.html\">go</a>")
        ("[[file:img.png]]"
-        "<img src=\"img.png\" alt=\"img.png\">")
+        "<img src=\"img.png\" alt=\"\">")
        ;; SVG uses <img> (unlike ox-html's <object>).
        ("[[file:diag.svg]]"
-        "<img src=\"diag.svg\" alt=\"diag.svg\">")
+        "<img src=\"diag.svg\" alt=\"\">")
        ;; Clickable image (nested image link in description).
        ("[[https://example.com][file:img.png]]"
         ,($c "<a href=\"https://example.com\">"
-             "<img src=\"img.png\" alt=\"img.png\"></a>")
-        "<img src=\"img.png\" alt=\"img.png\">")
+             "<img src=\"img.png\" alt=\"\"></a>")
+        "<img src=\"img.png\" alt=\"\">")
        ;; A standalone image takes its paragraph's image attributes.
        ("#+attr_html: :alt Tile :width 48\n[[file:img.png]]"
         "<img src=\"img.png\" alt=\"Tile\" width=\"48\">")

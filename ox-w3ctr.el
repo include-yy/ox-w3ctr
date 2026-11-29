@@ -5912,22 +5912,19 @@ Return a cons (IMG . FIGURE) of IR alists from
 (defun t--format-image (source &optional attrs)
   "Return an <img> element for image URL SOURCE, with IR alist ATTRS.
 
-The `alt' attribute defaults to the non-directory part of SOURCE, or
-the empty string for a \"data:\" URI (the decorative-image marker: a
-Base64 payload is not a meaningful name).  An `alt' entry in ATTRS
-replaces that default (a nil value omits `alt', matching ox-html).
-ATTRS, the <img> half from `org-w3ctr--split-img-attrs', follows `src'.
-Both `src' and attribute values are attribute-escaped."
+When ATTRS has no `alt' entry, default to \"\" (the decorative-image
+marker, rather than leaking a file name or URI tail).  An `alt' entry
+in ATTRS replaces that default (a nil value omits `alt', matching
+ox-html).  ATTRS, the <img> half from `org-w3ctr--split-img-attrs',
+follows `src'.  Both `src' and attribute values are attribute-escaped."
   (declare (ftype (function (string &optional list) string))
-           (important-return-value t))
+           (pure t) (important-return-value t))
   (t--void-element
    "img"
    (t--format-attrs
     (cons (cons "src" source)
           (if (assoc "alt" attrs) attrs
-            (cons (cons "alt" (if (string-prefix-p "data:" source) ""
-                                (file-name-nondirectory source)))
-                  attrs))))))
+            (cons '("alt" . "") attrs))))))
 
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.

@@ -29,17 +29,6 @@ for this link"=.  Revisit if explicit descriptions are ever required
 across internal links; also note =org-w3ctr--link-org-files-as-html=
 rewrites =.org= only (not =.org.gpg= as ox-html does).
 
-*** Alt text for local images                                        :link:
-
-A local image without an explicit =:alt= still gets its file name as
-=alt= (=t--format-image=), which is the same kind of leak as the Base64
-tail that data-URI images used to show.  Data-URI images already emit
-=alt=""= and accept =:alt= (standalone images route image attributes to
-the =<img>=).  Open question: emit an empty alt by default, require an
-explicit =:alt=, or keep the file name.  Changing the default changes
-every local image's output, so it needs its own decision and a corpus
-run.
-
 *** Self-links on literal blocks                                   :blocks:
 
 Headlines and captioned src blocks emit =<a class="self-link">=;
