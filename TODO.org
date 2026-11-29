@@ -1,66 +1,10 @@
 * Roadmap
 
-Ordered by implementation difficulty and dependency order, from small
-self-contained polish to 0.4 stabilization and long-term architecture,
-with Org tags for topic filtering.
+Ordered by urgency toward 0.4 stabilization, from pre-freeze API and
+cross-document mechanics to documentation, optional polish, and
+long-term architecture, with Org tags for topic filtering.
 
-** Tier 1: Quick wins and small polish
-
-Small, localized changes with low risk.
-
-*** Fontify palette hue differentiation                       :fontify:css:
-
-In =org-w3ctr-fontify-palette=, the slugs =m= (constant), =v=
-(variable), =o=, and =n= (number) currently share the exact same blue
-(=#0550ae= light / =#79c0ff= dark), and =s= (string) is also a blue
-shade.  The palette is intentionally restrained and passes WCAG AA
-4.5:1 on all six code backgrounds, so this is low-priority; if numeric
-literals and variables feel too similar in dense expressions, nudge
-=n= (or =s=) to a distinct hue that still passes
-=org-w3ctr--fontify-stylesheet-shipped=, then regenerate via
-=org-w3ctr-fontify-update-stylesheet=.
-
-** Tier 2: Independent features and docs
-
-Self-contained features and documentation with clear boundaries.
-
-*** Special-block custom elements: attribute sugar                 :blocks:
-
-Optionally map a custom-element special block's =:parameters=
-(=#+begin_x-badge :variant warn=) onto element attributes without
-introducing a =defblock=-style DSL.  (Light DOM =:css= and =:style=
-head assets are already supported.)
-
-*** Special-block custom elements: component cookbook          :doc:blocks:
-
-Write a cookbook of correct component patterns for Org's always
-block-level =<p>= light content: style =:host= and reset
-=::slotted(p)= for inline components, wrap =<slot>= in a flow
-container for block components, route named slots with
-=#+attr_html: :slot NAME=, and choose =:src= vs =:script=.  Cover
-theming through CSS custom properties (=--w3c-*=), and note that for
-high-frequency components Light DOM + =:css=/=:style=, a =<link
-rel="stylesheet">= inside DSD =:template=, or =:src= with shared
-=adoptedStyleSheets= beats repeating large inline =<style>= blocks per
-instance.
-
-*** Src-block feature gaps vs ox-html                                 :src:
-
-Dropped when forking (judged low-value for W3C TR output).  Pick
-sub-items as needed:
-
-- Line numbers and =retain-labels=.  Coderef links exist in a reduced
-  form: =[[(label)]]= points at the defining block's id, the label
-  text is stripped from the code (as ox-html does), and the =-r=/=-k=
-  switches are not implemented.
-- =:html-wrap-src-lines=, =:html-klipsify-src=, and
-  =#+attr_html: :textarea=.
-- Listing number in captions.
-- example-block fontification / line numbers.  The token list
-  (=org-w3ctr--fontify-dispatch=) is where line numbers would be cut,
-  without touching any engine.
-
-** Tier 3: 0.4 stabilization (options, IDs, links)
+** Tier 1: 0.4 stabilization (options, IDs, links)
 
 API surface and cross-document mechanics to settle in order before 0.4.
 
@@ -116,7 +60,64 @@ Two coupled steps in dependency order:
    =[[file:other.org::*Heading]]= / =::#custom-id= to an anchor in the
    target document, with a project-scoped persistent cache.
 
-** Tier 4: Performance and architecture
+** Tier 2: Documentation
+
+Self-contained user-facing documentation; zero API risk.
+
+*** Special-block custom elements: component cookbook          :doc:blocks:
+
+Write a cookbook of correct component patterns for Org's always
+block-level =<p>= light content: style =:host= and reset
+=::slotted(p)= for inline components, wrap =<slot>= in a flow
+container for block components, route named slots with
+=#+attr_html: :slot NAME=, and choose =:src= vs =:script=.  Cover
+theming through CSS custom properties (=--w3c-*=), and note that for
+high-frequency components Light DOM + =:css=/=:style=, a =<link
+rel="stylesheet">= inside DSD =:template=, or =:src= with shared
+=adoptedStyleSheets= beats repeating large inline =<style>= blocks per
+instance.
+
+** Tier 3: Optional polish (on demand)
+
+Low-priority, subjective, or deferred items -- pick up only if a real
+need arises.
+
+*** Special-block custom elements: attribute sugar                 :blocks:
+
+Optionally map a custom-element special block's =:parameters=
+(=#+begin_x-badge :variant warn=) onto element attributes without
+introducing a =defblock=-style DSL.  (Light DOM =:css= and =:style=
+head assets are already supported.)
+
+*** Fontify palette hue differentiation                       :fontify:css:
+
+In =org-w3ctr-fontify-palette=, the slugs =m= (constant), =v=
+(variable), =o=, and =n= (number) currently share the exact same blue
+(=#0550ae= light / =#79c0ff= dark), and =s= (string) is also a blue
+shade.  The palette is intentionally restrained and passes WCAG AA
+4.5:1 on all six code backgrounds, so this is low-priority; if numeric
+literals and variables feel too similar in dense expressions, nudge
+=n= (or =s=) to a distinct hue that still passes
+=org-w3ctr--fontify-stylesheet-shipped=, then regenerate via
+=org-w3ctr-fontify-update-stylesheet=.
+
+*** Src-block feature gaps vs ox-html                                 :src:
+
+Dropped when forking (judged low-value for W3C TR output).  Pick
+sub-items as needed:
+
+- Line numbers and =retain-labels=.  Coderef links exist in a reduced
+  form: =[[(label)]]= points at the defining block's id, the label
+  text is stripped from the code (as ox-html does), and the =-r=/=-k=
+  switches are not implemented.
+- =:html-wrap-src-lines=, =:html-klipsify-src=, and
+  =#+attr_html: :textarea=.
+- Listing number in captions.
+- example-block fontification / line numbers.  The token list
+  (=org-w3ctr--fontify-dispatch=) is where line numbers would be cut,
+  without touching any engine.
+
+** Tier 4: Long-term performance and architecture
 
 Cross-cutting performance work, global cleanup, and long-term
 architectural explorations.
