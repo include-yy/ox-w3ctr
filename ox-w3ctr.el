@@ -898,7 +898,13 @@ mistaken for an image.")
     ("https" . ,t-inline-image-path-regexp))
   "Rules characterizing image files that can be inlined into HTML.
 
-See `org-html-inline-image-rules' for more information."
+See `org-html-inline-image-rules' for more information.
+
+Data-URI images are supported explicitly, without automatic encoding:
+evaluate (org-link-set-parameters \"data\") once and add
+\(\"data\" . \".\") to this alist.  [[data:image/png;base64,...]]
+then exports as an <img> with an empty alt (the decorative-image
+marker)."
   :group 'org-export-w3ctr
   :type '(alist :key-type string :value-type regexp))
 
@@ -5821,15 +5827,18 @@ be enabled and LINK itself must match `:html-inline-image-rules' (see
 (defun t--format-image (source)
   "Return an <img> element for image URL SOURCE.
 
-The `alt' attribute defaults to the non-directory part of SOURCE;
-both `src' and `alt' are attribute-escaped."
+The `alt' attribute defaults to the non-directory part of SOURCE,
+or the empty string for a \"data:\" URI (the decorative-image
+marker: a Base64 payload is not a meaningful name).  Both `src' and
+`alt' are attribute-escaped."
   (declare (ftype (function (string) string))
            (important-return-value t))
   (t--void-element
    "img"
    (t--format-attrs
     (list (cons "src" source)
-          (cons "alt" (file-name-nondirectory source))))))
+          (cons "alt" (if (string-prefix-p "data:" source) ""
+                        (file-name-nondirectory source)))))))
 
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.

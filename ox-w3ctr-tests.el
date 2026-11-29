@@ -7269,7 +7269,10 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($l (t--format-image "dir/img.png")
       "<img src=\"dir/img.png\" alt=\"img.png\">")
   ($l (t--format-image "dir/a\"&b.png")
-      "<img src=\"dir/a&quot;&amp;b.png\" alt=\"a&quot;&amp;b.png\">"))
+      "<img src=\"dir/a&quot;&amp;b.png\" alt=\"a&quot;&amp;b.png\">")
+  ;; A data: URI gets an empty alt, not its Base64 payload tail.
+  ($l (t--format-image "data:image/png;base64,QUJD")
+      "<img src=\"data:image/png;base64,QUJD\" alt=\"\">"))
 
 (ert-deftest t--link-org-files-as-html ()
   "Tests for `org-w3ctr--link-org-files-as-html'."
@@ -7565,6 +7568,20 @@ COUNTER, a cons cell, has its car incremented on every call."
              '(("[[myproto:foo][bar]]" "<span data-p=\"foo\">bar</span>")
                ("[[myproto:fall][bar]]" "<a href=\"myproto:fall\">bar</a>"))
              t))
+        (let ((org-link-parameters (cdr org-link-parameters)))
+          (org-link-make-regexps))))
+    ;; Data-URI image: the user registers the "data" link type and
+    ;; adds a rule (see `org-w3ctr-inline-image-rules'); the payload
+    ;; is authored, never encoded by the back-end.  alt is empty.
+    (let ((org-link-parameters (cons '("data") org-link-parameters)))
+      (unwind-protect
+          (progn
+            (org-link-make-regexps)
+            (t-check-element-values
+             #'t-link
+             '(("[[data:image/png;base64,QUJD]]"
+                "<img src=\"data:image/png;base64,QUJD\" alt=\"\">"))
+             t '(:html-inline-image-rules (("data" . ".")))))
         (let ((org-link-parameters (cdr org-link-parameters)))
           (org-link-make-regexps))))))
 
