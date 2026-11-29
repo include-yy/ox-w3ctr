@@ -9766,6 +9766,39 @@ that changes them fails here instead of corrupting a TOC silently."
       ($s (string-match-p "id=\"MJX-0-X\"" out))
       ($n (string-match-p "MJX-[12]-X" out)))))
 
+(ert-deftest t-logo-default-format-function ()
+  "Tests for `org-w3ctr-logo-default-format-function'."
+  ($l (t-logo-default-format-function nil) "")
+  ($l (t-logo-default-format-function '(:html-logo "  ")) "")
+  ($l (t-logo-default-format-function '(:html-logo "./logo.svg"))
+      "<div class=\"logo\">\n<img src=\"./logo.svg\" alt=\"\">\n</div>\n")
+  ($e! (t-logo-default-format-function '(:html-logo 42)) 'org-w3ctr-error)
+  ;; End-to-end: plain image link and clickable image link via #+HTML_LOGO:.
+  (let ((opts (list :html-include-fixup-js nil
+                    :html-head-include-default-style nil)))
+    (let ((out (org-export-string-as
+                "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
+                'w3ctr nil opts)))
+      ($s (string-match-p
+           ($c "<div class=\"head\">\n<div class=\"logo\">\n"
+               "<img src=\"\\./logo\\.svg\" alt=\"\">\n</div>\n"
+               "<h1 id=\"title\">")
+           out)))
+    (let ((out (org-export-string-as
+                ($c "#+title: T\n"
+                    "#+html_logo: [[https://example.com][file:./logo.svg]]\n"
+                    "\nbody")
+                'w3ctr nil opts)))
+      ($s (string-match-p
+           ($c "<div class=\"logo\">\n<a href=\"https://example\\.com\">"
+               "<img src=\"\\./logo\\.svg\" alt=\"\"></a>\n</div>\n")
+           out)))
+    ;; A nil `:html-logo-format-function' suppresses the logo.
+    (let ((out (org-export-string-as
+                "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
+                'w3ctr nil (cons :html-logo-format-function (cons nil opts)))))
+      ($n (string-match-p "class=\"logo\"" out)))))
+
 (ert-deftest t--build-title ()
   "Tests for `org-w3ctr--build-title'."
   (cl-letf (((symbol-function 'org-export-data) (lambda (d _i) d)))

@@ -157,6 +157,64 @@
 	div.head { margin-bottom: 1em; }
 	div.head hr { border-style: solid; }
 
+	div.head:has(> .logo) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 1.5em;
+		align-items: start;
+	}
+	div.head > .logo {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		justify-self: end;
+	}
+	div.head > a.logo,
+	div.head > .logo a {
+		border-bottom: none;
+		text-decoration: none;
+	}
+	div.head > a.logo:hover,
+	div.head > a.logo:focus,
+	div.head > .logo a:hover,
+	div.head > .logo a:focus {
+		background: transparent;
+	}
+	div.head > img.logo,
+	div.head > svg.logo,
+	div.head > .logo img,
+	div.head > .logo svg {
+		display: block;
+		max-height: 5rem;
+		max-width: 10rem;
+		width: auto;
+		height: auto;
+		object-fit: contain;
+		background: transparent;
+	}
+	div.head:has(> .logo) > h1,
+	div.head:has(> .logo) > #w3c-state {
+		grid-column: 1;
+	}
+	div.head:has(> .logo) > :not(.logo):not(h1):not(#w3c-state) {
+		grid-column: 1 / -1;
+	}
+	@media (max-width: 34em) {
+		div.head:has(> .logo) {
+			display: block;
+		}
+		div.head > .logo {
+			display: block;
+			margin-bottom: .75em;
+		}
+		div.head > img.logo,
+		div.head > svg.logo,
+		div.head > .logo img,
+		div.head > .logo svg {
+			max-height: 3.5rem;
+			max-width: 8rem;
+		}
+	}
+
 	div.head h1 {
 		font-weight: bold;
 		margin: 0 0 .1em;

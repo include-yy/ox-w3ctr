@@ -291,6 +291,8 @@
     (:html-toc-title nil nil t-toc-title)
     (:html-toc-headline-format-function nil nil t-toc-headline-format-function)
     ;; Template
+    (:html-logo "HTML_LOGO" nil t-logo parse)
+    (:html-logo-format-function nil nil t-logo-format-function)
     (:html-include-fixup-js nil "fixup-js" t-include-fixup-js)
     (:html-fixup-js "HTML_FIXUP_JS" nil t-fixup-js newline)
     (:subtitle "SUBTITLE" nil nil parse)
@@ -1471,6 +1473,32 @@ entry markup."
   :type 'function)
 
 ;;;; Template
+(defcustom t-logo nil
+  "Header logo shown in `<div class=\"head\">', or nil.
+
+Renders inside the document header (not as a <head> favicon).
+Can be:
+- nil: no logo (the default).
+- A list of Org objects from the `#+HTML_LOGO:' keyword, for example
+  `[[./logo.svg]]' or `[[https://example.com][file:./logo.svg]]'.
+- A non-blank image URL string, formatted with
+  `org-w3ctr--format-image'.
+
+Formatted by `org-w3ctr-logo-format-function'."
+  :group 'org-export-w3ctr
+  :type '(choice (const :tag "None" nil) string sexp))
+
+(defcustom t-logo-format-function #'t-logo-default-format-function
+  "Function used to generate the header logo HTML, or nil.
+
+When nil, no header logo is emitted.  Otherwise, the function is
+called with one argument, the INFO plist, and returns a string
+inserted at the top of `<div class=\"head\">' (or \"\" when absent).
+
+See `org-w3ctr-logo-default-format-function' for the default."
+  :group 'org-export-w3ctr
+  :type '(choice (const :tag "Disable" nil) function))
+
 (defcustom t-include-fixup-js t
   "Non-nil means include the fixup JavaScript in the exported HTML.
 
@@ -7825,6 +7853,38 @@ element, and the footnote section.  When `:with-latex' is
         (t--hoist-svg-defs body)
       body)))
 
+(defun t-logo-default-format-function (info)
+  "Return the header logo HTML for export INFO, or \"\".
+
+INFO is the export options plist.  Read `:html-logo':
+- nil yields \"\";
+- a non-blank string is formatted as an image with
+  `org-w3ctr--format-image';
+- a proper list of Org objects (from `#+HTML_LOGO:') runs through
+  `org-export-insert-image-links' (so clickable image links such as
+  `[[url][file:logo.svg]]' work) and `org-export-data'.
+
+Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
+`org-w3ctr-error' on any other `:html-logo' type."
+  (declare (ftype (function (list) string))
+           (important-return-value t))
+  (let* ((logo (t--pget info :html-logo))
+         (body
+          (cond
+           ((null logo) "")
+           ((stringp logo)
+            (if-let* ((src (t--nw-trim logo)))
+                (t--format-image src)
+              ""))
+           ((proper-list-p logo)
+            (let ((copy (copy-tree logo)))
+              (org-export-insert-image-links
+               copy info (t--pget info :html-inline-image-rules))
+              (t--trim (org-export-data copy info))))
+           (t (t-error "Invalid :html-logo value: %S" logo)))))
+    (if (string-empty-p body) ""
+      (format "<div class=\"logo\">\n%s\n</div>\n" body))))
+
 (defun t--build-title (info)
   "Build the HTML for the document title and subtitle.
 
@@ -7904,10 +7964,14 @@ the title, subtitle, or navbar increments `:html-math-count' before
           ;; which fall back to their defaults.
           (when-let* ((fun (t--pget info :html-navbar-format-function)))
             (funcall fun info))
-          ;; Title and preamble in the head block.  When `:with-title'
-          ;; is nil, keep an invisible `#title' heading so the
-          ;; back-to-top anchor still resolves.
-          (format "<div class=\"head\">\n%s%s</div>\n"
+          ;; Logo, title and preamble in the head block.  When
+          ;; `:with-title' is nil, keep an invisible `#title' heading so
+          ;; the back-to-top anchor still resolves.
+          (format "<div class=\"head\">\n%s%s%s</div>\n"
+                  (or (when-let* ((fun (t--pget info
+                                                :html-logo-format-function)))
+                        (funcall fun info))
+                      "")
                   (or (t--build-title info) "<h1 id=\"title\">&lrm;</h1>\n")
                   (t--build-pre/postamble 'preamble info))
           contents
