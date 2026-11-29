@@ -3097,6 +3097,9 @@ cookie-less column is remembered as the `none' marker."
             "\n</tr>\n</thead>"))
     ;; a rule row returns nil
     ($n (row "| a | b |\n|---+---|\n| 1 | 2 |" 1 ""))
+    ;; nil CONTENTS is concat-safe: the row skeleton remains
+    ($l (row "| a | b |\n|---+---|\n| 1 | 2 |" 2 nil)
+        "<tbody>\n<tr>\n</tr>\n</tbody>")
     ;; a body row carries <tbody>
     ($l (row "| a | b |\n|---+---|\n| 1 | 2 |" 2 "<td>1</td><td>2</td>")
         "<tbody>\n<tr><td>1</td><td>2</td>\n</tr>\n</tbody>")
@@ -3160,7 +3163,10 @@ cookie-less column is remembered as the `none' marker."
            "\n<tbody>\n<tr>"
            "\n<td>a</td>\n<td>b</td>\n<td>c</td>\n<td>d</td>"
            "\n</tr>\n</tbody>\n</table>")))
-   nil '(:html-prefer-user-labels t)))
+   nil '(:html-prefer-user-labels t))
+  ;; Direct nil CONTENTS (ox itself sends "" here) emits no rows.
+  ($l (t-table (t-get-element "| a |" 'table) nil nil)
+      "<table>\n<colgroup span=\"1\"></table>"))
 
 ;;; Lesser elements
 
@@ -7582,6 +7588,8 @@ COUNTER, a cons cell, has its car incremented on every call."
          (info (list :html-toc-element 'ul)))
     ($n (t-section sec "<p>567</p>\n" info))
     ($l (t--pget info :zeroth-section-output) "<p>567</p>\n"))
+  ;; nil CONTENTS (all children pruned) passes through unchanged.
+  ($n (t-section (t-get-element "* H\nbody" 'section) nil nil))
   ;; End-to-end: the zeroth section precedes <main>.
   ($l (org-export-string-as
        ($c "123\n* test\n:PROPERTIES:\n:CUSTOM_ID: t\n"
@@ -8102,7 +8110,9 @@ COUNTER, a cons cell, has its car incremented on every call."
                 (lambda (_h _c _i) "LOW"))
                ((symbol-function 't--build-normal-headline)
                 (lambda (_h _c _i) "NORMAL")))
-      ($l (it '(headline nil) "contents" 'info) "LOW"))
+      ($l (it '(headline nil) "contents" 'info) "LOW")
+      ;; nil CONTENTS (an empty headline) is forwarded as-is.
+      ($l (it '(headline nil) nil 'info) "LOW"))
     ;; Normal headline is rendered as a section.
     (cl-letf* (((symbol-function 't--low-level-headline-p)
                 (lambda (_h _i) nil))
@@ -9409,6 +9419,12 @@ that changes them fails here instead of corrupting a TOC silently."
              (lambda (_i) "FN\n")))
     ($l (t-inner-template "BODY\n" '(:zeroth-section-output "Z\n"))
         "Z\nTOC\n<main>\nBODY\n</main>\nFN\n"))
+  ;; nil CONTENTS and a nil zeroth section concatenate as empty.
+  (cl-letf (((symbol-function 't--build-table-of-contents)
+             (lambda (_i) ""))
+            ((symbol-function 't-footnote-section)
+             (lambda (_i) nil)))
+    ($l (t-inner-template nil nil) "<main>\n</main>\n"))
   ;; The zeroth section lands before the table of contents, and a
   ;; document without one does not inherit the previous export's.
   (let ((with (org-export-string-as "ZEROTH\n\n* H\nbody" 'w3ctr nil))

@@ -8,16 +8,6 @@ with Org tags for topic filtering.
 
 Small, localized changes with low risk.
 
-*** Other transcoders take CONTENTS as =string= with no nil guard  :blocks:
-
-ox.el prunes math under =tex:nil=, so an element whose only content
-was pruned arrives with nil CONTENTS -- =org-w3ctr-paragraph= (fixed
-in the LaTeX pass) and the markup objects (=org-w3ctr-bold=,
-=org-w3ctr-italic=, =org-w3ctr-underline=, =org-w3ctr-strike-through=)
-now normalize nil to "" (as =org-w3ctr-special-block= already did).
-The remaining transcoders declare CONTENTS as =string=; audit and
-guard them against nil CONTENTS.
-
 *** Fontify palette hue differentiation                       :fontify:css:
 
 In =org-w3ctr-fontify-palette=, the slugs =m= (constant), =v=
