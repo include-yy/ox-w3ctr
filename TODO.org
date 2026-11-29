@@ -24,17 +24,12 @@ literals and variables feel too similar in dense expressions, nudge
 
 Self-contained features and documentation with clear boundaries.
 
-*** Special-block custom elements: Light DOM & attribute sugar     :blocks:
+*** Special-block custom elements: attribute sugar                 :blocks:
 
-Extend the =:html-special-block-custom-elements= registry (=:template=
-for Declarative Shadow DOM, =:src= and =:script= for =<head>= scripts)
-without introducing a =defblock=-style DSL:
-
-- Optional attribute sugar: map a block's =:parameters=
-  (=#+begin_x-badge :variant warn=) onto element attributes.
-- CSS-only / Light DOM components: extend the default =head-function=
-  with =:css= (deduped =<link rel="stylesheet">=) and =:style= (inline
-  =<style>=).
+Optionally map a custom-element special block's =:parameters=
+(=#+begin_x-badge :variant warn=) onto element attributes without
+introducing a =defblock=-style DSL.  (Light DOM =:css= and =:style=
+head assets are already supported.)
 
 *** Special-block custom elements: component cookbook          :doc:blocks:
 

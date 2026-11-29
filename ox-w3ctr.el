@@ -405,10 +405,10 @@ An empty PLIST is equivalent to registering just the name.  Keys:
 - `:template'  inserted verbatim at the start of the element, for
                example a <template shadowrootmode=\"open\"> for
                Declarative Shadow DOM.
-- `:src', `:script'  read by
+- `:css', `:style', `:src', `:script'  read by
                `org-w3ctr-special-block-head-default-function' (the
                default of `org-w3ctr-special-block-head-function')
-               to build the <head> scripts.
+               to build the <head> stylesheets and scripts.
 Other keys are left to a custom head function."
   :group 'org-export-w3ctr
   :type '(alist :key-type string :value-type plist))
@@ -3150,14 +3150,28 @@ malformed or has an invalid custom element name."
       (seq-filter (lambda (entry) (member (car entry) used)) registry))))
 
 (defun t--special-block-head-entry (entry seen)
-  "Generate <script> markup for one custom element ENTRY.
-ENTRY is (NAME . PLIST).  SEEN is a list of `:src' values already
-emitted.  Return (MARKUP . SEEN) where MARKUP is the generated
-string (possibly empty) and SEEN is the updated seen-list."
+  "Generate <link>/<style>/<script> markup for one custom element ENTRY.
+ENTRY is (NAME . PLIST).  SEEN is a list of `:src' strings and
+\(:css . URL) pairs already emitted.  Return (MARKUP . SEEN) where
+MARKUP is the generated string (possibly empty) and SEEN is the
+updated seen-list."
   (declare (ftype (function (cons list) cons))
            (pure t) (important-return-value t))
   (let ((plist (cdr entry))
         (parts nil))
+    (when-let* ((css (plist-get plist :css))
+                ((t--nw-p css))
+                (key (cons :css css))
+                ((not (member key seen))))
+      (push key seen)
+      (push (format "<link rel=\"stylesheet\" href=\"%s\">\n"
+                    (t--encode-plain-text* css))
+            parts))
+    (when-let* ((style (plist-get plist :style))
+                ((t--nw-p style)))
+      (push (format "<style>\n%s</style>\n"
+                    (org-element-normalize-string style))
+            parts))
     (when-let* ((src (plist-get plist :src))
                 ((t--nw-p src))
                 ((not (member src seen))))
@@ -3173,14 +3187,15 @@ string (possibly empty) and SEEN is the updated seen-list."
     (cons (apply #'concat (nreverse parts)) seen)))
 
 (defun t-special-block-head-default-function (specs _info)
-  "Return <script> elements for the custom elements in SPECS.
+  "Return <head> assets for the custom elements in SPECS.
 
 SPECS and INFO are as for `org-w3ctr-special-block-head-function'.
-For each entry, `:src' becomes <script type=\"module\" src=...> and
-`:script' an inline module script.  A `:src' already emitted for an
-earlier entry is skipped, so several elements can share one script.
-The `:script' text is inserted verbatim, so it must be trusted.
-Return nil when nothing is produced."
+For each entry, `:css' becomes <link rel=\"stylesheet\" href=...>,
+`:style' an inline <style>, `:src' <script type=\"module\" src=...>,
+and `:script' an inline module script.  A `:css' or `:src' already
+emitted for an earlier entry is skipped, so several elements can share
+one stylesheet or script.  `:style' and `:script' text is inserted
+verbatim, so it must be trusted.  Return nil when nothing is produced."
   (declare (ftype (function (list t) (or null string)))
            (pure t) (important-return-value t))
   (let ((seen nil)

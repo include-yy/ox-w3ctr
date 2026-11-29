@@ -2850,6 +2850,21 @@ int a = 1;</code></p>\n</details>")
   ;; trailing newline in :script does not add a blank line before </script>
   (let ((r (t--special-block-head-entry '("a-b" :script "x()\n") nil)))
     ($l (car r) "<script type=\"module\">\nx()\n</script>\n")
+    ($n (cdr r)))
+  ;; :css and :style for CSS-only / Light DOM components; :css is deduped
+  ;; separately from :src.
+  (let ((r (t--special-block-head-entry
+            '("a-b" :css "a.css" :style "a-b { color: red; }") nil)))
+    ($l (car r) ($c "<link rel=\"stylesheet\" href=\"a.css\">\n"
+                    "<style>\na-b { color: red; }\n</style>\n"))
+    ($l (cdr r) '((:css . "a.css"))))
+  (let ((r (t--special-block-head-entry
+            '("a-b" :css "a.css") '((:css . "a.css")))))
+    ($l (car r) "")
+    ($l (cdr r) '((:css . "a.css"))))
+  (let ((r (t--special-block-head-entry
+            '("a-b" :css "  " :style "\n") nil)))
+    ($l (car r) "")
     ($n (cdr r))))
 
 (ert-deftest t-special-block-head-default-function ()
@@ -2879,6 +2894,15 @@ int a = 1;</code></p>\n</details>")
       ($c "<script type=\"module\" src=\"all.js\"></script>\n"
           "<script type=\"module\">\na()\n</script>\n"
           "<script type=\"module\">\nc()\n</script>\n"))
+  ;; a shared :css is emitted once and escaped; styles precede scripts
+  ($l (t-special-block-head-default-function
+       '(("a-b" :css "c.css?x=1&y=2" :style "a-b{}" :src "a.js")
+         ("c-d" :css "c.css?x=1&y=2" :style "c-d{}"))
+       nil)
+      ($c "<link rel=\"stylesheet\" href=\"c.css?x=1&amp;y=2\">\n"
+          "<style>\na-b{}\n</style>\n"
+          "<script type=\"module\" src=\"a.js\"></script>\n"
+          "<style>\nc-d{}\n</style>\n"))
   ;; entries without known keys produce nothing
   ($n (t-special-block-head-default-function '(("a-b")) nil))
   ($n (t-special-block-head-default-function
