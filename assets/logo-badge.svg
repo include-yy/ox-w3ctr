@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 94" width="184" height="94" role="img" aria-label="ox-w3ctr">
+  <defs>
+    <clipPath id="ox-w3ctr-badge-clip">
+      <rect x="4" y="28" width="176" height="62" rx="7"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#ox-w3ctr-badge-clip)">
+    <rect x="4" y="28" width="176" height="62" fill="#005a9c"/>
+    <polygon points="108,28 180,28 180,90 96,90" fill="#034575"/>
+    <!-- Exact assets/style.css semantic border colors: issue / example / note / def -->
+    <rect x="4" y="85" width="44" height="5" fill="#e05252"/>
+    <rect x="48" y="85" width="44" height="5" fill="#e0cb52"/>
+    <rect x="92" y="85" width="44" height="5" fill="#52e052"/>
+    <rect x="136" y="85" width="44" height="5" fill="#8ccbf2"/>
+  </g>
+
+  <g fill="#ffffff">
+    <path fill-rule="evenodd" d="M 34 40.5 C 44.2 40.5, 49.5 47.2, 49.5 58 C 49.5 68.8, 44.2 75.5, 34 75.5 C 23.8 75.5, 18.5 68.8, 18.5 58 C 18.5 47.2, 23.8 40.5, 34 40.5 Z M 34 47.2 C 28.6 47.2, 26.2 51.3, 26.2 58 C 26.2 64.7, 28.6 68.8, 34 68.8 C 39.4 68.8, 41.8 64.7, 41.8 58 C 41.8 51.3, 39.4 47.2, 34 47.2 Z"/>
+    <path d="M 56 41 H 65.2 L 89.5 75 H 80.3 Z"/>
+    <path d="M 80.3 41 H 89.5 L 65.2 75 H 56 Z"/>
+    <g transform="translate(-2.5, 0)">
+      <path d="M 116 41 H 141 V 47.6 H 132.2 V 75 H 124.8 V 47.6 H 116 Z"/>
+      <path fill-rule="evenodd" d="M 145.5 41 H 158.8 C 165.8 41, 170 45, 170 51.6 C 170 56.6, 167.2 60.1, 162.4 61.4 L 170.8 75 H 162.3 L 154.9 62.3 H 152.9 V 75 H 145.5 Z M 152.9 47.4 V 56.1 H 158 C 161.2 56.1, 162.8 54.5, 162.8 51.7 C 162.8 48.9, 161.2 47.4, 158 47.4 Z"/>
+    </g>
+  </g>
+
+  <g transform="translate(36.5, 36.5) rotate(-11) scale(0.56)">
+    <path d="M -2 -36 C 6 -51, 28 -56, 46 -52 C 37 -41, 27 -37, 19 -36 L 24 -42 L 13 -35 C 7 -34, 2 -34, -2 -36 Z"
+          fill="#ffffff" stroke="#262830" stroke-width="4.4" stroke-linejoin="round"/>
+    <path d="M 1 -37 C 13 -45, 27 -48, 39 -49" fill="none" stroke="#9aa8bc" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M -38 2 C -49 -5, -49 -22, -33 -33 C -17 -43, 17 -43, 33 -33 C 49 -22, 49 -5, 38 2 Q 0 -10, -38 2 Z"
+          fill="#ffffff" stroke="#262830" stroke-width="4.8" stroke-linejoin="round"/>
+    <path d="M -37 -1 C -44 -8, -43 -19, -29 -28 C -36 -18, -36 -9, -27 -3 Q -32 -2, -37 -1 Z" fill="#dfe7f5"/>
+    <path d="M -37 1 Q 0 -11, 37 1 L 38 14 Q 0 2, -38 14 Z"
+          fill="#eb7369" stroke="#262830" stroke-width="4.6" stroke-linejoin="round"/>
+    <path d="M -36 3 L -37 12 Q -29 10, -22 8 L -21 -1 Q -29 1, -36 3 Z" fill="#d85b51" opacity="0.5"/>
+    <g transform="translate(18, 2) rotate(14)">
+      <rect x="-17" y="-10.5" width="34" height="21" rx="2.8" fill="#fff8f5" stroke="#262830" stroke-width="3.8"/>
+      <ellipse cx="-9.2" cy="-1.1" rx="3.4" ry="4.8" fill="none" stroke="#262830" stroke-width="2.4"/>
+      <line x1="-12.4" y1="-1.1" x2="-6" y2="-1.1" stroke="#262830" stroke-width="2.3"/>
+      <ellipse cx="9.2" cy="-1.1" rx="3.4" ry="4.8" fill="none" stroke="#262830" stroke-width="2.4"/>
+      <line x1="6" y1="-1.1" x2="12.4" y2="-1.1" stroke="#262830" stroke-width="2.3"/>
+      <path d="M -3.8 1.4 C -3.8 5.4, -0.3 5.4, 0 2.1 C 0.3 5.4, 3.8 5.4, 3.8 1.4"
+            fill="none" stroke="#262830" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

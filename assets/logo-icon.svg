@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="ox-w3ctr">
+  <style>
+    .ox-wordmark { fill: #005a9c; }
+    @media (prefers-color-scheme: dark) {
+      .ox-wordmark { fill: #8af; }
+    }
+  </style>
+  <defs>
+    <clipPath id="ox-w3ctr-icon-rainbow">
+      <rect x="21" y="116" width="101" height="6.5" rx="3.25"/>
+    </clipPath>
+  </defs>
+
+  <!-- Neo-grotesque geometric "OX" wordmark -->
+  <g class="ox-wordmark" transform="translate(8, 4.5)">
+    <path fill-rule="evenodd"
+          d="M 35 53.5
+             C 50 53.5, 57.5 63, 57.5 79
+             C 57.5 95, 50 104.5, 35 104.5
+             C 20 104.5, 12.5 95, 12.5 79
+             C 12.5 63, 20 53.5, 35 53.5 Z
+             M 35 63.5
+             C 27.2 63.5, 24 69.4, 24 79
+             C 24 88.6, 27.2 94.5, 35 94.5
+             C 42.8 94.5, 46 88.6, 46 79
+             C 46 69.4, 42.8 63.5, 35 63.5 Z"/>
+    <path d="M 64.5 54 H 78 L 113.5 104 H 100 Z"/>
+    <path d="M 100 54 H 113.5 L 78 104 H 64.5 Z"/>
+  </g>
+
+  <!-- Faithful Tamatori white beret + upward-curving feather + θωθ rectangular tin badge -->
+  <g transform="translate(47, 52) rotate(-11) scale(0.79)">
+    <ellipse cx="0" cy="12" rx="31" ry="4.8" fill="#003d6b" opacity="0.16"/>
+    <path d="M -2 -36 C 6 -51, 28 -56, 46 -52 C 37 -41, 27 -37, 19 -36 L 24 -42 L 13 -35 C 7 -34, 2 -34, -2 -36 Z"
+          fill="#ffffff" stroke="#262830" stroke-width="3.8" stroke-linejoin="round"/>
+    <path d="M 1 -37 C 13 -45, 27 -48, 39 -49" fill="none" stroke="#9aa8bc" stroke-width="2" stroke-linecap="round"/>
+    <path d="M -38 2 C -49 -5, -49 -22, -33 -33 C -17 -43, 17 -43, 33 -33 C 49 -22, 49 -5, 38 2 Q 0 -10, -38 2 Z"
+          fill="#ffffff" stroke="#262830" stroke-width="4.4" stroke-linejoin="round"/>
+    <path d="M -37 -1 C -44 -8, -43 -19, -29 -28 C -36 -18, -36 -9, -27 -3 Q -32 -2, -37 -1 Z" fill="#dfe7f5"/>
+    <path d="M -37 1 Q 0 -11, 37 1 L 38 14 Q 0 2, -38 14 Z"
+          fill="#eb7369" stroke="#262830" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="M -36 3 L -37 12 Q -29 10, -22 8 L -21 -1 Q -29 1, -36 3 Z" fill="#d85b51" opacity="0.5"/>
+    <g transform="translate(18, 2) rotate(14)">
+      <rect x="-17" y="-10.5" width="34" height="21" rx="2.8" fill="#fff8f5" stroke="#262830" stroke-width="3.4"/>
+      <ellipse cx="-9.2" cy="-1.1" rx="3.4" ry="4.8" fill="none" stroke="#262830" stroke-width="2.1"/>
+      <line x1="-12.4" y1="-1.1" x2="-6" y2="-1.1" stroke="#262830" stroke-width="2.0"/>
+      <ellipse cx="9.2" cy="-1.1" rx="3.4" ry="4.8" fill="none" stroke="#262830" stroke-width="2.1"/>
+      <line x1="6" y1="-1.1" x2="12.4" y2="-1.1" stroke="#262830" stroke-width="2.0"/>
+      <path d="M -3.8 1.4 C -3.8 5.4, -0.3 5.4, 0 2.1 C 0.3 5.4, 3.8 5.4, 3.8 1.4"
+            fill="none" stroke="#262830" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- Exact assets/style.css semantic border colors: issue / example / note / def -->
+  <g clip-path="url(#ox-w3ctr-icon-rainbow)">
+    <rect x="21" y="116" width="26" height="7" fill="#e05252"/>
+    <rect x="47" y="116" width="25" height="7" fill="#e0cb52"/>
+    <rect x="72" y="116" width="25" height="7" fill="#52e052"/>
+    <rect x="97" y="116" width="25" height="7" fill="#8ccbf2"/>
+  </g>
+</svg>
