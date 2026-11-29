@@ -29,18 +29,16 @@ for this link"=.  Revisit if explicit descriptions are ever required
 across internal links; also note =org-w3ctr--link-org-files-as-html=
 rewrites =.org= only (not =.org.gpg= as ox-html does).
 
-*** Img-level attributes for standalone images                     :link:
+*** Alt text for local images                                        :link:
 
-=#+attr_html:' on a standalone-image paragraph lands on the
-=<figure>=, so =:alt=, =:width= and =:height= never reach the =<img>=
-(invalid on =<figure>=; sizing silently ignored).  Data-URI images
-expose this: their alt is "" (decorative) with no way to supply a
-real description; the explicit-embedding recipe lives at
-=org-w3ctr-inline-image-rules= (2026-11-30 decision: no automatic
-Base64 encoding, the author supplies the payload).  Route img-level
-attributes to the =<img>= for standalone images, keeping
-figure-level ones (class, id) on the =<figure>=; needs a design for
-which attributes go where.
+A local image without an explicit =:alt= still gets its file name as
+=alt= (=t--format-image=), which is the same kind of leak as the Base64
+tail that data-URI images used to show.  Data-URI images already emit
+=alt=""= and accept =:alt= (standalone images route image attributes to
+the =<img>=).  Open question: emit an empty alt by default, require an
+explicit =:alt=, or keep the file name.  Changing the default changes
+every local image's output, so it needs its own decision and a corpus
+run.
 
 *** Self-links on literal blocks                                   :blocks:
 

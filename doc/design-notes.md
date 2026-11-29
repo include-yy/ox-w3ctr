@@ -55,6 +55,26 @@ syntax.  To style a group, put a class on the table (`#+attr__: [foo]` or
 `text-align` does not (alignment is emitted inline on the cells).
 Per-column width would need `<col>`, which is deliberately dropped.
 
+## Standalone image attributes
+
+On a standalone image paragraph, `#+attr__` / `#+attr_html` attributes
+split by ownership (`org-w3ctr--img-attr-names`): the 13 current WHATWG
+`<img>` attributes (excluding `src`) and the 9 historical/obsolete
+`<img>` attributes go to the `<img>`, while global attributes (`class`,
+`id`, `style`, `data-*`, `aria-*`, etc.) stay on the `<figure>`.
+
+- `:src` is the only rejected attribute (`org-w3ctr-error`): the link
+  itself owns the image URL.
+- Historical `<img>` attributes (`align`, `border`, `hspace`, `vspace`,
+  `name`, `longdesc`, `lowsrc`, `datasrc`, `datafld`) are routed
+  verbatim to `<img>` without error or rewriting.  HTML conformance of
+  author-supplied attributes is the author's responsibility; the
+  back-end does not claim that every exported document is a conforming
+  subset of the current HTML standard.
+- To style the inner `<img>` with CSS, assign an explicit `:id` (or
+  `:class`) on the `<figure>` and target `#fig-id img` in a
+  `#+begin_export css` block; no extra `#+attr_img:` syntax is invented.
+
 ## Object theming contract (planned)
 
 Style complex objects by injecting CSS custom properties, not by emitting

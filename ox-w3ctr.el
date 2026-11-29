@@ -1992,6 +1992,22 @@ space, or \"\" when nothing is emitted."
            (t (format " %s=\"%s\"" name (t--encode-plain-text* val)))))
    attrs))
 
+(defun t--format-ir-attrs (attrs element info &optional named-only)
+  "Format IR attribute alist ATTRS for ELEMENT as an HTML string.
+
+ATTRS is an already parsed alist, as from
+`org-w3ctr--parse-element-attrs', possibly a subset such as the
+<figure> half of a split.  Prepend an `id' from `org-w3ctr--reference'
+unless ATTRS already has one, and format with `org-w3ctr--format-attrs'.
+INFO is the export options plist.  NAMED-ONLY is passed to
+`org-w3ctr--reference'.  Return a string with a leading space, or \"\"
+when empty."
+  (declare (ftype (function (list t list &optional boolean) string))
+           (important-return-value t))
+  (let ((ref (unless (assoc "id" attrs)
+               (t--reference element info named-only))))
+    (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs))))
+
 (defun t--element-attrs (element info &optional named-only)
   "Return the formatted HTML attributes string for ELEMENT.
 
@@ -1999,17 +2015,15 @@ INFO is the export options plist.  When NAMED-ONLY is non-nil, only
 named elements receive an auto-generated id (see
 `org-w3ctr--reference').
 
-Parse ELEMENT's attributes via `org-w3ctr--parse-element-attrs',
-prepend an `id' from `org-w3ctr--reference' unless an explicit `id'
-attribute is already present, and format with
-`org-w3ctr--format-attrs'.  Return a string with a leading space, or
-\"\" when empty."
+Parse ELEMENT's attributes via `org-w3ctr--parse-element-attrs' and
+format them with `org-w3ctr--format-ir-attrs', which prepends an `id'
+from `org-w3ctr--reference' unless an explicit `id' attribute is
+already present.  Return a string with a leading space, or \"\" when
+empty."
   (declare (ftype (function (t list &optional boolean) string))
            (important-return-value t))
-  (let* ((attrs (t--parse-element-attrs element))
-         (ref (unless (assoc "id" attrs)
-                (t--reference element info named-only))))
-    (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs))))
+  (t--format-ir-attrs
+   (t--parse-element-attrs element) element info named-only))
 
 (defun t--fix-class-name (kwd)
   "Turn KWD into a valid CSS class name fragment.
@@ -3698,9 +3712,10 @@ an invalid custom or RPC result."
 ;; See (info "(org)Paragraphs")
 ;; A paragraph holding one image becomes <figure><figcaption>.  The
 ;; "Figure N" label is the W3C stylesheet's counter on figcaption; do not
-;; compute it in Elisp.  `#+attr__' and `#+attr_html' apply to the
-;; <figure> through `org-w3ctr--element-attrs', just like every other
-;; block.
+;; compute it in Elisp.  `#+attr__' and `#+attr_html' on a standalone
+;; image split by name: image attributes (`org-w3ctr--img-attr-names')
+;; go to the <img>, which `org-w3ctr-link' renders, and the rest stay on
+;; the <figure>.
 
 (defun t--wrap-image (contents caption attrs)
   "Wrap CONTENTS in a <figure> element for standalone images.
@@ -3724,7 +3739,9 @@ INFO is the info plist.
 
 Return the formatted HTML string, or \"\" for an empty paragraph.  A
 standalone image becomes <figure> (carrying any caption in
-<figcaption>); captions on other paragraphs are dropped.  The first
+<figcaption>); its image attributes go to the <img> that
+`org-w3ctr-link' renders (see `org-w3ctr--link-img-attrs').  Captions
+on other paragraphs are dropped.  The first
 paragraph in a list item omits <p> (wrapping in <span> if it has
 attributes) when it is alone or followed at most by a sub-list.
 Other paragraphs become <p>.  Accept `#+attr__:' and `#+attr_html:'
@@ -3738,8 +3755,12 @@ for custom attributes; only named paragraphs get an automatic id."
      ;; Standalone image.
      ((t-standalone-image-p paragraph info)
       (let* ((caption (org-export-get-caption paragraph))
-             (cap (if caption (org-export-data caption info) "")))
-        (t--wrap-image contents cap (t--element-attrs paragraph info t))))
+             (cap (if caption (org-export-data caption info) ""))
+             ;; The <img> half went to t-link; only the <figure> half
+             ;; is left for the figure.
+             (figure-attrs (cdr (t--standalone-img-attrs paragraph))))
+        (t--wrap-image contents cap
+                       (t--format-ir-attrs figure-attrs paragraph info t))))
      ;; First paragraph in a list item, alone or followed at most by a
      ;; sub-list (matches ox-html; multi-block items keep <p> so
      ;; `li > p:first-child' / `dd > p:first-child' spacing works).
@@ -5824,21 +5845,89 @@ be enabled and LINK itself must match `:html-inline-image-rules' (see
        (org-export-inline-image-p
         link (t--pget info :html-inline-image-rules))))
 
-(defun t--format-image (source)
-  "Return an <img> element for image URL SOURCE.
+(defconst t--img-attr-names
+  '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
+    "width" "height" "referrerpolicy" "decoding" "loading"
+    "fetchpriority"
+    "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
+    "datasrc" "datafld")
+  "HTML attribute names routed from a standalone image to its <img>.
 
-The `alt' attribute defaults to the non-directory part of SOURCE,
-or the empty string for a \"data:\" URI (the decorative-image
-marker: a Base64 payload is not a meaningful name).  Both `src' and
-`alt' are attribute-escaped."
-  (declare (ftype (function (string) string))
+The first thirteen are the current WHATWG `img' attributes, except
+`src' (the link sets the URL).  The last nine are the historical,
+obsolete or non-conforming `img' attributes; they are kept because old
+documents still use them, and an author who writes one gets it on the
+<img> it describes.  Every other attribute stays on the <figure>.
+Checked against the WHATWG HTML Living Standard (img and obsolete
+sections) as of 2026-11-29.")
+
+(defun t--split-img-attrs (attrs)
+  "Split IR alist ATTRS into the <img> half and the <figure> half.
+
+Return a cons (IMG . FIGURE).  An entry whose name is in
+`org-w3ctr--img-attr-names' goes to IMG, every other entry to FIGURE,
+and each half keeps its input order.  Does not validate; see
+`org-w3ctr--check-img-attrs'."
+  (declare (ftype (function (list) (cons list list)))
+           (side-effect-free t) (important-return-value t))
+  (let (img figure)
+    (dolist (entry attrs)
+      (if (member (car entry) t--img-attr-names)
+          (push entry img)
+        (push entry figure)))
+    (cons (nreverse img) (nreverse figure))))
+
+(defun t--check-img-attrs (attrs element)
+  "Return IR alist ATTRS unchanged, after rejecting an image `:src'.
+
+ELEMENT is the paragraph that carries ATTRS; its line is named in the
+error when it has a valid position.  Signal `org-w3ctr-error' when ATTRS
+has a `src' entry: the URL is set by the link, so an attribute must not
+override it, and another link is the way to show a different image.
+Every other name passes, including the historical ones."
+  (declare (ftype (function (list t) list))
+           (important-return-value t))
+  (when-let* ((entry (assoc "src" attrs)))
+    (let ((beg (org-element-property :begin element)))
+      (t-error
+       (concat "Image attribute :src (%S) is not allowed%s; "
+               "the link sets the image URL, so write another link instead")
+       (cdr entry)
+       (if (and (integerp beg) (<= (point-min) beg (point-max)))
+           (format " at line %d" (line-number-at-pos beg))
+         ""))))
+  attrs)
+
+(defun t--standalone-img-attrs (paragraph)
+  "Parse, validate, and split attributes of standalone image PARAGRAPH.
+
+Return a cons (IMG . FIGURE) of IR alists from
+`org-w3ctr--split-img-attrs', after rejecting a forbidden `:src' with
+`org-w3ctr--check-img-attrs'."
+  (declare (ftype (function (t) (cons list list)))
+           (important-return-value t))
+  (t--split-img-attrs
+   (t--check-img-attrs (t--parse-element-attrs paragraph) paragraph)))
+
+(defun t--format-image (source &optional attrs)
+  "Return an <img> element for image URL SOURCE, with IR alist ATTRS.
+
+The `alt' attribute defaults to the non-directory part of SOURCE, or
+the empty string for a \"data:\" URI (the decorative-image marker: a
+Base64 payload is not a meaningful name).  An `alt' entry in ATTRS
+replaces that default (a nil value omits `alt', matching ox-html).
+ATTRS, the <img> half from `org-w3ctr--split-img-attrs', follows `src'.
+Both `src' and attribute values are attribute-escaped."
+  (declare (ftype (function (string &optional list) string))
            (important-return-value t))
   (t--void-element
    "img"
    (t--format-attrs
-    (list (cons "src" source)
-          (cons "alt" (if (string-prefix-p "data:" source) ""
-                        (file-name-nondirectory source)))))))
+    (cons (cons "src" source)
+          (if (assoc "alt" attrs) attrs
+            (cons (cons "alt" (if (string-prefix-p "data:" source) ""
+                                (file-name-nondirectory source)))
+                  attrs))))))
 
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.
@@ -6035,6 +6124,22 @@ itself is attribute-escaped for `href'."
           (t--encode-plain-text* path)
           (or desc (t--encode-plain-text path))))
 
+(defun t--link-img-attrs (link info)
+  "Return the <img> half of the attributes for image LINK, or nil.
+
+The attributes of a standalone image live on its paragraph, so the
+<img> takes them from there.  Only a standalone paragraph counts: an
+inline image's paragraph attributes belong to its <p>.  The paragraph
+is found by walking up from LINK, which also covers a clickable image,
+an image link nested in an outer link.  INFO is the info plist.
+Return the IR alist from `org-w3ctr--split-img-attrs' (IMG half), or
+nil when there is no such paragraph."
+  (declare (ftype (function (t list) list))
+           (important-return-value t))
+  (when-let* ((paragraph (org-element-lineage link '(paragraph)))
+              ((t-standalone-image-p paragraph info)))
+    (car (t--standalone-img-attrs paragraph))))
+
 (defun t-link (link desc info)
   "Transcode a LINK object from Org to HTML.
 
@@ -6053,7 +6158,8 @@ LINK's protocol and `:type'."
      ((org-export-custom-protocol-maybe link desc 'w3ctr info))
      ;; Image file.
      ((t--link-image-p link info)
-      (t--format-image (t--link-path link info)))
+      (t--format-image (t--link-path link info)
+                       (t--link-img-attrs link info)))
      ;; Radio target.
      ((string= type "radio")
       (t--link-radio link desc info))

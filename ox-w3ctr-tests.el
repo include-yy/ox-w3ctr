@@ -951,6 +951,21 @@ decoding returns the input."
       " data-tt=\"a &lt; b &amp; c &gt; &quot;&apos;\"")
   ($l (t--format-attrs '(("empty" . ""))) " empty=\"\""))
 
+(ert-deftest t--format-ir-attrs ()
+  "Tests for `org-w3ctr--format-ir-attrs'."
+  (let ((named (t-get-element "#+name: 1\ntest" 'paragraph))
+        (plain (t-get-element "test" 'paragraph))
+        (info '(:html-prefer-user-labels t)))
+    ;; A named element gets its id first; NAMED-ONLY t allows that.
+    ($l (t--format-ir-attrs '(("class" . "a")) named info t)
+        " id=\"1\" class=\"a\"")
+    ($l (t--format-ir-attrs nil named info t) " id=\"1\"")
+    ;; An explicit id in ATTRS suppresses the automatic one.
+    ($l (t--format-ir-attrs '(("id" . "x")) named info t) " id=\"x\"")
+    ;; An unnamed element with NAMED-ONLY t gets no id.
+    ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
+    ($l (t--format-ir-attrs nil plain info t) "")))
+
 (ert-deftest t--element-attrs ()
   "Tests for `org-w3ctr--element-attrs'."
   (t-check-element-values
@@ -3904,6 +3919,26 @@ cookie-less column is remembered as the `none' marker."
      ("#+attr_html: :class foo\n[[https://example.com/1.jpg][file:1.jpg]]"
       ,($c "<figure class=\"foo\">\n<a href=\"https://example.com/1.jpg\">"
            "<img src=\"1.jpg\" alt=\"1.jpg\"></a>\n</figure>"))
+     ;; image attributes go to the <img>; the rest stay on the <figure>
+     ("#+name: id\n#+attr_html: :alt Tile :width 48 :class foo\n[[./1.png]]"
+      ,($c "<figure id=\"id\" class=\"foo\">\n"
+           "<img src=\"./1.png\" alt=\"Tile\" width=\"48\">\n</figure>"))
+     ;; `#+attr__' splits the same way
+     ("#+attr__: [foo] (alt \"Tile\") (width 48) ismap\n[[./1.png]]"
+      ,($c "<figure class=\"foo\">\n"
+           "<img src=\"./1.png\" alt=\"Tile\" width=\"48\" ismap>\n</figure>"))
+     ;; historical image attributes stay on the <img>, unchanged
+     ("#+attr_html: :border 0 :align center\n[[./1.png]]"
+      ,($c "<figure>\n<img src=\"./1.png\" alt=\"1.png\" border=\"0\" "
+           "align=\"center\">\n</figure>"))
+     (,($c "#+attr_html: :alt Tile :class foo\n"
+           "[[https://example.com/1.jpg][file:1.jpg]]")
+      ,($c "<figure class=\"foo\">\n<a href=\"https://example.com/1.jpg\">"
+           "<img src=\"1.jpg\" alt=\"Tile\"></a>\n</figure>"))
+     ;; in a non-standalone paragraph `:attr_html' stays on the <p>,
+     ;; image attributes included
+     ("#+attr_html: :width 4\n[[./1.png]] text"
+      ,($c "<p width=\"4\"><img src=\"./1.png\" alt=\"1.png\"> text</p>"))
      ;; in a non-standalone paragraph `:attr_html' stays on the <p>
      ("#+attr_html: :class foo\n[[./1.png]] [[./2.png]]"
       ,($c "<p class=\"foo\"><img src=\"./1.png\" alt=\"1.png\"> "
@@ -3917,6 +3952,25 @@ cookie-less column is remembered as the `none' marker."
      ;; a caption on a regular paragraph is dropped
      ("#+caption: Cap\nregular text" "<p>regular text</p>"))
    t '(:html-prefer-user-labels t))
+  ;; `:src' on a standalone image is rejected end to end, so the
+  ;; paragraph path checks it too.
+  ($e! (org-export-string-as "#+attr_html: :src b.png\n[[./1.png]]"
+                             'w3ctr t '(:section-numbers nil))
+       'org-w3ctr-error)
+  ;; A data-URI standalone image can supply a real `:alt' end to end.
+  (let ((saved-params (copy-sequence org-link-parameters)))
+    (unwind-protect
+        (progn
+          (org-link-set-parameters "data")
+          (t-check-element-values
+           #'t-paragraph
+           `((,($c "#+attr_html: :alt Embedded tile :width 48\n"
+                   "[[data:image/png;base64,QUJD]]")
+              ,($c "<figure>\n<img src=\"data:image/png;base64,QUJD\" "
+                   "alt=\"Embedded tile\" width=\"48\">\n</figure>")))
+           t '(:html-inline-image-rules (("data" . ".")))))
+      (setq org-link-parameters saved-params)
+      (org-link-make-regexps)))
   ;; When inline images are disabled, a sole image link stays a <p>, not
   ;; a <figure>.
   (t-check-element-values
@@ -3931,6 +3985,45 @@ cookie-less column is remembered as the `none' marker."
      ("- $x^2$" "")
      ("#+attr__: [x]\n$x^2$" ""))
    t '(:with-latex nil)))
+
+(ert-deftest t-paragraph-figure-attrs ()
+  "Static check: a standalone image's <figure> gets only the figure half.
+The <img> half goes to `org-w3ctr-link', so `org-w3ctr-paragraph' must
+not hand the whole attribute list to `org-w3ctr--wrap-image' again."
+  ;; Reads the `t-paragraph' form from the source without shorthands,
+  ;; so symbols are compared by their `t-' spelling.  Skipped when the
+  ;; source file is not next to the loaded build.
+  (let* ((build (symbol-file 't--pget 'defun))
+         (source (and build ($c (file-name-sans-extension build) ".el"))))
+    (skip-unless (and source (file-readable-p source)))
+    (let* ((form (with-temp-buffer
+                   (insert-file-contents source)
+                   (goto-char (point-min))
+                   (re-search-forward "^(defun t-paragraph ")
+                   (goto-char (match-beginning 0))
+                   (read (current-buffer))))
+           (wrap (intern "t--wrap-image"))
+           (fig (intern "figure-attrs"))
+           (stack (list form))
+           calls bindings)
+      (while stack
+        (let ((x (pop stack)))
+          (when (consp x)
+            (when (eq (car x) wrap) (push x calls))
+            ;; A `let' binding (figure-attrs VALUE).
+            (when (and (eq (car x) fig) (consp (cdr x)) (null (cddr x)))
+              (push x bindings))
+            (while (consp x)
+              (push (car x) stack)
+              (setq x (cdr x))))))
+      ;; One call, and its ATTRS argument formats the figure half only.
+      ($l (length calls) 1)
+      ($l (nth 3 (car calls))
+          (car (read-from-string
+                "(t--format-ir-attrs figure-attrs paragraph info t)")))
+      ($l bindings
+          (list (car (read-from-string
+                      "(figure-attrs (cdr (t--standalone-img-attrs paragraph)))")))))))
 
 ;;;; Code references
 
@@ -7264,6 +7357,71 @@ COUNTER, a cons cell, has its car incremented on every call."
                          (list :html-inline-images t
                                :html-inline-image-rules rules)))))
 
+(ert-deftest t--img-attr-names ()
+  "Tests for `org-w3ctr--img-attr-names'."
+  ;; Drift check: the routing list is pinned here.  Change it only with
+  ;; the WHATWG source (img and obsolete sections) in hand.
+  ($l t--img-attr-names
+      '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
+        "width" "height" "referrerpolicy" "decoding" "loading"
+        "fetchpriority"
+        "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
+        "datasrc" "datafld"))
+  ;; `src' is never routed to the <img>: the link owns the URL.
+  ($n (member "src" t--img-attr-names)))
+
+(ert-deftest t--split-img-attrs ()
+  "Tests for `org-w3ctr--split-img-attrs'."
+  ($l (t--split-img-attrs nil) '(nil . nil))
+  ;; Every image name goes to the <img> half, alone.
+  (dolist (name t--img-attr-names)
+    ($l (t--split-img-attrs (list (cons name "v")))
+        (cons (list (cons name "v")) nil)))
+  ;; Global names stay on the <figure> half, alone.
+  (dolist (name '("class" "id" "style" "title" "lang" "dir" "data-x"
+                  "aria-label" "onclick"))
+    ($l (t--split-img-attrs (list (cons name "v")))
+        (cons nil (list (cons name "v")))))
+  ;; Input order holds within each half; nil and t values pass through.
+  ($l (t--split-img-attrs
+       '(("class" . "a") ("width" . "48") ("ismap" . t)
+         ("id" . "x") ("alt" . "y") ("loading" . nil)))
+      '((("width" . "48") ("ismap" . t) ("alt" . "y") ("loading" . nil))
+        . (("class" . "a") ("id" . "x")))))
+
+(ert-deftest t--check-img-attrs ()
+  "Tests for `org-w3ctr--check-img-attrs'."
+  (let ((para (t-get-element "test" 'paragraph)))
+    ;; Historical image names are kept, not rejected.
+    ($l (t--check-img-attrs '(("alt" . "a") ("border" . "0")) para)
+        '(("alt" . "a") ("border" . "0")))
+    ($l (t--check-img-attrs nil para) nil))
+  ;; `src' is rejected with its offending value and source line.
+  (with-temp-buffer
+    (insert "#+attr_html: :src b.png\n[[file:a.png]]")
+    (let ((para (t-parse1 'paragraph)))
+      ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
+            (list 'org-w3ctr-error
+                  ($c "Image attribute :src (\"b.png\") is not allowed "
+                      "at line 1; the link sets the image URL, "
+                      "so write another link instead"))))))
+
+(ert-deftest t--standalone-img-attrs ()
+  "Tests for `org-w3ctr--standalone-img-attrs'."
+  ($l (t--standalone-img-attrs
+       (t-get-element
+        "#+attr_html: :alt Tile :width 48 :class foo\n[[./1.png]]"
+        'paragraph))
+      '((("alt" . "Tile") ("width" . "48")) . (("class" . "foo"))))
+  ($l (t--standalone-img-attrs
+       (t-get-element
+        "#+attr__: [foo] (alt \"Tile\") ismap\n[[./1.png]]"
+        'paragraph))
+      '((("alt" . "Tile") ("ismap" . t)) . (("class" . "foo"))))
+  ($e! (t--standalone-img-attrs
+        (t-get-element "#+attr_html: :src b.png\n[[./1.png]]" 'paragraph))
+       'org-w3ctr-error))
+
 (ert-deftest t--format-image ()
   "Tests for `org-w3ctr--format-image'."
   ($l (t--format-image "dir/img.png")
@@ -7272,7 +7430,20 @@ COUNTER, a cons cell, has its car incremented on every call."
       "<img src=\"dir/a&quot;&amp;b.png\" alt=\"a&quot;&amp;b.png\">")
   ;; A data: URI gets an empty alt, not its Base64 payload tail.
   ($l (t--format-image "data:image/png;base64,QUJD")
-      "<img src=\"data:image/png;base64,QUJD\" alt=\"\">"))
+      "<img src=\"data:image/png;base64,QUJD\" alt=\"\">")
+  ;; ATTRS follow src in order; an `alt' entry replaces the default.
+  ($l (t--format-image "a.png" '(("width" . "48") ("alt" . "Tile")))
+      "<img src=\"a.png\" width=\"48\" alt=\"Tile\">")
+  ($l (t--format-image "a.png" '(("ismap" . t)))
+      "<img src=\"a.png\" alt=\"a.png\" ismap>")
+  ($l (t--format-image "data:image/png;base64,QUJD" '(("alt" . "Tile")))
+      "<img src=\"data:image/png;base64,QUJD\" alt=\"Tile\">")
+  ;; Values are escaped; a nil value is omitted (including `alt',
+  ;; matching ox-html).
+  ($l (t--format-image "a.png" '(("alt" . "<b>") ("loading" . nil)))
+      "<img src=\"a.png\" alt=\"&lt;b&gt;\">")
+  ($l (t--format-image "a.png" '(("alt" . nil)))
+      "<img src=\"a.png\">"))
 
 (ert-deftest t--link-org-files-as-html ()
   "Tests for `org-w3ctr--link-org-files-as-html'."
@@ -7497,6 +7668,33 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($l (t--link-external "a\"b&c.html" "go")
       "<a href=\"a&quot;b&amp;c.html\">go</a>"))
 
+(ert-deftest t--link-img-attrs ()
+  "Tests for `org-w3ctr--link-img-attrs'."
+  (let ((info (list :html-inline-images t
+                    :html-inline-image-rules '(("file" . "\\.png\\'")))))
+    ;; A standalone image takes the image half of its paragraph's attrs.
+    ($l (t--link-img-attrs
+         (t-get-element "#+attr_html: :alt Tile :class x\n[[file:a.png]]"
+                        'link)
+         info)
+        '(("alt" . "Tile")))
+    ;; An inline image's paragraph attributes belong to its <p>.
+    ($n (t--link-img-attrs
+         (t-get-element "#+attr_html: :alt Tile\nsee [[file:a.png]] here"
+                        'link)
+         info))
+    ;; A clickable image: the export filter turns the description into
+    ;; an image link, which finds the paragraph through the outer link.
+    (with-temp-buffer
+      (org-mode)
+      (insert "#+attr_html: :width 4\n[[https://example.com][file:a.png]]")
+      (let* ((tree (org-element-parse-buffer))
+             (_ (org-export-insert-image-links
+                 tree info (t--pget info :html-inline-image-rules)))
+             (outer (car (org-element-map tree 'link #'identity)))
+             (inner (car (org-element-contents outer))))
+        ($l (t--link-img-attrs inner info) '(("width" . "4")))))))
+
 (ert-deftest t-link ()
   "Tests for `org-w3ctr-link'."
   (let ((t--fontify-last-state nil))
@@ -7520,6 +7718,9 @@ COUNTER, a cons cell, has its car incremented on every call."
         ,($c "<a href=\"https://example.com\">"
              "<img src=\"img.png\" alt=\"img.png\"></a>")
         "<img src=\"img.png\" alt=\"img.png\">")
+       ;; A standalone image takes its paragraph's image attributes.
+       ("#+attr_html: :alt Tile :width 48\n[[file:img.png]]"
+        "<img src=\"img.png\" alt=\"Tile\" width=\"48\">")
        ;; Custom ID and same-file ID links to a headline.
        ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom]]."
         "<a href=\"#custom\">1</a>")
