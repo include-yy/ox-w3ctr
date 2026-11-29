@@ -3465,7 +3465,7 @@ cookie-less column is remembered as the `none' marker."
    t '(:html-prefer-user-labels t))
   ;; Under the default options (`prefer-user-labels' nil), a named
   ;; block still gets a generated id matching a link to it.
-  (let ((out (org-export-string-as "[[t]]\n\n#+name: t\n: 1" 'w3ctr t)))
+  (let ((out (org-export-string-as "[[t][go]]\n\n#+name: t\n: 1" 'w3ctr t)))
     ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
     ($s (string-match-p (format "<pre id=\"%s\">\n1\n</pre>"
                                 (match-string 1 out))
@@ -3492,7 +3492,7 @@ cookie-less column is remembered as the `none' marker."
    t '(:html-prefer-user-labels t))
   ;; Under the default options (`prefer-user-labels' nil), a named
   ;; rule still gets a generated id matching a link to it.
-  (let ((out (org-export-string-as "[[nm]]\n\n#+name: nm\n-----" 'w3ctr t)))
+  (let ((out (org-export-string-as "[[nm][go]]\n\n#+name: nm\n-----" 'w3ctr t)))
     ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
     ($s (string-match-p (format "<hr id=\"%s\">" (match-string 1 out))
                         out)))
@@ -3588,7 +3588,7 @@ cookie-less column is remembered as the `none' marker."
   ;; Under the default options (`prefer-user-labels' nil), a named
   ;; verse block still gets a generated id matching a link to it.
   (let ((out (org-export-string-as
-              "[[this]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
+              "[[this][go]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
               'w3ctr t)))
     ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
     ($s (string-match-p (format "<p id=\"%s\">\na<br>\n</p>"
@@ -6464,7 +6464,7 @@ COUNTER, a cons cell, has its car incremented on every call."
    '(("<<th1>> <<th2>>"
       "<span id=\"th2\"></span>"
       "<span id=\"th1\"></span>")))
-  (let ((out (org-export-string-as "<<1bad>> [[1bad]]" 'w3ctr t)))
+  (let ((out (org-export-string-as "<<1bad>> [[1bad][go]]" 'w3ctr t)))
     ($s (string-match
          "<span id=\"\\(org[0-9a-f]+\\)\"></span> <a href=\"#\\1\">"
          out)))
@@ -7582,14 +7582,15 @@ COUNTER, a cons cell, has its car incremented on every call."
 
 (ert-deftest t--link-to-headline ()
   "Tests for `org-w3ctr--link-to-headline'."
-  ;; Numbered headline without DESC uses the dotted section number;
-  ;; unnumbered headline without DESC uses the exported title.
+  ;; Without DESC, both numbered and unnumbered headlines use their
+  ;; exported title (never the bare section number).
   (let ((out (org-export-string-as
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n"
                   "[[#h]] and [[#h][go]]")
               'w3ctr t '(:section-numbers t))))
-    ($s (string-match-p "<a href=\"#h\">1</a> and <a href=\"#h\">go</a>"
-                        out)))
+    ($s (string-match-p
+         "<a href=\"#h\"><b>Head</b></a> and <a href=\"#h\">go</a>"
+         out)))
   (let ((out (org-export-string-as
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h-unnum\n:END:\n\n"
                   "[[#h-unnum]]")
@@ -7630,7 +7631,14 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($e!l (org-export-string-as
          "#+name: eq\n\\begin{equation}\nx=1\n\\end{equation}\n\nSee [[eq]]."
          'w3ctr t '(:with-latex mathjax :html-prefer-user-labels t))
-        '(org-w3ctr-error "Link target latex-environment at line 1 has no id")))
+        '(org-w3ctr-error "Link target latex-environment at line 1 has no id"))
+  ;; Links to targets or named elements require an explicit description.
+  ($e!l (org-export-string-as "A <<foo>> target. See [[foo]]."
+                              'w3ctr t '(:html-prefer-user-labels t))
+        '(org-w3ctr-error "Link to target #foo requires a description"))
+  ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]."
+                              'w3ctr t '(:html-prefer-user-labels t))
+        '(org-w3ctr-error "Link to table #tab requires a description")))
 
 (ert-deftest t--link-dispatch ()
   "Tests for `org-w3ctr--link-dispatch'."
@@ -7777,15 +7785,15 @@ COUNTER, a cons cell, has its car incremented on every call."
         "<img src=\"img.png\" alt=\"Tile\" width=\"48\">")
        ;; Custom ID and same-file ID links to a headline.
        ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom]]."
-        "<a href=\"#custom\">1</a>")
+        "<a href=\"#custom\">Head</a>")
        ("* Head\n:PROPERTIES:\n:ID: my-id\n:END:\n\nSee [[id:my-id]]."
-        "<a href=\"#ID-my-id\">1</a>")
+        "<a href=\"#ID-my-id\">Head</a>")
        ;; Fuzzy link to a target.
-       ("A <<foo>> target. See [[foo]]."
-        "<a href=\"#foo\">No description for this link</a>")
+       ("A <<foo>> target. See [[foo][here]]."
+        "<a href=\"#foo\">here</a>")
        ;; Fuzzy link to a named element.
-       ("#+name: tab\n| a |\n\nSee [[tab]]."
-        "<a href=\"#tab\">No description for this link</a>")
+       ("#+name: tab\n| a |\n\nSee [[tab][the table]]."
+        "<a href=\"#tab\">the table</a>")
        ;; Radio target link.
        ("<<<radio>>>\n\nSee radio here."
         "<a href=\"#radio\">radio</a>")

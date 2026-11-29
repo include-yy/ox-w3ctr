@@ -20,15 +20,6 @@ literals and variables feel too similar in dense expressions, nudge
 =org-w3ctr--fontify-stylesheet-shipped=, then regenerate via
 =org-w3ctr-fontify-update-stylesheet=.
 
-*** Descriptionless internal links                                   :link:
-
-=org-w3ctr--link-to-headline= synthesizes the section number (or
-exported title when unnumbered) for a link without a description,
-while =org-w3ctr--link-target= emits the placeholder ="No description
-for this link"=.  Revisit if explicit descriptions are ever required
-across internal links; also note =org-w3ctr--link-org-files-as-html=
-rewrites =.org= only (not =.org.gpg= as ox-html does).
-
 *** SVG global font cache                                            :math:
 
 =svg-by-mathjax= uses =fontCache: 'local'=.  MathJax's =fontCache:

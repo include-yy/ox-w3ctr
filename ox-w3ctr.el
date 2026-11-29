@@ -6044,27 +6044,20 @@ is the info plist."
   "Transcode a link to headline DESTINATION.
 
 DESC is the link description, or nil; when nil, use DESTINATION's
-dotted section number if numbered, else its exported title.  INFO is
-the info plist."
+exported title.  INFO is the info plist."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let* ((href (t--encode-plain-text* (t--reference destination info)))
-         (desc (if (and (org-export-numbered-headline-p destination info)
-                        (not desc))
-                   (mapconcat #'number-to-string
-                              (org-export-get-headline-number destination info)
-                              ".")
-                 (or desc
-                     (org-export-data
-                      (org-element-property :title destination) info)))))
+  (let ((href (t--encode-plain-text* (t--reference destination info)))
+        (desc (or desc
+                  (org-export-data
+                   (org-element-property :title destination) info))))
     (format "<a href=\"#%s\">%s</a>" href desc)))
 
 (defun t--link-target (destination desc info)
   "Transcode a fuzzy link whose DESTINATION is a target or element.
 
-DESC is the link description, or nil (falling back to a fixed string).
-INFO is the info plist.  Signal `org-w3ctr-error' when DESTINATION
-emits no id."
+DESC is the link description; signal `org-w3ctr-error' when it is nil
+or when DESTINATION emits no id.  INFO is the info plist."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((id (t--element-id destination info)))
@@ -6072,9 +6065,12 @@ emits no id."
       (t-error "Link target %s at line %d has no id"
                (org-element-type destination)
                (line-number-at-pos (org-element-property :begin destination))))
+    (unless desc
+      (t-error "Link to %s #%s requires a description"
+               (org-element-type destination) id))
     (format "<a href=\"#%s\">%s</a>"
             (t--encode-plain-text* id)
-            (or desc "No description for this link"))))
+            desc)))
 
 (defun t--link-dispatch (link desc info)
   "Transcode LINK resolved through its ID, custom ID or fuzzy target.
