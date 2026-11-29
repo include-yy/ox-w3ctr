@@ -1,0 +1,52 @@
+# ox-w3ctr — Org export backend for W3C TR CSS style
+
+<img align="right" src="assets/logo-badge.svg" alt="ox-w3ctr" height="84">
+
+Based on Org-mode's `ox-html.el` and the CSS of W3C Technical Report [tr-design](https://github.com/w3c/tr-design)'s `base.css`.
+
+## Status
+
+| Emacs Version   |       30.1 |       31.1 |  32.1 |
+| --------------- | ---------: | ---------: | ----: |
+| Package Version |        0.2 |        0.3 |   0.4 |
+| Date            | 2025-02-23 | 2026-08-24 | 2027? |
+
+The mainline refactoring from `ox-html` is complete and the package is
+already largely usable; remaining work is incremental refinement toward
+version 0.4, which I plan to release when Emacs 32.1 comes out.
+
+When version 0.4 is released, the package should no longer introduce
+breaking changes, and Emacs 32.1 will be the minimum supported
+version. In a sense, 0.4 will be the first official release.
+
+## Install and Use
+
+Please use Emacs 31 or above. Download this repo and add it to
+`load-path`, or use `package-vc` like this:
+
+```text
+M-x package-vc-install https://github.com/include-yy/ox-w3ctr RET
+```
+
+After installation and load, use `C-c C-e w o` to export an Org buffer
+to an HTML file. See more information from docstrings and comments (at
+least now).
+
+The Node helper in `jstools/` is optional. It renders math for the
+`mathml-by-mathjax` and `svg-by-mathjax` modes and highlights code for
+the `shiki` engine. It needs `node` on `exec-path` and its packages:
+
+```sh
+cd jstools && npm ci
+```
+
+## `TODO` list
+
+- [x] Totally Refactor from ox-html.
+- [ ] Fully detailed documentation.
+- [ ] A friendly introductory video.
+- [ ] CI/CD support.
+
+For the detailed backlog, highlighting pipeline, stylesheet lineage, and
+design notes, see [TODO.org](TODO.org), [doc/fontify.org](doc/fontify.org),
+[doc/stylesheet.md](doc/stylesheet.md), and [doc/design-notes.md](doc/design-notes.md).
