@@ -9690,6 +9690,38 @@ that changes them fails here instead of corrupting a TOC silently."
 
 ;;;; Template
 
+(ert-deftest t--hoist-svg-defs ()
+  "Tests for `org-w3ctr--hoist-svg-defs'."
+  ;; Fewer than two MathJax <defs> blocks: returned unchanged.
+  (let ((single ($c "<svg><defs><path id=\"MJX-1-A\" d=\"M0\"></path>"
+                    "</defs><use xlink:href=\"#MJX-1-A\"></use></svg>")))
+    ($l (t--hoist-svg-defs "<p>plain</p>") "<p>plain</p>")
+    ($l (t--hoist-svg-defs single) single))
+  ;; Two or more MathJax <defs>: deduplicated, normalized, and hoisted;
+  ;; non-MathJax <defs> stay untouched.
+  (let* ((user "<svg><defs><clipPath id=\"u\"></clipPath></defs></svg>")
+         (f1 ($c "<svg><defs>"
+                 "<path id=\"MJX-1-A\" d=\"M1\"></path>"
+                 "<path id=\"MJX-1-B\" d=\"M2\"></path>"
+                 "</defs><use xlink:href=\"#MJX-1-A\"></use></svg>"))
+         (f2 ($c "<svg><defs>"
+                 "<path id=\"MJX-2-A\" d=\"M1\"></path>"
+                 "<path id=\"MJX-2-C\" d=\"M3\"></path>"
+                 "</defs><use xlink:href=\"#MJX-2-A\"></use>"
+                 "<use href=\"#MJX-2-C\"></use></svg>"))
+         (out (t--hoist-svg-defs (concat user f1 f2))))
+    ($l out
+        ($c "<svg aria-hidden=\"true\" width=\"0\" height=\"0\" "
+            "style=\"position:absolute;overflow:hidden\"><defs>"
+            "<path id=\"MJX-0-A\" d=\"M1\"></path>"
+            "<path id=\"MJX-0-B\" d=\"M2\"></path>"
+            "<path id=\"MJX-0-C\" d=\"M3\"></path>"
+            "</defs></svg>\n"
+            user
+            "<svg><use xlink:href=\"#MJX-0-A\"></use></svg>"
+            "<svg><use xlink:href=\"#MJX-0-A\"></use>"
+            "<use href=\"#MJX-0-C\"></use></svg>"))))
+
 (ert-deftest t-inner-template ()
   "Tests for `org-w3ctr-inner-template'."
   ;; Assembly order: zeroth section, TOC, <main>, footnote section.
@@ -9717,7 +9749,22 @@ that changes them fails here instead of corrupting a TOC silently."
                   "zeroth\n\n* H\nbody")
               'w3ctr nil)))
     ($s (string-match-p "zeroth" out))
-    ($n (string-match-p "HTML_CONTAINER" out))))
+    ($n (string-match-p "HTML_CONTAINER" out)))
+  ;; `svg-by-mathjax' hoists duplicate MathJax <defs> when math was emitted.
+  (cl-letf (((symbol-function 't--build-table-of-contents)
+             (lambda (_i) ""))
+            ((symbol-function 't-footnote-section)
+             (lambda (_i) "")))
+    (let* ((f1 ($c "<svg><defs><path id=\"MJX-1-X\" d=\"M1\"></path></defs>"
+                   "<use xlink:href=\"#MJX-1-X\"></use></svg>"))
+           (f2 ($c "<svg><defs><path id=\"MJX-2-X\" d=\"M1\"></path></defs>"
+                   "<use xlink:href=\"#MJX-2-X\"></use></svg>"))
+           (out (t-inner-template
+                 (concat f1 f2)
+                 '(:with-latex svg-by-mathjax :html-math-count 2))))
+      ($s (string-prefix-p "<svg aria-hidden=\"true\" " out))
+      ($s (string-match-p "id=\"MJX-0-X\"" out))
+      ($n (string-match-p "MJX-[12]-X" out)))))
 
 (ert-deftest t--build-title ()
   "Tests for `org-w3ctr--build-title'."

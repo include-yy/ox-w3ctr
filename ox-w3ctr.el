@@ -7740,6 +7740,66 @@ or nil when VALUE selects none of the three or the list is empty."
 ;; - :html-fixup-js (`org-w3ctr-fixup-js')
 ;; - :zeroth-section-output (internal)
 
+(defun t--hoist-svg-defs (html)
+  "Hoist and deduplicate MathJax SVG <defs> blocks in HTML.
+
+Scan HTML for <defs> blocks consisting solely of MathJax glyph paths
+\(`id=\"MJX-N-...\"').  When two or more such blocks are present,
+normalize their `MJX-N-' prefixes to `MJX-0-', deduplicate paths in
+first-seen order, remove the per-formula <defs>, rewrite `href=\"#MJX-N-'
+references to `href=\"#MJX-0-', and prepend a single hidden <svg>
+holding the shared <defs>.  Leave non-MathJax <defs> untouched, and
+return HTML unchanged when fewer than two MathJax <defs> blocks exist."
+  (declare (ftype (function (string) string))
+           (important-return-value t))
+  (let ((path-re (concat "[ \t\n]*\\(<path id=\"MJX-[0-9]+-"
+                         "\\([^\"]+\\)\"[^>]*>\\(?:</path>\\)?\\)"))
+        (seen (make-hash-table :test #'equal))
+        (count 0)
+        glyphs)
+    (with-temp-buffer
+      (insert html)
+      (goto-char (point-min))
+      (while (search-forward "<defs>" nil t)
+        (let ((beg (match-beginning 0))
+              (inner-beg (point)))
+          (when (search-forward "</defs>" nil t)
+            (let* ((close (match-beginning 0))
+                   (end (point))
+                   (inner (buffer-substring-no-properties inner-beg close))
+                   (len (length inner))
+                   (ppos 0)
+                   block-glyphs)
+              (while (and (< ppos len)
+                          (string-match path-re inner ppos)
+                          (= (match-beginning 0) ppos))
+                (push (cons (match-string 2 inner) (match-string 1 inner))
+                      block-glyphs)
+                (setq ppos (match-end 0)))
+              (when (and block-glyphs
+                         (not (string-match-p "[^ \t\n]" inner ppos)))
+                (setq count (1+ count))
+                (dolist (pair (nreverse block-glyphs))
+                  (unless (gethash (car pair) seen)
+                    (puthash (car pair) t seen)
+                    (push (replace-regexp-in-string
+                           "\\`<path id=\"MJX-[0-9]+-"
+                           "<path id=\"MJX-0-" (cdr pair) t t)
+                          glyphs)))
+                (delete-region beg end))))))
+      (if (< count 2)
+          html
+        (goto-char (point-min))
+        (while (re-search-forward "href=\"#MJX-[0-9]+-" nil t)
+          (replace-match "href=\"#MJX-0-" t t))
+        (goto-char (point-min))
+        (insert "<svg aria-hidden=\"true\" width=\"0\" height=\"0\" "
+                "style=\"position:absolute;overflow:hidden\"><defs>")
+        (dolist (g (nreverse glyphs))
+          (insert g))
+        (insert "</defs></svg>\n")
+        (buffer-string)))))
+
 (defun t-inner-template (contents info)
   "Build the document body from the transcoded CONTENTS and INFO.
 
@@ -7747,17 +7807,23 @@ INFO is the export options plist.  The body is the zeroth section
 \(the content before the first headline, stored by
 `org-w3ctr-section' in the `:zeroth-section-output' key of INFO),
 then the table of contents, the CONTENTS wrapped in a <main>
-element, and the footnote section."
+element, and the footnote section.  When `:with-latex' is
+`svg-by-mathjax' and math was emitted, hoist duplicate MathJax SVG
+<defs> into a single shared block via `org-w3ctr--hoist-svg-defs'."
   (declare (ftype (function ((or null string) list) string))
            (important-return-value t))
   ;; See also `org-html-inner-template'.
-  (concat
-   (t--pget info :zeroth-section-output)
-   (t--build-table-of-contents info)
-   "<main>\n"
-   contents
-   "</main>\n"
-   (t-footnote-section info)))
+  (let ((body (concat
+               (t--pget info :zeroth-section-output)
+               (t--build-table-of-contents info)
+               "<main>\n"
+               contents
+               "</main>\n"
+               (t-footnote-section info))))
+    (if (and (eq (t--pget info :with-latex) 'svg-by-mathjax)
+             (t--has-math-p info))
+        (t--hoist-svg-defs body)
+      body)))
 
 (defun t--build-title (info)
   "Build the HTML for the document title and subtitle.

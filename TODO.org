@@ -20,13 +20,6 @@ literals and variables feel too similar in dense expressions, nudge
 =org-w3ctr--fontify-stylesheet-shipped=, then regenerate via
 =org-w3ctr-fontify-update-stylesheet=.
 
-*** SVG global font cache                                            :math:
-
-=svg-by-mathjax= uses =fontCache: 'local'=.  MathJax's =fontCache:
-'global'= shares one =<defs>= per document (~1.9x smaller on a
-100-formula sample).  Tried and reverted; revisit if SVG output is
-kept.
-
 ** Tier 2: Independent features and docs
 
 Self-contained features and documentation with clear boundaries.

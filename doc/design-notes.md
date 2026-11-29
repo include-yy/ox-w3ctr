@@ -102,7 +102,11 @@ TeX, convert with the promise API, clean up the result — and returns
 ready-to-embed markup.  `mathml-by-mathjax` and `svg-by-mathjax` are
 therefore thin one-line RPC calls on the Emacs side.  The helper loads
 `ui/safe`, without which the auto-loaded `html` TeX extension lets
-`\href{javascript:...}`, `\style` and `\class` through.
+`\href{javascript:...}`, `\style` and `\class` through.  For
+`svg-by-mathjax`, the helper stays stateless (`fontCache: 'local'`),
+and `org-w3ctr--hoist-svg-defs` (called from `org-w3ctr-inner-template`
+when math was emitted) deduplicates and hoists MathJax `<defs>` glyph
+paths into a single hidden `<svg>` at document level.
 
 ## Fontify pipeline
 
