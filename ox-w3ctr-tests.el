@@ -1399,69 +1399,6 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       ($c "<a class=\"self-link\" href=\"#a&quot;&amp;b\" "
           "aria-label=\"x&lt;y&gt;\"></a>\n")))
 
-;;;; Filter Functions
-
-(ert-deftest t-image-link-filter ()
-  "Tests for `org-w3ctr-image-link-filter'."
-  (let ((info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
-        seen)
-    (cl-letf (((symbol-function 'org-export-insert-image-links)
-               (lambda (data info rules)
-                 (setq seen (list data info rules))
-                 'TREE)))
-      ($q (t-image-link-filter 'DATA 'backend info) 'TREE)
-      ($l seen (list 'DATA info '(("file" . "\\.png\\'"))))
-      ;; missing or nil rules forward nil unchanged
-      (let ((empty (list :html-inline-image-rules nil)))
-        ($q (t-image-link-filter 'DATA 'backend empty) 'TREE)
-        ($l seen (list 'DATA empty nil)))))
-  ;; real parse-tree smoke test: image description becomes a nested link
-  (let* ((tree (with-temp-buffer
-                 (insert "[[https://example.com][file:a.png]]")
-                 (org-element-parse-buffer)))
-         (info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
-         (out (t-image-link-filter tree 'w3ctr info))
-         (links (org-element-map out 'link #'identity)))
-    ($l (length links) 2)
-    ($l (org-element-property :path (cadr links)) "a.png")))
-
-(ert-deftest t-final-function ()
-  "Tests for `org-w3ctr-final-function'."
-  ;; indent off: CONTENTS comes back unchanged, with text properties stripped.
-  (let ((out (t-final-function (propertize "<ul>\n   <li>a</li>\n</ul>"
-                                           'face 'bold)
-                               nil '(:html-indent nil))))
-    ($l out "<ul>\n   <li>a</li>\n</ul>")
-    ($n (text-properties-at 0 out)))
-  ;; empty string and nil INFO (indent defaults to off)
-  ($l (t-final-function "" nil '(:html-indent t)) "")
-  ($l (t-final-function "<ul>\n   <li>a</li>\n</ul>" nil nil)
-      "<ul>\n   <li>a</li>\n</ul>")
-  ;; indent on: `html-mode' indents even body-only fragments, stripping props,
-  ;; and `delay-mode-hooks' prevents `html-mode-hook' from running.
-  (let* ((html-mode-hook (list (lambda () (error "html-mode-hook ran"))))
-         (out (t-final-function (propertize "<ul>\n   <li>a</li>\n</ul>"
-                                            'face 'bold)
-                                nil '(:html-indent t))))
-    ($l out "<ul>\n  <li>a</li>\n</ul>")
-    ($n (text-properties-at 0 out)))
-  ;; a single line has nothing to reindent.
-  ($l (t-final-function "<p>x</p>" nil '(:html-indent t)) "<p>x</p>")
-  ;; the major mode is set only when indenting
-  (let (mode-sets)
-    (cl-letf (((symbol-function 'html-mode)
-               (lambda (&rest args) (setq mode-sets (cons args mode-sets)))))
-      (t-final-function "<p>x</p>" nil '(:html-indent nil))
-      ($n mode-sets)
-      (t-final-function "<p>x</p>" nil '(:html-indent t))
-      ($l (length mode-sets) 1))))
-
-(ert-deftest t-filter-registration ()
-  "The backend routes both filter slots to both functions."
-  (let ((filters (org-export-backend-filters (org-export-get-backend 'w3ctr))))
-    ($l (cdr (assq :filter-parse-tree filters)) 't-image-link-filter)
-    ($l (cdr (assq :filter-final-output filters)) 't-final-function)))
-
 ;;;; JSON-RPC
 
 (ert-deftest t--jrpc-make ()
@@ -10141,6 +10078,69 @@ that changes them fails here instead of corrupting a TOC silently."
                (lambda () (setq cleaned t))))
       ($e! (t-template "X" nil) 'org-w3ctr-error)
       (if t--oinfo-cache-p ($s cleaned) ($n cleaned)))))
+
+;;;; Filter Functions
+
+(ert-deftest t-image-link-filter ()
+  "Tests for `org-w3ctr-image-link-filter'."
+  (let ((info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
+        seen)
+    (cl-letf (((symbol-function 'org-export-insert-image-links)
+               (lambda (data info rules)
+                 (setq seen (list data info rules))
+                 'TREE)))
+      ($q (t-image-link-filter 'DATA 'backend info) 'TREE)
+      ($l seen (list 'DATA info '(("file" . "\\.png\\'"))))
+      ;; missing or nil rules forward nil unchanged
+      (let ((empty (list :html-inline-image-rules nil)))
+        ($q (t-image-link-filter 'DATA 'backend empty) 'TREE)
+        ($l seen (list 'DATA empty nil)))))
+  ;; real parse-tree smoke test: image description becomes a nested link
+  (let* ((tree (with-temp-buffer
+                 (insert "[[https://example.com][file:a.png]]")
+                 (org-element-parse-buffer)))
+         (info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
+         (out (t-image-link-filter tree 'w3ctr info))
+         (links (org-element-map out 'link #'identity)))
+    ($l (length links) 2)
+    ($l (org-element-property :path (cadr links)) "a.png")))
+
+(ert-deftest t-final-function ()
+  "Tests for `org-w3ctr-final-function'."
+  ;; indent off: CONTENTS comes back unchanged, with text properties stripped.
+  (let ((out (t-final-function (propertize "<ul>\n   <li>a</li>\n</ul>"
+                                           'face 'bold)
+                               nil '(:html-indent nil))))
+    ($l out "<ul>\n   <li>a</li>\n</ul>")
+    ($n (text-properties-at 0 out)))
+  ;; empty string and nil INFO (indent defaults to off)
+  ($l (t-final-function "" nil '(:html-indent t)) "")
+  ($l (t-final-function "<ul>\n   <li>a</li>\n</ul>" nil nil)
+      "<ul>\n   <li>a</li>\n</ul>")
+  ;; indent on: `html-mode' indents even body-only fragments, stripping props,
+  ;; and `delay-mode-hooks' prevents `html-mode-hook' from running.
+  (let* ((html-mode-hook (list (lambda () (error "html-mode-hook ran"))))
+         (out (t-final-function (propertize "<ul>\n   <li>a</li>\n</ul>"
+                                            'face 'bold)
+                                nil '(:html-indent t))))
+    ($l out "<ul>\n  <li>a</li>\n</ul>")
+    ($n (text-properties-at 0 out)))
+  ;; a single line has nothing to reindent.
+  ($l (t-final-function "<p>x</p>" nil '(:html-indent t)) "<p>x</p>")
+  ;; the major mode is set only when indenting
+  (let (mode-sets)
+    (cl-letf (((symbol-function 'html-mode)
+               (lambda (&rest args) (setq mode-sets (cons args mode-sets)))))
+      (t-final-function "<p>x</p>" nil '(:html-indent nil))
+      ($n mode-sets)
+      (t-final-function "<p>x</p>" nil '(:html-indent t))
+      ($l (length mode-sets) 1))))
+
+(ert-deftest t-filter-registration ()
+  "The backend routes both filter slots to both functions."
+  (let ((filters (org-export-backend-filters (org-export-get-backend 'w3ctr))))
+    ($l (cdr (assq :filter-parse-tree filters)) 't-image-link-filter)
+    ($l (cdr (assq :filter-final-output filters)) 't-final-function)))
 
 
 ;;; End-user functions

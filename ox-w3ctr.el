@@ -2288,37 +2288,6 @@ element ending with a newline, ready to prepend inside the block."
             (t--encode-plain-text* id)
             (t--encode-plain-text* label))))
 
-;;;; Filter Functions
-
-(defun t-image-link-filter (data _backend info)
-  "Insert image links inside link descriptions in DATA.
-BACKEND is unused.  INFO is the info plist.
-
-This is the backend's `:filter-parse-tree' filter.  Return DATA with
-any image link description turned into a nested link according to
-`:html-inline-image-rules'.  See `org-export-insert-image-links'."
-  (declare (ftype (function (t t list) t))
-           (important-return-value t))
-  (org-export-insert-image-links
-   data info (t--pget info :html-inline-image-rules)))
-
-(defun t-final-function (contents _backend info)
-  "Indent HTML CONTENTS when `:html-indent' is non-nil, and return it.
-BACKEND is unused.  INFO is the info plist.
-
-This is the backend's `:filter-final-output' filter.  Set the major
-mode only when indenting, with delayed hooks as in
-`org-html-final-function'."
-  (declare (ftype (function (string t list) string))
-           (important-return-value t))
-  (if (not (t--pget info :html-indent))
-      (substring-no-properties contents)
-    (with-temp-buffer
-      (insert contents)
-      (delay-mode-hooks (html-mode))
-      (indent-region (point-min) (point-max))
-      (buffer-substring-no-properties (point-min) (point-max)))))
-
 ;;;; JSON-RPC
 
 ;; A JSON-RPC 2.0 client built on `jsonrpc.el'.  `org-w3ctr--jrpc' is the
@@ -8207,6 +8176,37 @@ and INFO the export options plist."
            (important-return-value t))
   (unwind-protect (t-template-1 contents info)
     (static-when t--oinfo-cache-p (t--oinfo-cleanup))))
+
+;;;; Filter Functions
+
+(defun t-image-link-filter (data _backend info)
+  "Insert image links inside link descriptions in DATA.
+BACKEND is unused.  INFO is the info plist.
+
+This is the backend's `:filter-parse-tree' filter.  Return DATA with
+any image link description turned into a nested link according to
+`:html-inline-image-rules'.  See `org-export-insert-image-links'."
+  (declare (ftype (function (t t list) t))
+           (important-return-value t))
+  (org-export-insert-image-links
+   data info (t--pget info :html-inline-image-rules)))
+
+(defun t-final-function (contents _backend info)
+  "Indent HTML CONTENTS when `:html-indent' is non-nil, and return it.
+BACKEND is unused.  INFO is the info plist.
+
+This is the backend's `:filter-final-output' filter.  Set the major
+mode only when indenting, with delayed hooks as in
+`org-html-final-function'."
+  (declare (ftype (function (string t list) string))
+           (important-return-value t))
+  (if (not (t--pget info :html-indent))
+      (substring-no-properties contents)
+    (with-temp-buffer
+      (insert contents)
+      (delay-mode-hooks (html-mode))
+      (indent-region (point-min) (point-max))
+      (buffer-substring-no-properties (point-min) (point-max)))))
 
 ;;; End-user functions
 
