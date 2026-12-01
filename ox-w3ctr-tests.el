@@ -1011,14 +1011,6 @@ decoding returns the input."
         nil)
        'org-w3ctr-error))
 
-(ert-deftest t--fix-class-name ()
-  "Tests for `org-w3ctr--fix-class-name'."
-  ($l (t--fix-class-name "TODO") "TODO")
-  ($l (t--fix-class-name "a_1") "a_1")
-  ($l (t--fix-class-name "WAIT-1") "WAIT_1")
-  ($l (t--fix-class-name "a@b%c#d") "a_b_c_d")
-  ($l (t--fix-class-name "") ""))
-
 ;;;; File
 
 (ert-deftest t--load-file ()
@@ -1049,127 +1041,6 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   (cl-letf (((symbol-function 'file-readable-p) (lambda (_) nil)))
     ($e!l (t--load-file "ox-w3ctr-tests.el")
           '(org-w3ctr-error "Invalid file: ox-w3ctr-tests.el"))))
-
-;;;; S-exp rendering
-
-(ert-deftest t--sexp2html-tag ()
-  "Tests for `org-w3ctr--sexp2html-tag'."
-  ($l (t--sexp2html-tag 'div) "div")
-  ($l (t--sexp2html-tag 'DIV) "div")
-  ;; anything but a non-nil symbol signals, message pinned on the first
-  ($e!l (t--sexp2html-tag nil)
-        '(org-w3ctr-error "Invalid S-expression tag: nil"))
-  ($e! (t--sexp2html-tag 1.5) 'org-w3ctr-error)
-  ($e! (t--sexp2html-tag "div") 'org-w3ctr-error))
-
-(ert-deftest t--sexp2html-attrs ()
-  "Tests for `org-w3ctr--sexp2html-attrs'."
-  ($l (t--sexp2html-attrs nil) "")
-  ($l (t--sexp2html-attrs t) "")
-  ($l (t--sexp2html-attrs '((id x))) " id=\"x\"")
-  ($l (t--sexp2html-attrs '(open)) " open")
-  ;; anything but nil, t, or a proper list signals, message pinned on
-  ;; the first
-  ($e!l (t--sexp2html-attrs "text")
-        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
-  ($e! (t--sexp2html-attrs 5) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs [1 2]) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
-
-(ert-deftest t--sexp2html ()
-  "Tests for `org-w3ctr--sexp2html'."
-  ($l (t--sexp2html nil) "")
-  ;; Basic tag with no attributes
-  ($l (t--sexp2html '(p () "123")) "<p>123</p>")
-  ($l (t--sexp2html '(p t "123")) "<p>123</p>")
-  ;; Tag with attributes
-  ($l (t--sexp2html '(a ((href "https://example.com")) "link"))
-      "<a href=\"https://example.com\">link</a>")
-  ($l (t--sexp2html '(img ((src "../" "1.jpg") (alt "../1.jpg"))))
-      "<img src=\"../1.jpg\" alt=\"../1.jpg\">")
-  ;; Nested tags
-  ($l (t--sexp2html '(div () (p () "Hello") (p () "World")))
-      "<div><p>Hello</p><p>World</p></div>")
-  ;; Symbol as tag name
-  ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
-  ;; Empty tag
-  ($l (t--sexp2html '(area ())) "<area>")
-  ($l (t--sexp2html '(base ())) "<base>")
-  ($l (t--sexp2html '(br ())) "<br>")
-  ($l (t--sexp2html '(col ())) "<col>")
-  ($l (t--sexp2html '(embed ())) "<embed>")
-  ($l (t--sexp2html '(hr ())) "<hr>")
-  ($l (t--sexp2html '(img ())) "<img>")
-  ($l (t--sexp2html '(input ())) "<input>")
-  ($l (t--sexp2html '(link ())) "<link>")
-  ($l (t--sexp2html '(meta ())) "<meta>")
-  ($l (t--sexp2html '(param ())) "<param>")
-  ($l (t--sexp2html '(source ())) "<source>")
-  ($l (t--sexp2html '(track ())) "<track>")
-  ($l (t--sexp2html '(wbr ())) "<wbr>")
-  ;; Void elements ignore any children (without recursing) and downcase
-  ($l (t--sexp2html '(br () "ignored" (nil))) "<br>")
-  ($l (t--sexp2html '(BR () "x")) "<br>")
-  ;; Symbol and number as content
-  ($l (t--sexp2html 'foo) "foo")
-  ($l (t--sexp2html '(p () a<b)) "<p>a&lt;b</p>")
-  ($l (t--sexp2html '(span () 42)) "<span>42</span>")
-  ;; Mixed content (text and elements)
-  ($l (t--sexp2html '(div () "Text " (span () "inside") " more text"))
-      "<div>Text <span>inside</span> more text</div>")
-  ;; Ignore unsupported types (e.g., vectors)
-  ($l (t--sexp2html '(div () [1 2 3])) "<div></div>")
-  ;; Always downcase
-  ($l (t--sexp2html '(DIV () "123")) "<div>123</div>")
-  ;; Allow bare tags
-  ($l (t--sexp2html '(p)) "<p></p>")
-  ($l (t--sexp2html '(hr)) "<hr>")
-  ;; Escape
-  ($l (t--sexp2html '(p () "123<456>")) "<p>123&lt;456&gt;</p>")
-  ($l (t--sexp2html '(p () (b () "a&b"))) "<p><b>a&amp;b</b></p>")
-  ;; A list's first element must be a non-nil symbol; the message is
-  ;; pinned on the first case.
-  ($e!l (t--sexp2html '(nil))
-        '(org-w3ctr-error "Invalid S-expression tag: nil"))
-  ($e! (t--sexp2html '(1.5 () "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '("div" () "x")) 'org-w3ctr-error)
-  ;; The attribute list must be nil, t, or a proper list.
-  ($e!l (t--sexp2html '(p "text"))
-        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
-  ($e! (t--sexp2html '(p 5 "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p [1 2] "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p (a . b) "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p ((a . b)) "x")) 'org-w3ctr-error)
-  ;; Improper outer forms must signal `org-w3ctr-error', not crash or
-  ;; iterate over string characters.
-  ($e!l (t--sexp2html '(p . "hi"))
-        '(org-w3ctr-error "Invalid S-expression form: (p . \"hi\")"))
-  ($e!l (t--sexp2html '(p () . "hi"))
-        '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
-  ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
-
-(ert-deftest t--sexp2html-contract ()
-  "A form renders to a string or signals only `org-w3ctr-error'.
-Exhaustive over a small shape grammar: valid and invalid tags, every
-attribute-list shape, children of every accepted kind plus dropped and
-malformed ones.  Anything else -- a leaked `wrong-type-argument', say
--- fails the test."
-  (let ((tags '(t0 |My Tag| nil 1.5 "s"))
-        (attrs '(nil t () ((id a)) ((id "a b") (class c))
-                     (open) [1] (a . b) ((a . b)) "s"))
-        (children '("" "a&b<c" 42 foo
-                    (nil ()) (t0 () (t0 ())) [1])))
-    (dolist (tag tags)
-      (dolist (a attrs)
-        (dolist (c children)
-          ($s (condition-case nil
-                  (stringp (t--sexp2html (list tag a c)))
-                (org-w3ctr-error t))))))
-    (dolist (bad '((p . "x") (p () . "hi") (p () "a" . "b")))
-      ($s (condition-case nil
-              (stringp (t--sexp2html bad))
-            (org-w3ctr-error t))))))
 
 ;;;; References
 
@@ -3299,6 +3170,125 @@ cookie-less column is remembered as the `none' marker."
 ;;; Lesser elements
 
 ;;;; Export Block
+
+(ert-deftest t--sexp2html-tag ()
+  "Tests for `org-w3ctr--sexp2html-tag'."
+  ($l (t--sexp2html-tag 'div) "div")
+  ($l (t--sexp2html-tag 'DIV) "div")
+  ;; anything but a non-nil symbol signals, message pinned on the first
+  ($e!l (t--sexp2html-tag nil)
+        '(org-w3ctr-error "Invalid S-expression tag: nil"))
+  ($e! (t--sexp2html-tag 1.5) 'org-w3ctr-error)
+  ($e! (t--sexp2html-tag "div") 'org-w3ctr-error))
+
+(ert-deftest t--sexp2html-attrs ()
+  "Tests for `org-w3ctr--sexp2html-attrs'."
+  ($l (t--sexp2html-attrs nil) "")
+  ($l (t--sexp2html-attrs t) "")
+  ($l (t--sexp2html-attrs '((id x))) " id=\"x\"")
+  ($l (t--sexp2html-attrs '(open)) " open")
+  ;; anything but nil, t, or a proper list signals, message pinned on
+  ;; the first
+  ($e!l (t--sexp2html-attrs "text")
+        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
+  ($e! (t--sexp2html-attrs 5) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs [1 2]) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
+
+(ert-deftest t--sexp2html ()
+  "Tests for `org-w3ctr--sexp2html'."
+  ($l (t--sexp2html nil) "")
+  ;; Basic tag with no attributes
+  ($l (t--sexp2html '(p () "123")) "<p>123</p>")
+  ($l (t--sexp2html '(p t "123")) "<p>123</p>")
+  ;; Tag with attributes
+  ($l (t--sexp2html '(a ((href "https://example.com")) "link"))
+      "<a href=\"https://example.com\">link</a>")
+  ($l (t--sexp2html '(img ((src "../" "1.jpg") (alt "../1.jpg"))))
+      "<img src=\"../1.jpg\" alt=\"../1.jpg\">")
+  ;; Nested tags
+  ($l (t--sexp2html '(div () (p () "Hello") (p () "World")))
+      "<div><p>Hello</p><p>World</p></div>")
+  ;; Symbol as tag name
+  ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
+  ;; Empty tag
+  ($l (t--sexp2html '(area ())) "<area>")
+  ($l (t--sexp2html '(base ())) "<base>")
+  ($l (t--sexp2html '(br ())) "<br>")
+  ($l (t--sexp2html '(col ())) "<col>")
+  ($l (t--sexp2html '(embed ())) "<embed>")
+  ($l (t--sexp2html '(hr ())) "<hr>")
+  ($l (t--sexp2html '(img ())) "<img>")
+  ($l (t--sexp2html '(input ())) "<input>")
+  ($l (t--sexp2html '(link ())) "<link>")
+  ($l (t--sexp2html '(meta ())) "<meta>")
+  ($l (t--sexp2html '(param ())) "<param>")
+  ($l (t--sexp2html '(source ())) "<source>")
+  ($l (t--sexp2html '(track ())) "<track>")
+  ($l (t--sexp2html '(wbr ())) "<wbr>")
+  ;; Void elements ignore any children (without recursing) and downcase
+  ($l (t--sexp2html '(br () "ignored" (nil))) "<br>")
+  ($l (t--sexp2html '(BR () "x")) "<br>")
+  ;; Symbol and number as content
+  ($l (t--sexp2html 'foo) "foo")
+  ($l (t--sexp2html '(p () a<b)) "<p>a&lt;b</p>")
+  ($l (t--sexp2html '(span () 42)) "<span>42</span>")
+  ;; Mixed content (text and elements)
+  ($l (t--sexp2html '(div () "Text " (span () "inside") " more text"))
+      "<div>Text <span>inside</span> more text</div>")
+  ;; Ignore unsupported types (e.g., vectors)
+  ($l (t--sexp2html '(div () [1 2 3])) "<div></div>")
+  ;; Always downcase
+  ($l (t--sexp2html '(DIV () "123")) "<div>123</div>")
+  ;; Allow bare tags
+  ($l (t--sexp2html '(p)) "<p></p>")
+  ($l (t--sexp2html '(hr)) "<hr>")
+  ;; Escape
+  ($l (t--sexp2html '(p () "123<456>")) "<p>123&lt;456&gt;</p>")
+  ($l (t--sexp2html '(p () (b () "a&b"))) "<p><b>a&amp;b</b></p>")
+  ;; A list's first element must be a non-nil symbol; the message is
+  ;; pinned on the first case.
+  ($e!l (t--sexp2html '(nil))
+        '(org-w3ctr-error "Invalid S-expression tag: nil"))
+  ($e! (t--sexp2html '(1.5 () "x")) 'org-w3ctr-error)
+  ($e! (t--sexp2html '("div" () "x")) 'org-w3ctr-error)
+  ;; The attribute list must be nil, t, or a proper list.
+  ($e!l (t--sexp2html '(p "text"))
+        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
+  ($e! (t--sexp2html '(p 5 "x")) 'org-w3ctr-error)
+  ($e! (t--sexp2html '(p [1 2] "x")) 'org-w3ctr-error)
+  ($e! (t--sexp2html '(p (a . b) "x")) 'org-w3ctr-error)
+  ($e! (t--sexp2html '(p ((a . b)) "x")) 'org-w3ctr-error)
+  ;; Improper outer forms must signal `org-w3ctr-error', not crash or
+  ;; iterate over string characters.
+  ($e!l (t--sexp2html '(p . "hi"))
+        '(org-w3ctr-error "Invalid S-expression form: (p . \"hi\")"))
+  ($e!l (t--sexp2html '(p () . "hi"))
+        '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
+  ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
+
+(ert-deftest t--sexp2html-contract ()
+  "A form renders to a string or signals only `org-w3ctr-error'.
+Exhaustive over a small shape grammar: valid and invalid tags, every
+attribute-list shape, children of every accepted kind plus dropped and
+malformed ones.  Anything else -- a leaked `wrong-type-argument', say
+-- fails the test."
+  (let ((tags '(t0 |My Tag| nil 1.5 "s"))
+        (attrs '(nil t () ((id a)) ((id "a b") (class c))
+                     (open) [1] (a . b) ((a . b)) "s"))
+        (children '("" "a&b<c" 42 foo
+                    (nil ()) (t0 () (t0 ())) [1])))
+    (dolist (tag tags)
+      (dolist (a attrs)
+        (dolist (c children)
+          ($s (condition-case nil
+                  (stringp (t--sexp2html (list tag a c)))
+                (org-w3ctr-error t))))))
+    (dolist (bad '((p . "x") (p () . "hi") (p () "a" . "b")))
+      ($s (condition-case nil
+              (stringp (t--sexp2html bad))
+            (org-w3ctr-error t))))))
 
 (ert-deftest t--eval-lisp ()
   "Tests for `org-w3ctr--eval-lisp'."
@@ -8068,6 +8058,14 @@ COUNTER, a cons cell, has its car incremented on every call."
           "<p>456</p>\n</section>\n</main>\n")))
 
 ;;;; Todo
+
+(ert-deftest t--fix-class-name ()
+  "Tests for `org-w3ctr--fix-class-name'."
+  ($l (t--fix-class-name "TODO") "TODO")
+  ($l (t--fix-class-name "a_1") "a_1")
+  ($l (t--fix-class-name "WAIT-1") "WAIT_1")
+  ($l (t--fix-class-name "a@b%c#d") "a_b_c_d")
+  ($l (t--fix-class-name "") ""))
 
 (ert-deftest t-todo-default-format-function ()
   "Tests for `org-w3ctr-todo-default-format-function'."

@@ -2046,15 +2046,6 @@ empty."
   (t--format-ir-attrs
    (t--parse-element-attrs element) element info named-only))
 
-(defun t--fix-class-name (kwd)
-  "Turn KWD into a valid CSS class name fragment.
-
-Replace any character outside ASCII letters, digits, and \"_\"
-with \"_\"."
-  (declare (ftype (function (string) string))
-           (pure t) (important-return-value t))
-  (replace-regexp-in-string "[^a-zA-Z0-9_]" "_" kwd nil t))
-
 ;;;; File
 
 (defun t--load-file (file)
@@ -2073,76 +2064,6 @@ removed."
       (insert-file-contents file))
     (buffer-substring-no-properties
      (point-min) (point-max))))
-
-;;;; S-exp rendering
-
-;; https://developer.mozilla.org/en-US/docs/Glossary/Void_element
-(defconst t--void-element-regexp
-  (rx string-start
-      (or "area" "base" "br" "col" "embed" "hr"
-          "img" "input" "link" "meta" "param"
-          "source" "track" "wbr")
-      string-end)
-  "Regexp matching HTML void elements.
-
-Void elements cannot have child nodes and have no closing tag.  Used
-to omit closing tags during HTML generation.")
-
-(defun t--sexp2html-tag (tag)
-  "Return TAG as a lowercased HTML tag name.
-TAG must be a non-nil symbol; anything else signals
-`org-w3ctr-error'."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (unless (and tag (symbolp tag))
-    (t-error "Invalid S-expression tag: %S" tag))
-  (downcase (symbol-name tag)))
-
-(defun t--sexp2html-attrs (attr-ls)
-  "Return the HTML attribute string for ATTR-LS.
-
-ATTR-LS is nil or t for no attributes, or a proper list of attribute
-specifications for `org-w3ctr--parse-attr-sexps'; anything else
-signals `org-w3ctr-error'."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (cond ((booleanp attr-ls) "")
-        ((proper-list-p attr-ls)
-         (t--format-attrs (t--parse-attr-sexps attr-ls)))
-        (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
-
-(defun t--sexp2html (data)
-  "Recursively convert Lisp S-expression DATA into an HTML string.
-
-DATA may be:
-- nil: return \"\".
-- A symbol, string, or number: convert via `org-w3ctr--2str' and
-  escape via `org-w3ctr--encode-plain-text'.
-- A proper list (TAG ATTRS . CHILDREN): TAG is a non-nil symbol
-  (lowercased; void tags omit the closing tag and ignore children),
-  ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
-  and CHILDREN are converted recursively.  For example,
-  (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
-- Anything else (for example a vector): dropped as \"\".
-
-Signal `org-w3ctr-error' when a list is improper, its TAG is not a
-non-nil symbol, or its ATTRS is invalid."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (pcase data
-    ('nil "")
-    ((or (pred symbolp) (pred stringp) (pred numberp))
-     (t--encode-plain-text (t--2str data)))
-    ((pred listp)
-     (unless (proper-list-p data)
-       (t-error "Invalid S-expression form: %S" data))
-     (let ((tag (t--sexp2html-tag (nth 0 data)))
-           (attrs (t--sexp2html-attrs (nth 1 data))))
-       (if (string-match-p t--void-element-regexp tag)
-           (format "<%s%s>" tag attrs)
-         (format "<%s%s>%s</%s>" tag attrs
-                 (mapconcat #'t--sexp2html (cddr data)) tag))))
-    (_ "")))
 
 ;;;; References
 
@@ -3438,6 +3359,74 @@ tables get an automatic id."
 ;;; Lesser elements
 
 ;;;; Export Block
+
+;; https://developer.mozilla.org/en-US/docs/Glossary/Void_element
+(defconst t--void-element-regexp
+  (rx string-start
+      (or "area" "base" "br" "col" "embed" "hr"
+          "img" "input" "link" "meta" "param"
+          "source" "track" "wbr")
+      string-end)
+  "Regexp matching HTML void elements.
+
+Void elements cannot have child nodes and have no closing tag.  Used
+to omit closing tags during HTML generation.")
+
+(defun t--sexp2html-tag (tag)
+  "Return TAG as a lowercased HTML tag name.
+TAG must be a non-nil symbol; anything else signals
+`org-w3ctr-error'."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (unless (and tag (symbolp tag))
+    (t-error "Invalid S-expression tag: %S" tag))
+  (downcase (symbol-name tag)))
+
+(defun t--sexp2html-attrs (attr-ls)
+  "Return the HTML attribute string for ATTR-LS.
+
+ATTR-LS is nil or t for no attributes, or a proper list of attribute
+specifications for `org-w3ctr--parse-attr-sexps'; anything else
+signals `org-w3ctr-error'."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (cond ((booleanp attr-ls) "")
+        ((proper-list-p attr-ls)
+         (t--format-attrs (t--parse-attr-sexps attr-ls)))
+        (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
+
+(defun t--sexp2html (data)
+  "Recursively convert Lisp S-expression DATA into an HTML string.
+
+DATA may be:
+- nil: return \"\".
+- A symbol, string, or number: convert via `org-w3ctr--2str' and
+  escape via `org-w3ctr--encode-plain-text'.
+- A proper list (TAG ATTRS . CHILDREN): TAG is a non-nil symbol
+  (lowercased; void tags omit the closing tag and ignore children),
+  ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
+  and CHILDREN are converted recursively.  For example,
+  (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
+- Anything else (for example a vector): dropped as \"\".
+
+Signal `org-w3ctr-error' when a list is improper, its TAG is not a
+non-nil symbol, or its ATTRS is invalid."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (pcase data
+    ('nil "")
+    ((or (pred symbolp) (pred stringp) (pred numberp))
+     (t--encode-plain-text (t--2str data)))
+    ((pred listp)
+     (unless (proper-list-p data)
+       (t-error "Invalid S-expression form: %S" data))
+     (let ((tag (t--sexp2html-tag (nth 0 data)))
+           (attrs (t--sexp2html-attrs (nth 1 data))))
+       (if (string-match-p t--void-element-regexp tag)
+           (format "<%s%s>" tag attrs)
+         (format "<%s%s>%s</%s>" tag attrs
+                 (mapconcat #'t--sexp2html (cddr data)) tag))))
+    (_ "")))
 
 ;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
 ;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
@@ -6438,6 +6427,15 @@ template can place it before the table of contents."
 ;; - :with-todo-keywords (`org-export-with-todo-keywords')
 ;; - :html-todo-kwd-class-prefix (`org-w3ctr-todo-kwd-class-prefix')
 ;; - :html-todo-format-function (`org-w3ctr-todo-format-function')
+
+(defun t--fix-class-name (kwd)
+  "Turn KWD into a valid CSS class name fragment.
+
+Replace any character outside ASCII letters, digits, and \"_\"
+with \"_\"."
+  (declare (ftype (function (string) string))
+           (pure t) (important-return-value t))
+  (replace-regexp-in-string "[^a-zA-Z0-9_]" "_" kwd nil t))
 
 (defun t-todo-default-format-function (todo info)
   "Format TODO keyword as a <span> with status-based CSS class.
