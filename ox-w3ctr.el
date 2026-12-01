@@ -2581,7 +2581,7 @@ wrapped by `:html-footnote-wrapper' and the body trimmed."
             (t--footnote-wrap (t--footnote-key label n) info)
             (t--trim (org-export-data def info)))))
 
-(defun t-footnote-section (info)
+(defun t--footnote-section (info)
   "Format the footnotes section for INFO.
 INFO is the info plist.
 
@@ -2603,7 +2603,7 @@ footnotes."
                 definitions "\n")
      "\n</dl>\n</section>\n")))
 
-;;;; Item and Plain Lists helper functions
+;;;; Item
 
 ;; See (info "(org)Plain lists")
 ;; Options:
@@ -2631,36 +2631,26 @@ Choices are:
   `html'    HTML checkboxes")
 
 ;; See (info "(org)Checkboxes")
-(defun t--checkbox (checkbox info)
-  "Format CHECKBOX into HTML.
+(defun t--format-checkbox (checkbox info)
+  "Format CHECKBOX into HTML followed by a space, or \"\".
 
 CHECKBOX is nil or one of the symbols `on', `off', or `trans'.
 INFO is the info plist; its `:html-checkbox-type' (the option
 `org-w3ctr-checkbox-type') selects an entry of
-`org-w3ctr-checkbox-types'.  Return nil when CHECKBOX does not match
+`org-w3ctr-checkbox-types'.  Return \"\" when CHECKBOX does not match
 one of those three.  Signal `org-w3ctr-error' when CHECKBOX is
-non-nil and the checkbox type has no entry in
+non-nil and `:html-checkbox-type' has no entry in
 `org-w3ctr-checkbox-types'."
-  (declare (ftype (function (t list) (or null string)))
+  (declare (ftype (function (t list) string))
            (important-return-value t))
-  (when checkbox
+  (if (not checkbox) ""
     (let* ((type (t--pget info :html-checkbox-type))
            (states (assq type t-checkbox-types)))
       (unless states
         (t-error "Unknown checkbox type: %S" type))
-      (cdr (assq checkbox (cdr states))))))
-
-(defsubst t--format-checkbox (checkbox info)
-  "Format CHECKBOX into HTML followed by a space.
-CHECKBOX is nil, `on', `off', or `trans'.  INFO is the info plist.
-
-Return \"\" when `org-w3ctr--checkbox' returns nil, or the checkbox
-HTML plus a trailing space otherwise.  Signal `org-w3ctr-error' when
-CHECKBOX is non-nil and `:html-checkbox-type' is unknown."
-  (declare (ftype (function (t list) string))
-           (important-return-value t))
-  (let ((a (t--checkbox checkbox info)))
-    (concat a (and a " "))))
+      (if-let* ((markup (cdr (assq checkbox (cdr states)))))
+          (concat markup " ")
+        ""))))
 
 (defun t--splice-checkbox (checkbox contents)
   "Prepend CHECKBOX to CONTENTS, splicing inside a leading <p> tag.
@@ -2721,9 +2711,6 @@ any checkbox) in <dt>."
     (format "<dt>%s%s</dt><dd>%s</dd>"
             checkbox term (or (t--nw-trim contents) ""))))
 
-;;;; Item
-
-;; See (info "(org)Plain Lists")
 ;; Org decides the type of a whole list from its first item, and each
 ;; item is exported under that type.  An item that does not match is
 ;; exported as is, without an error:
@@ -2944,24 +2931,11 @@ REGISTRY is well-formed."
       (t--pput info :html-special-block-registry-checked registry)
       nil)))
 
-(defun t--special-block-spec (type info)
-  "Return the registry entry of special block TYPE in INFO, or nil.
-TYPE is a string.  INFO is the info plist.
-
-Return the (NAME . PLIST) entry from `:html-special-block-alist', or
-nil when TYPE is not registered.  Signal `org-w3ctr-error' if the
-registry is malformed."
-  (declare (ftype (function (string list) list))
-           (important-return-value t))
-  (let ((registry (t--pget info :html-special-block-alist)))
-    (t--special-block-validate-registry registry info)
-    (assoc type registry)))
-
 (defun t--special-block-custom (special-block contents info spec)
   "Transcode SPECIAL-BLOCK as the custom element named by its type.
 CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
 SPEC is the validated (NAME . PLIST) entry from
-`org-w3ctr--special-block-spec'.
+`:html-special-block-alist'.
 
 Return the formatted custom element string.  When SPEC has a
 `:transform' function, call it as (TRANSFORM CONTENTS PARAMS INFO) to
@@ -3006,8 +2980,10 @@ dropped.  Signal `org-w3ctr-error' on a malformed registry or invalid
 handler return value."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let ((type (org-element-property :type special-block)))
-    (if-let* ((spec (t--special-block-spec type info)))
+  (let ((type (org-element-property :type special-block))
+        (registry (t--pget info :html-special-block-alist)))
+    (t--special-block-validate-registry registry info)
+    (if-let* ((spec (assoc type registry)))
         (if-let* ((handler (plist-get (cdr spec) :handler)))
             (let ((out (funcall handler
                                 (t--element-attrs special-block info t)
@@ -3174,18 +3150,6 @@ cookie)."
           (aset vector column (or align 'none))
           align)))))
 
-(defun t--table-cell-attrs (cell info)
-  "Return CELL's inline alignment attribute, or the empty string.
-INFO is the info plist.
-
-Only an explicit Org alignment cookie produces an attribute (a
-leading space followed by `style=\"text-align:...\"'); a column
-without a cookie is left to the CSS."
-  (declare (ftype (function (t list) string))
-           (important-return-value t))
-  (if-let* ((align (t--table-cell-align cell info)))
-      (format " style=\"text-align:%s\"" align) ""))
-
 (defun t--table-first-row-data-cells (table info)
   "Return the cells of TABLE's first non-rule row, or nil.
 When TABLE has a special column, its first cell is dropped.  INFO is
@@ -3216,17 +3180,6 @@ and no other per-column attribute is expressible in Org."
         (push (format "\n<colgroup span=\"%d\">" n) out)
         (setq n 0)))
     (mapconcat #'identity (nreverse out) "")))
-
-(defun t--table-caption (table info)
-  "Return TABLE's <caption> element, or the empty string.
-
-The caption is emitted as the table's first child; its visual
-position is left to CSS (`caption-side').  INFO is the info plist."
-  (declare (ftype (function (t list) string))
-           (important-return-value t))
-  (if-let* ((caption (org-export-get-caption table)))
-      (format "<caption>%s</caption>" (org-export-data caption info))
-    ""))
 
 ;; Deliberately not unit-tested: the markup is produced by
 ;; `table-generate-source', not here, and the path needs a real table.el
@@ -3263,7 +3216,8 @@ cells use <td>.  An explicit alignment cookie adds an inline style."
            (important-return-value t))
   (let* ((row (org-element-parent table-cell))
          (table (org-export-get-parent-table table-cell))
-         (attrs (t--table-cell-attrs table-cell info))
+         (align (t--table-cell-align table-cell info))
+         (attrs (if align (format " style=\"text-align:%s\"" align) ""))
          (contents (if (t--nw-p contents) contents "&#xa0;")))
     (if (and (org-export-table-has-header-p table info)
              (eql 1 (org-export-table-row-group row info)))
@@ -3310,11 +3264,13 @@ tables get an automatic id."
   (if (eq (org-element-property :type table) 'table.el)
       (t--table.el-table table info)
     ;; Standard table.
-    (let ((caption (t--table-caption table info))
+    (let ((caption (when-let* ((cap (org-export-get-caption table)))
+                     (format "\n<caption>%s</caption>"
+                             (org-export-data cap info))))
           (specs (t--table-column-specs table info)))
       (format "<table%s>%s%s%s</table>"
               (t--element-attrs table info t)
-              (if (string-empty-p caption) "" (concat "\n" caption))
+              (or caption "")
               specs
               (t--prepend-newline contents)))))
 
@@ -8012,7 +7968,7 @@ element, and the footnote section.  When `:with-latex' is
                "<main>\n"
                contents
                "</main>\n"
-               (t-footnote-section info))))
+               (t--footnote-section info))))
     (if (and (eq (t--pget info :with-latex) 'svg-by-mathjax)
              (t--has-math-p info))
         (t--hoist-svg-defs body)

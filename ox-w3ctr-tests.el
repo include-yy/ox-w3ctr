@@ -1869,10 +1869,10 @@ int a = 1;</code></p>\n</details>")
             ($c "<dt id=\"fn-1\"><sup>1</sup></dt>\n"
                 "<dd>\ntext\n</dd>"))))))
 
-(ert-deftest t-footnote-section ()
-  "Tests for `org-w3ctr-footnote-section'."
+(ert-deftest t--footnote-section ()
+  "Tests for `org-w3ctr--footnote-section'."
   (t-check-element-values
-   #'t-footnote-section
+   #'t--footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
       ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
@@ -1911,7 +1911,7 @@ int a = 1;</code></p>\n</details>")
    nil '(:with-latex verbatim))
   ;; Custom section title
   (t-check-element-values
-   #'t-footnote-section
+   #'t--footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
       ,($c "<section id=\"references\">\n<h2>Footnotes</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
@@ -1920,7 +1920,7 @@ int a = 1;</code></p>\n</details>")
    nil '(:with-latex verbatim :html-footnote-section-title "Footnotes"))
   ;; A nil section title falls back to `org-w3ctr-footnote-section-title'
   (t-check-element-values
-   #'t-footnote-section
+   #'t--footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
       ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
@@ -1928,7 +1928,7 @@ int a = 1;</code></p>\n</details>")
            "</dl>\n</section>\n")))
    nil '(:with-latex verbatim :html-footnote-section-title nil)))
 
-;;;; Item and Plain Lists helper functions
+;;;; Item
 
 (ert-deftest t-checkbox-types ()
   "Tests for `org-w3ctr-checkbox-types'."
@@ -1945,35 +1945,6 @@ int a = 1;</code></p>\n</details>")
         ($s (stringp (cdr state)))
         ($s (> (length (cdr state)) 0))))))
 
-(ert-deftest t--checkbox ()
-  "Tests for `org-w3ctr--checkbox'."
-  (let ((info '(:html-checkbox-type unicode)))
-    ($l (t--checkbox 'on info) "&#x2611;")
-    ($l (t--checkbox 'off info) "&#x2610;")
-    ($l (t--checkbox 'trans info) "&#x2612;")
-    ($n (t--checkbox nil info))
-    ($n (t--checkbox [1] info))
-    ($n (t--checkbox "hello" info))
-    ($n (t--checkbox "on" info))
-    ($n (t--checkbox "off" info))
-    ($n (t--checkbox "trans" info)))
-  (let ((info '(:html-checkbox-type ascii)))
-    ($l (t--checkbox 'off info) "<code>[&#xa0;]</code>")
-    ($l (t--checkbox 'on info) "<code>[X]</code>")
-    ($l (t--checkbox 'trans info) "<code>[-]</code>"))
-  (let ((info '(:html-checkbox-type html)))
-    ($l (t--checkbox 'off info) "<input type=\"checkbox\">")
-    ($l (t--checkbox 'on info) "<input type=\"checkbox\" checked>")
-    ($l (t--checkbox 'trans info) "<input type=\"checkbox\">"))
-  ;; An unknown or missing checkbox type is an error, not a dropped
-  ;; checkbox; with no checkbox there is nothing to format, so no error.
-  (let ((info '(:html-checkbox-type unicod)))
-    ($e!l (t--checkbox 'on info)
-          '(org-w3ctr-error "Unknown checkbox type: unicod"))
-    ($n (t--checkbox nil info)))
-  ($e!l (t--checkbox 'on nil)
-        '(org-w3ctr-error "Unknown checkbox type: nil")))
-
 (ert-deftest t--format-checkbox ()
   "Tests for `org-w3ctr--format-checkbox'."
   (let ((info '(:html-checkbox-type unicode)))
@@ -1983,13 +1954,24 @@ int a = 1;</code></p>\n</details>")
     ($l (t--format-checkbox nil info) "")
     ($l (t--format-checkbox 'test info) "")
     ($l (t--format-checkbox [1] info) "")
+    ($l (t--format-checkbox "on" info) "")
     ($l (t--format-checkbox '(1 . 2) info) "")
     ($l (t--format-checkbox #s(hello wtf) info) ""))
-  ;; Unknown checkbox type propagates `org-w3ctr-error'.
+  (let ((info '(:html-checkbox-type ascii)))
+    ($l (t--format-checkbox 'off info) "<code>[&#xa0;]</code> ")
+    ($l (t--format-checkbox 'on info) "<code>[X]</code> ")
+    ($l (t--format-checkbox 'trans info) "<code>[-]</code> "))
+  (let ((info '(:html-checkbox-type html)))
+    ($l (t--format-checkbox 'off info) "<input type=\"checkbox\"> ")
+    ($l (t--format-checkbox 'on info) "<input type=\"checkbox\" checked> ")
+    ($l (t--format-checkbox 'trans info) "<input type=\"checkbox\"> "))
+  ;; An unknown or missing checkbox type signals; nil checkbox returns "".
   (let ((info '(:html-checkbox-type bogus)))
     ($e!l (t--format-checkbox 'on info)
           '(org-w3ctr-error "Unknown checkbox type: bogus"))
-    ($l (t--format-checkbox nil info) "")))
+    ($l (t--format-checkbox nil info) ""))
+  ($e!l (t--format-checkbox 'on nil)
+        '(org-w3ctr-error "Unknown checkbox type: nil")))
 
 (ert-deftest t--splice-checkbox ()
   "Tests for `org-w3ctr--splice-checkbox'."
@@ -2098,8 +2080,6 @@ int a = 1;</code></p>\n</details>")
         "<dt>&#x2612; </dt><dd>123</dd>")
     ($l (t--format-descriptive-item "123" 'trans info " test ")
         "<dt>&#x2612;  test </dt><dd>123</dd>")))
-
-;;;; Item
 
 (ert-deftest t-item-unordered ()
   "Tests for `org-w3ctr-item' unordered clause."
@@ -2424,39 +2404,6 @@ int a = 1;</code></p>\n</details>")
     ($e!l (t--special-block-validate-registry '(("bad")) info)
           '(org-w3ctr-error "Invalid custom element name: bad"))))
 
-(ert-deftest t--special-block-spec ()
-  "Tests for `org-w3ctr--special-block-spec'."
-  ;; Direct lookups: hit with plist, hit with empty plist, miss, nil registry.
-  (let* ((reg '(("x-a" :src "a.js") ("x-empty")))
-         (info (list :html-special-block-alist reg)))
-    ($l (t--special-block-spec "x-a" info) '("x-a" :src "a.js"))
-    ($l (t--special-block-spec "x-empty" info) '("x-empty"))
-    ($n (t--special-block-spec "x-other" info)))
-  ($n (t--special-block-spec
-       "x-a" (list :html-special-block-alist nil)))
-  ($e!l (org-export-string-as
-         "#+begin_x-old\nhi\n#+end_x-old" 'w3ctr t
-         '(:html-special-block-alist ("x-old")))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: \"x-old\""))
-  ;; non-cons entry: signals
-  ($e!l (org-export-string-as
-         "#+begin_x-bad\nhi\n#+end_x-bad" 'w3ctr t
-         '(:html-special-block-alist (42)))
-        '(org-w3ctr-error "Malformed special block registry entry: 42"))
-  ;; non-string name: signals
-  ($e!l (org-export-string-as
-         "#+begin_x-bad\nhi\n#+end_x-bad" 'w3ctr t
-         '(:html-special-block-alist ((42 :src "x.js"))))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (42 :src \"x.js\")"))
-  ;; malformed entry with no special block used: the <head> scan still
-  ;; validates the registry, so the clean error is raised (not a
-  ;; wrong-type-argument).
-  ($e!l (org-export-string-as "hello" 'w3ctr nil
-                              '(:html-special-block-alist (42)))
-        '(org-w3ctr-error "Malformed special block registry entry: 42")))
-
 (ert-deftest t--special-block-custom-template ()
   "Tests for the :template key of custom elements."
   (let ((tpl "<template shadowrootmode=\"open\"><slot></slot></template>"))
@@ -2586,7 +2533,17 @@ int a = 1;</code></p>\n</details>")
   ($e!l (org-export-string-as
          "#+begin_My-Card\nx\n#+end_My-Card" 'w3ctr t
          (list :html-special-block-alist '(("My-Card"))))
-        '(org-w3ctr-error "Invalid custom element name: My-Card")))
+        '(org-w3ctr-error "Invalid custom element name: My-Card"))
+  ;; Malformed registry entries signal during export (even when no
+  ;; special block is used on a full export, via the <head> scan).
+  ($e!l (org-export-string-as
+         "#+begin_x-old\nhi\n#+end_x-old" 'w3ctr t
+         '(:html-special-block-alist ("x-old")))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: \"x-old\""))
+  ($e!l (org-export-string-as "hello" 'w3ctr nil
+                              '(:html-special-block-alist (42)))
+        '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
 (ert-deftest t-special-block ()
   "Tests for `org-w3ctr-special-block'."
@@ -2920,20 +2877,6 @@ cookie-less column is remembered as the `none' marker."
       ($q (aref vec 0) 'left)
       ($q (aref vec 2) 'right))))
 
-(ert-deftest t--table-cell-attrs ()
-  "Tests for `org-w3ctr--table-cell-attrs'."
-  (cl-flet ((attrs (doc)
-              (mapcar (lambda (cell)
-                        (t--table-cell-attrs
-                         cell (list :html-table-align-cache nil)))
-                      (t-get-parsed-elements doc 'table-cell))))
-    ;; every cell carries its column's cookie alignment
-    ($l (attrs "| <l> | <r> |\n| a | b |")
-        '(" style=\"text-align:left\"" " style=\"text-align:right\""
-          " style=\"text-align:left\"" " style=\"text-align:right\""))
-    ;; no cookie: the CSS decides, so no attribute
-    ($l (attrs "| a | b |") '("" ""))))
-
 (ert-deftest t--table-first-row-data-cells ()
   "Tests for `org-w3ctr--table-first-row-data-cells'."
   (cl-flet ((cells (doc)
@@ -2962,16 +2905,6 @@ cookie-less column is remembered as the `none' marker."
         "\n<colgroup span=\"1\">\n<colgroup span=\"2\">")
     ;; a rule-only table emits no <colgroup>
     ($l (specs "|---|") "")))
-
-(ert-deftest t--table-caption ()
-  "Tests for `org-w3ctr--table-caption'."
-  (t-check-element-values
-   #'t--table-caption
-   '(("#+caption: Test caption\n| a |" "<caption>Test caption</caption>")
-     ("| a |" "")
-     ;; markup in the caption is exported, not escaped
-     ("#+caption: *Bold* and /italic/\n| a |"
-      "<caption><b>Bold</b> and <i>italic</i></caption>"))))
 
 (ert-deftest t-table-cell ()
   "Tests for `org-w3ctr-table-cell'."
@@ -3046,9 +2979,9 @@ cookie-less column is remembered as the `none' marker."
            "\n</tr>\n</thead>"
            "\n<tbody>\n<tr>\n<td>1</td>\n<td>2</td>\n</tr>\n</tbody>"
            "\n</table>"))
-     ;; a name becomes the id; the caption comes first
-     ("#+name: t\n#+caption: Cap\n| a |"
-      ,($c "<table id=\"t\">\n<caption>Cap</caption>"
+     ;; a name becomes the id; the caption comes first (markup exported)
+     ("#+name: t\n#+caption: *Bold* and /italic/\n| a |"
+      ,($c "<table id=\"t\">\n<caption><b>Bold</b> and <i>italic</i></caption>"
            "\n<colgroup span=\"1\">"
            "\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>"
            "\n</table>"))
@@ -9884,14 +9817,14 @@ that changes them fails here instead of corrupting a TOC silently."
   ;; Assembly order: zeroth section, TOC, <main>, footnote section.
   (cl-letf (((symbol-function 't--build-table-of-contents)
              (lambda (_i) "TOC\n"))
-            ((symbol-function 't-footnote-section)
+            ((symbol-function 't--footnote-section)
              (lambda (_i) "FN\n")))
     ($l (t-inner-template "BODY\n" '(:zeroth-section-output "Z\n"))
         "Z\nTOC\n<main>\nBODY\n</main>\nFN\n"))
   ;; nil CONTENTS and a nil zeroth section concatenate as empty.
   (cl-letf (((symbol-function 't--build-table-of-contents)
              (lambda (_i) ""))
-            ((symbol-function 't-footnote-section)
+            ((symbol-function 't--footnote-section)
              (lambda (_i) nil)))
     ($l (t-inner-template nil nil) "<main>\n</main>\n"))
   ;; The zeroth section lands before the table of contents, and a
@@ -9910,7 +9843,7 @@ that changes them fails here instead of corrupting a TOC silently."
   ;; `svg-by-mathjax' hoists duplicate MathJax <defs> when math was emitted.
   (cl-letf (((symbol-function 't--build-table-of-contents)
              (lambda (_i) ""))
-            ((symbol-function 't-footnote-section)
+            ((symbol-function 't--footnote-section)
              (lambda (_i) "")))
     (let* ((f1 ($c "<svg><defs><path id=\"MJX-1-X\" d=\"M1\"></path></defs>"
                    "<use xlink:href=\"#MJX-1-X\"></use></svg>"))
