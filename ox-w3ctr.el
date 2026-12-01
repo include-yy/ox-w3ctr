@@ -2377,14 +2377,6 @@ back in CLIENT's `conn' slot."
                              (t--jrpc--command client))))
     (t--jrpc--conn client)))
 
-(defun t--jrpc-restart (client)
-  "Restart CLIENT's server process and return the new connection.
-
-CLIENT is an `org-w3ctr--jrpc' object."
-  (declare (ftype (function (t) t)))
-  (t--jrpc-shutdown client)
-  (t--jrpc-ensure client))
-
 (defun t--jcall (client method params &optional timeout)
   "Call METHOD on CLIENT, restarting its connection if needed.
 
@@ -2413,7 +2405,7 @@ methods `echo' and `add'; they stay unexposed.")
 
 (defvar t--jstools
   (t--jrpc-make "ox-w3ctr-jstools"
-                (list "node" (file-name-concat t--dir "jstools/index.js")
+                (list "node" (file-name-concat t--dir "jstools" "index.js")
                       "--timeout" "30000")
                 nil t--jstools-methods)
   "The JSON-RPC client for the jstools Node helper (MathJax and Shiki).")
@@ -2447,7 +2439,8 @@ beneath it, when PACKAGE is non-nil)."
 (defun t-launch-jstools ()
   "Restart the jstools helper process."
   (interactive)
-  (t--jrpc-restart t--jstools))
+  (t--jrpc-shutdown t--jstools)
+  (t--jrpc-ensure t--jstools))
 
 ;;; Greater elements
 

@@ -1546,28 +1546,6 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       ($l (t--jrpc-ensure client) '("test" ("true")))
       ($l (t--jrpc--conn client) '("test" ("true"))))))
 
-(ert-deftest t--jrpc-restart ()
-  "Tests for `org-w3ctr--jrpc-restart'."
-  (let ((client (t--jrpc-make "test" '("true"))) shut)
-    (setf (t--jrpc--conn client) 'old)
-    (cl-letf (((symbol-function 'jsonrpc-shutdown)
-               (lambda (_conn &rest _) (setq shut t)))
-              ((symbol-function 'jsonrpc-running-p) (lambda (_conn) nil))
-              ((symbol-function 't--jrpc-connect) (lambda (_n _c) 'new)))
-      ($q (t--jrpc-restart client) 'new)
-      ($s shut)
-      ($q (t--jrpc--conn client) 'new)))
-  ;; a live connection is replaced all the same -- that is the restart
-  (let ((client (t--jrpc-make "test" '("true"))) shut)
-    (setf (t--jrpc--conn client) 'old)
-    (cl-letf (((symbol-function 'jsonrpc-shutdown)
-               (lambda (_conn &rest _) (setq shut t)))
-              ((symbol-function 'jsonrpc-running-p) (lambda (_conn) t))
-              ((symbol-function 't--jrpc-connect) (lambda (_n _c) 'new)))
-      ($q (t--jrpc-restart client) 'new)
-      ($s shut)
-      ($q (t--jrpc--conn client) 'new))))
-
 (ert-deftest t--jcall ()
   "Tests for `org-w3ctr--jcall'."
   (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))) sent)
@@ -1647,7 +1625,7 @@ versa (excluding the test-only `echo' and `add' methods)."
   ($l (t--jrpc--timeout t--jstools) 10.0)
   ($l (car (t--jrpc--command t--jstools)) "node")
   ($l (cadr (t--jrpc--command t--jstools))
-      (file-name-concat t--dir "jstools/index.js"))
+      (file-name-concat t--dir "jstools" "index.js"))
   ($l (cddr (t--jrpc--command t--jstools)) '("--timeout" "30000")))
 
 (ert-deftest t--jstools-available-p ()
@@ -1698,13 +1676,17 @@ versa (excluding the test-only `echo' and `add' methods)."
 
 (ert-deftest t-launch-jstools ()
   "Tests for `org-w3ctr-launch-jstools'."
-  ;; Only the wiring is checked (a smoke test): the command restarts
-  ;; the jstools client.
-  (let (restarted)
-    (cl-letf (((symbol-function 't--jrpc-restart)
-               (lambda (client) (setq restarted client) 'new)))
+  ;; Only the wiring is checked (a smoke test): the command shuts down
+  ;; and re-ensures the jstools client in order.
+  (let (steps)
+    (cl-letf (((symbol-function 't--jrpc-shutdown)
+               (lambda (client) (push (cons 'shutdown client) steps) nil))
+              ((symbol-function 't--jrpc-ensure)
+               (lambda (client) (push (cons 'ensure client) steps) 'new)))
       (t-launch-jstools)
-      ($q restarted t--jstools))))
+      ($l (nreverse steps)
+          (list (cons 'shutdown t--jstools)
+                (cons 'ensure t--jstools))))))
 
 ;;; Greater elements
 
