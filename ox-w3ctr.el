@@ -721,10 +721,10 @@ untouched."
 
 Called with one argument, the INFO plist, only when at least one
 block used the `client' engine (`:html-client-fontify-langs' is
-non-nil).  Should return a string or nil; when nil, fall back to
-`org-w3ctr-fontify-client-head-default-function'."
+non-nil).  Should return a string, or nil for nothing.  The default
+is `org-w3ctr-fontify-client-head-default-function'."
   :group 'org-export-w3ctr
-  :type '(choice (const :tag "Default" nil) function))
+  :type 'function)
 
 ;;;; Markup texts
 (defcustom t-text-markup-alist
@@ -3294,7 +3294,7 @@ head function returns neither a string nor nil."
     (let ((out (funcall (or (t--pget info :html-special-block-head-function)
                             #'t-special-block-head-default-function)
                         specs info)))
-      (unless (or (null out) (stringp out))
+      (unless (string-or-null-p out)
         (t-error "Special block head function returned a non-string: %S" out))
       out)))
 
