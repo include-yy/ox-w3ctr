@@ -200,9 +200,6 @@
     (:html-special-block-alist nil nil t-special-block-alist)
     (:html-special-block-head-function
      nil nil t-special-block-head-function)
-    ;; Table
-    (:html-table-use-header-tags-for-first-column
-     nil nil t-table-use-header-tags-for-first-column)
     ;; LaTeX
     (:with-latex nil "tex" t-with-latex)
     (:html-math-custom-format-function nil nil t-math-custom-format-function)
@@ -385,16 +382,6 @@ It should return a string, or nil for nothing.  The default is
 `:css', `:style', `:src', and `:script' keys."
   :group 'org-export-w3ctr
   :type 'function)
-
-;;;; Table
-(defcustom t-table-use-header-tags-for-first-column nil
-  "Non-nil means the first column of a table becomes row headers.
-
-Body-row cells in the first column use <th scope=\"row\"> instead
-of <td> (header-row cells still use <th scope=\"col\">)."
-  :group 'org-export-w3ctr
-  :type 'boolean
-  :safe #'booleanp)
 
 ;;;; Lisp Evaluation
 (defcustom t-allow-eval nil
@@ -1629,8 +1616,6 @@ byte-compiled code."
   (defconst t--oinfo-cache-props
     '(;; Item and Plain Lists
       :html-checkbox-type
-      ;; Table
-      :html-table-use-header-tags-for-first-column
       ;; LaTeX
       :with-latex :html-math-custom-format-function
       ;; Timestamp
@@ -3300,10 +3285,6 @@ head function returns neither a string nor nil."
 
 ;;;; Table
 
-;; Options:
-;; - :html-table-use-header-tags-for-first-column
-;;   (`org-w3ctr-table-use-header-tags-for-first-column')
-
 (defun t--table-column-cookie (table column info)
   "Return the explicit alignment cookie for COLUMN in TABLE, or nil.
 COLUMN is a 0-based column index.  INFO is the info plist.
@@ -3442,9 +3423,7 @@ rendering to the autoloaded `table-generate-source'."
 CONTENTS is the cell text (or nil).  INFO is the info plist.
 
 Return a <th> or <td> element as a string.  Empty or whitespace-only
-cells become &#xa0;.  Header-row cells use <th scope=\"col\">;
-first-column cells use <th scope=\"row\"> when
-`:html-table-use-header-tags-for-first-column' is non-nil; other
+cells become &#xa0;.  Header-row cells use <th scope=\"col\">; other
 cells use <td>.  An explicit alignment cookie adds an inline style."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
@@ -3452,15 +3431,10 @@ cells use <td>.  An explicit alignment cookie adds an inline style."
          (table (org-export-get-parent-table table-cell))
          (attrs (t--table-cell-attrs table-cell info))
          (contents (if (t--nw-p contents) contents "&#xa0;")))
-    (cond
-     ((and (org-export-table-has-header-p table info)
-           (eql 1 (org-export-table-row-group row info)))
-      (format "\n<th scope=\"col\"%s>%s</th>" attrs contents))
-     ((and (t--pget info :html-table-use-header-tags-for-first-column)
-           (eql 0 (cdr (org-export-table-cell-address table-cell info))))
-      (format "\n<th scope=\"row\"%s>%s</th>" attrs contents))
-     (t
-      (format "\n<td%s>%s</td>" attrs contents)))))
+    (if (and (org-export-table-has-header-p table info)
+             (eql 1 (org-export-table-row-group row info)))
+        (format "\n<th scope=\"col\"%s>%s</th>" attrs contents)
+      (format "\n<td%s>%s</td>" attrs contents))))
 
 (defun t-table-row (table-row contents info)
   "Transcode a TABLE-ROW element from Org to HTML.
@@ -3479,13 +3453,13 @@ boundaries."
            (end (org-export-table-row-ends-rowgroup-p table-row info))
            (group-tags
             (cond
-             ((not (eql 1 group)) '("<tbody>" . "\n</tbody>"))
+             ((not (eql 1 group)) '("<tbody>\n" . "\n</tbody>"))
              ((org-export-table-has-header-p
                (org-export-get-parent-table table-row) info)
-              '("<thead>" . "\n</thead>"))
-             (t '("<tbody>" . "\n</tbody>")))))
+              '("<thead>\n" . "\n</thead>"))
+             (t '("<tbody>\n" . "\n</tbody>")))))
       (concat (and start (car group-tags))
-              (concat "\n<tr>" contents "\n</tr>")
+              "<tr>" contents "\n</tr>"
               (and end (cdr group-tags))))))
 
 (defun t-table (table contents info)

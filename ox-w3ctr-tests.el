@@ -3249,22 +3249,7 @@ cookie-less column is remembered as the `none' marker."
     ;; empty or whitespace-only cell becomes &nbsp;; nil is bare cell
     ($l (cell "| |" 0 "") "\n<td>&#xa0;</td>")
     ($l (cell "| |" 0 "  \t ") "\n<td>&#xa0;</td>")
-    ($l (cell "| |" 0 nil) "\n<td>&#xa0;</td>")
-    ;; first column can carry row headers; header row still uses
-    ;; scope="col", and non-first body columns stay <td>
-    ($l (cell "| Name | Value |\n|------+-------|\n| foo | bar |" 0 "Name"
-              (list :html-table-use-header-tags-for-first-column t))
-        "\n<th scope=\"col\">Name</th>")
-    ($l (cell "| Name | Value |\n| foo | bar |" 2 "foo"
-              (list :html-table-use-header-tags-for-first-column t))
-        "\n<th scope=\"row\">foo</th>")
-    ($l (cell "| Name | Value |\n| foo | bar |" 3 "bar"
-              (list :html-table-use-header-tags-for-first-column t))
-        "\n<td>bar</td>")
-    ($l (cell "| <l> | <r> |\n| Name | Val |\n|------+-----|\n| foo | bar |"
-              4 "foo"
-              (list :html-table-use-header-tags-for-first-column t))
-        "\n<th scope=\"row\" style=\"text-align:left\">foo</th>")))
+    ($l (cell "| |" 0 nil) "\n<td>&#xa0;</td>")))
 
 (ert-deftest t-table-row ()
   "Tests for `org-w3ctr-table-row'."
@@ -3290,9 +3275,9 @@ cookie-less column is remembered as the `none' marker."
     ($l (row "| a |\n|---|\n| 1 |\n| 2 |\n| 3 |" 2 "<td>1</td>")
         "<tbody>\n<tr><td>1</td>\n</tr>")
     ($l (row "| a |\n|---|\n| 1 |\n| 2 |\n| 3 |" 3 "<td>2</td>")
-        "\n<tr><td>2</td>\n</tr>")
+        "<tr><td>2</td>\n</tr>")
     ($l (row "| a |\n|---|\n| 1 |\n| 2 |\n| 3 |" 4 "<td>3</td>")
-        "\n<tr><td>3</td>\n</tr>\n</tbody>")
+        "<tr><td>3</td>\n</tr>\n</tbody>")
     ;; multiple tbody groups: a second rule starts a new <tbody>
     ($l (row "| a |\n|---|\n| 1 |\n|---|\n| 2 |" 4 "<td>2</td>")
         "<tbody>\n<tr><td>2</td>\n</tr>\n</tbody>")
@@ -3344,8 +3329,15 @@ cookie-less column is remembered as the `none' marker."
       ,($c "<table>\n<colgroup span=\"2\">\n<colgroup span=\"2\">"
            "\n<tbody>\n<tr>"
            "\n<td>a</td>\n<td>b</td>\n<td>c</td>\n<td>d</td>"
-           "\n</tr>\n</tbody>\n</table>")))
-   nil '(:html-prefer-user-labels t))
+           "\n</tr>\n</tbody>\n</table>"))
+     ;; multi-row tbody has no blank lines between rows
+     ("| a |\n| b |\n| c |"
+      ,($c "<table>\n<colgroup span=\"1\">"
+           "\n<tbody>"
+           "\n<tr>\n<td>a</td>\n</tr>"
+           "\n<tr>\n<td>b</td>\n</tr>"
+           "\n<tr>\n<td>c</td>\n</tr>"
+           "\n</tbody>\n</table>"))))
   ;; Direct nil CONTENTS (ox itself sends "" here) emits no rows.
   ($l (t-table (t-get-element "| a |" 'table) nil nil)
       "<table>\n<colgroup span=\"1\"></table>"))
