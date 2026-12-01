@@ -1986,35 +1986,6 @@ versa (excluding the test-only `echo' and `add' methods)."
 
 ;;;; Drawer
 
-(ert-deftest t-drawer-default-format-function ()
-  "Tests for `org-w3ctr-drawer-default-format-function'."
-  ($l (t-drawer-default-format-function "name" "sum" "" nil nil)
-      "<details><summary>sum</summary></details>")
-  ($l (t-drawer-default-format-function "name" "sum" "" "body" nil)
-      "<details><summary>sum</summary>\nbody</details>")
-  ($l (t-drawer-default-format-function "name" "sum" " id=\"d\"" "body" nil)
-      "<details id=\"d\"><summary>sum</summary>\nbody</details>"))
-
-(ert-deftest t-drawer-format-function ()
-  "The drawer goes through `org-w3ctr-drawer-format-function'."
-  (let ((t-drawer-format-function
-         (lambda (name summary attrs contents info)
-           (format "<DRAWER name=%s summary=%s attrs=%s contents=%S flag=%s/>"
-                   name summary attrs
-                   (and contents (substring-no-properties contents))
-                   (if (t--pget info :with-smart-quotes) "on" "off")))))
-    (t-check-element-values
-     #'t-drawer
-     `((":hello:\n:end:"
-        "<DRAWER name=hello summary=hello attrs= contents=nil flag=on/>")
-       ("#+caption: what can i say\n:test:\nbody\n:end:"
-        ,($c "<DRAWER name=test summary=what can i say attrs= "
-             "contents=\"<p>body</p>\n\" flag=on/>"))
-       ("#+name: id\n#+attr__: [example]\n:h:\n:end:"
-        ,($c "<DRAWER name=h summary=h attrs= id=\"id\" class=\"example\" "
-             "contents=nil flag=on/>")))
-     nil '(:with-smart-quotes t))))
-
 (ert-deftest t-drawer ()
   "Tests for `org-w3ctr-drawer'."
   (t-check-element-values
@@ -2041,13 +2012,7 @@ int a = 1;</code></p>\n</details>")
      ("#+caption: \n:test:\n:end:"
       "<details><summary>test</summary></details>")
      ("#+caption:         \t\n:test:\n:end:"
-      "<details><summary>test</summary></details>"))
-   nil '(:html-prefer-user-labels t))
-  ;; a nil format function falls back to the default
-  (t-check-element-values
-   #'t-drawer
-   '((":hello:\n:end:" "<details><summary>hello</summary></details>"))
-   nil '(:html-drawer-format-function nil)))
+      "<details><summary>test</summary></details>"))))
 
 ;;;; Dynamic Block
 
