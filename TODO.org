@@ -4,9 +4,24 @@ Ordered by urgency toward 0.4 stabilization, from pre-freeze API and
 cross-document mechanics to documentation, optional polish, and
 long-term architecture, with Org tags for topic filtering.
 
-** Tier 1: 0.4 stabilization (options, dependencies)
+** Tier 1: 0.4 stabilization (review, options, dependencies, compat)
 
-API surface and internal dependencies to settle in order before 0.4.
+Codebase review, API surface, and dependencies to settle in order
+before 0.4.
+
+*** Final full-codebase walkthrough & corpus verification          :review:
+
+Final full-codebase review pass before 0.4, guided by code aesthetics,
+functional verification, and eliminating unnecessary abstractions:
+
+- Walk through =ox-w3ctr.el= end to end, paying special attention to
+  post-=0.3.0= additions (especially =2d6b548..5a693a2=: deterministic
+  reference IDs, global unique HTML ID enforcement, CSS line numbers,
+  and =org-w3ctr-special-block-alist=) for clarity, edge cases, and
+  over-abstraction.
+- Re-run corpus regression (=ox-w3ctr-verify=) against real drafts to
+  verify that strict =NAME= validation, duplicate-ID enforcement, and
+  other post-=0.3.0= changes behave as intended end to end.
 
 *** Options compatibility chart & option validation               :options:
 
@@ -43,6 +58,23 @@ divergences to chart:
 Charting how far ox-w3ctr leans on Org and mapping the internal =t-*=
 call graph.  Global-optimization and cleanup pass after major features
 settle.
+
+*** External function compatibility audit                          :compat:
+
+After the dependency/call-graph pass settles the external surface,
+audit all non-=org-w3ctr-*= functions, macros, variables, and
+=declare= forms used by =ox-w3ctr.el= against the declared floor
+(=Package-Requires: ((emacs "31"))= and Emacs 31's bundled Org),
+since development runs on Emacs 32 and a newer Org checkout:
+
+- Flag symbols, arguments, or =declare= properties introduced after
+  Emacs 31 or in newer Org versions (and decide whether to avoid them
+  or declare an explicit =org= minimum in =Package-Requires=).
+- List private external symbols (e.g. =org-export--*=,
+  =org-element--*=) and any obsolete symbols, and document or guard
+  undocumented contracts (like the load-time =plist-put= probe).
+- Verify =require= completeness so no external call relies on
+  incidental autoloads or transitive requires.
 
 ** Tier 2: Documentation
 
