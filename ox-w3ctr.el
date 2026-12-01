@@ -1840,7 +1840,7 @@ Otherwise, return an empty string."
 Return \"\" when N is not positive or STRING is empty."
   (declare (ftype (function (integer string) string))
            (pure t) (important-return-value t))
-  (if (and (> n 0) (not (string= string "")))
+  (if (and (> n 0) (not (string-empty-p string)))
       (mapconcat #'identity (make-list n string)) ""))
 
 ;;;; HTML escaping
@@ -2055,7 +2055,7 @@ with \"_\"."
            (pure t) (important-return-value t))
   (replace-regexp-in-string "[^a-zA-Z0-9_]" "_" kwd nil t))
 
-;;;; File and regexp
+;;;; File
 
 (defun t--load-file (file)
   "Read the entire contents of FILE into a string, verbatim.
@@ -2074,38 +2074,6 @@ removed."
     (buffer-substring-no-properties
      (point-min) (point-max))))
 
-(defun t--find-all (regexp str &optional start)
-  "Return a list of all non-overlapping matches for REGEXP in STR.
-
-The search begins at character position START, which defaults to 0
-\(negative values are clamped to 0).  Matching respects
-`case-fold-search' and preserves match data.
-
-For example:
-  (org-w3ctr--find-all \"[a-z]+\" \"1a-b2-cde\")
-  => (\"a\" \"b\" \"cde\")
-
-If no matches are found, or if REGEXP is an empty string, this
-function returns nil.  A match of length zero is skipped."
-  (declare (ftype (function (string string &optional (or null fixnum))
-                            list))
-           (important-return-value t))
-  (if (string= regexp "") nil
-    (save-match-data
-      (let ((pos (max (or start 0) 0))
-            (matches))
-        (while (and (< pos (length str))
-                    (string-match regexp str pos))
-          (let ((beg (match-beginning 0))
-                (end (match-end 0)))
-            (if (= beg end)
-                ;; Zero-width match: jump past END so a regexp matching
-                ;; the empty string neither loops forever nor re-scans.
-                (setq pos (1+ end))
-              (push (match-string 0 str) matches)
-              (setq pos end))))
-        (nreverse matches)))))
-
 ;;;; S-exp rendering
 
 ;; https://developer.mozilla.org/en-US/docs/Glossary/Void_element
@@ -2119,18 +2087,6 @@ function returns nil.  A match of length zero is skipped."
 
 Void elements cannot have child nodes and have no closing tag.  Used
 to omit closing tags during HTML generation.")
-
-(defun t--void-element (tag attrs)
-  "Return a void element string for TAG with ATTRS.
-
-TAG is the element name, as a string.  ATTRS is a string of
-pre-formatted attributes, with or without surrounding whitespace,
-or nil.  Void elements have no closing tag, so the result has the
-form \"<TAG ...>\", or \"<TAG>\" when ATTRS is blank."
-  (declare (ftype (function (string (or null string)) string))
-           (pure t) (important-return-value t))
-  (let ((attrs (t--trim (or attrs ""))))
-    (format "<%s%s>" tag (if (t--nw-p attrs) (concat " " attrs) ""))))
 
 (defun t--sexp2html-tag (tag)
   "Return TAG as a lowercased HTML tag name.
@@ -2183,16 +2139,12 @@ non-nil symbol, or its ATTRS is invalid."
      (let ((tag (t--sexp2html-tag (nth 0 data)))
            (attrs (t--sexp2html-attrs (nth 1 data))))
        (if (string-match-p t--void-element-regexp tag)
-           (t--void-element tag attrs)
+           (format "<%s%s>" tag attrs)
          (format "<%s%s>%s</%s>" tag attrs
                  (mapconcat #'t--sexp2html (cddr data)) tag))))
     (_ "")))
 
 ;;;; References
-
-(defconst t--id-attr-prefix "ID-"
-  "Prefix to use in ID attributes.
-This affects IDs that are determined from the ID property.")
 
 ;; Deterministic reference generation: derive a stable key from the
 ;; element's structure and hash it with SHA-1 to an "orgXXXXXXXX" id,
@@ -2341,9 +2293,8 @@ DATUM is an element or target/radio-target from the current parse
 tree, and INFO is the info plist.
 
 Precedence: a headline's `CUSTOM_ID', a valid target/radio-target
-name, `NAME', `ID' (prefixed with `org-w3ctr--id-attr-prefix'), and
-finally a deterministic `orgXXXXXXXX' id via
-`org-w3ctr--get-reference'.
+name, `NAME', `ID' (prefixed with \"ID-\"), and finally a
+deterministic `orgXXXXXXXX' id via `org-w3ctr--get-reference'.
 
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
 than headlines and targets.  Signal `org-w3ctr-error' if `CUSTOM_ID',
@@ -2365,7 +2316,7 @@ INFO already owns the same id."
               (t--check-id name "NAME")))
            ;; ID property (typically from `org-id' on headlines).
            ((when-let* ((id (org-element-property :ID datum)))
-              (concat t--id-attr-prefix (t--check-id id "ID")))))))
+              (concat "ID-" (t--check-id id "ID")))))))
     (cond
      (explicit (t--register-id datum explicit info))
      ((and named-only
@@ -6204,12 +6155,11 @@ ox-html).  ATTRS, the <img> half from `org-w3ctr--split-img-attrs',
 follows `src'.  Both `src' and attribute values are attribute-escaped."
   (declare (ftype (function (string &optional list) string))
            (pure t) (important-return-value t))
-  (t--void-element
-   "img"
-   (t--format-attrs
-    (cons (cons "src" source)
-          (if (assoc "alt" attrs) attrs
-            (cons '("alt" . "") attrs))))))
+  (format "<img%s>"
+          (t--format-attrs
+           (cons (cons "src" source)
+                 (if (assoc "alt" attrs) attrs
+                   (cons '("alt" . "") attrs))))))
 
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.

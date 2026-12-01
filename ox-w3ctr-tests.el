@@ -1019,7 +1019,7 @@ decoding returns the input."
   ($l (t--fix-class-name "a@b%c#d") "a_b_c_d")
   ($l (t--fix-class-name "") ""))
 
-;;;; File and regexp
+;;;; File
 
 (ert-deftest t--load-file ()
   "Tests for `org-w3ctr--load-file'."
@@ -1050,57 +1050,7 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ($e!l (t--load-file "ox-w3ctr-tests.el")
           '(org-w3ctr-error "Invalid file: ox-w3ctr-tests.el"))))
 
-(ert-deftest t--find-all ()
-  "Tests for `org-w3ctr--find-all'."
-  ($l (t--find-all "[0-9]" "114514") '("1" "1" "4" "5" "1" "4"))
-  ($l (t--find-all "[0-9]\\{2\\}" "191981") '("19" "19" "81"))
-  ;; the whole match is returned, not a capture group
-  ($l (t--find-all "\\([a-z]+\\)[0-9]" "ab1 cd2") '("ab1" "cd2"))
-  ($n (t--find-all "" "123"))
-  ($n (t--find-all "1" ""))
-  ($l (t--find-all org-ts-regexp-both "[2000-01-02]") '("[2000-01-02]"))
-  ($l (t--find-all org-ts-regexp-both "[2000-01-02]--[2000-01-02]")
-      '("[2000-01-02]" "[2000-01-02]"))
-  ($l (t--find-all org-ts-regexp-both "[2000-01-02]--[2000-01-03]" 1)
-      '("[2000-01-03]"))
-  ($l (t--find-all org-ts-regexp-both "[2000-01-02]--[2000-01-03]" -1)
-      '("[2000-01-02]" "[2000-01-03]"))
-  ;; Zero-width regexps terminate: empty matches are skipped, not pushed.
-  ($n (t--find-all "a*" "bc"))
-  ($l (t--find-all "b*" "ab") '("b"))
-  ($l (t--find-all "a*" "a") '("a"))
-  ($n (t--find-all "a*" ""))
-  ($l (t--find-all "a*" "aba") '("a" "a"))
-  ;; Respects `case-fold-search'.
-  (let ((case-fold-search t))
-    ($l (t--find-all "a" "aAbA") '("a" "A" "A")))
-  (let ((case-fold-search nil))
-    ($l (t--find-all "a" "aAbA") '("a")))
-  ;; START beyond the string length signals nothing and returns nil.
-  ($n (t--find-all "z" "abc" 5))
-  ;; START at the last character is still searched; START at length is not.
-  ($l (t--find-all "[0-9]" "abc1" 3) '("1"))
-  ($n (t--find-all "[0-9]" "abc1" 4))
-  ;; Caller's match-data must be preserved.
-  (let ((s "outer-42"))
-    (string-match "\\([0-9]+\\)" s)
-    ($l (t--find-all "[a-z]+" "ab cd") '("ab" "cd"))
-    ($l (match-string 1 s) "42")))
-
 ;;;; S-exp rendering
-
-(ert-deftest t--void-element ()
-  "Tests for `org-w3ctr--void-element'."
-  ($l (t--void-element "br" nil) "<br>")
-  ($l (t--void-element "br" "") "<br>")
-  ;; surrounding whitespace in ATTRS is trimmed
-  ($l (t--void-element "br" "   ") "<br>")
-  ($l (t--void-element "img" "src=\"x\"") "<img src=\"x\">")
-  ($l (t--void-element "img" "  src=\"x\"  ") "<img src=\"x\">")
-  ;; trimming stops at the surrounding whitespace: inner runs stay
-  ($l (t--void-element "img" "a=\"1\"  b=\"2\"") "<img a=\"1\"  b=\"2\">")
-  ;; TAG is used as is -- downcasing is the caller's job
-  ($l (t--void-element "IMG" nil) "<IMG>"))
 
 (ert-deftest t--sexp2html-tag ()
   "Tests for `org-w3ctr--sexp2html-tag'."
@@ -3019,11 +2969,16 @@ int a = 1;</code></p>\n</details>")
                             (append plist
                                     (list :html-special-block-alist
                                           registry)))))
-                  (substring out 0 (string-search "</head>" out)))))
+                  (substring out 0 (string-search "</head>" out))))
+              (srcs (s)
+                (let ((pos 0) res)
+                  (while (string-match "src=\"[a-z]+\\.js\"" s pos)
+                    (push (match-string 0 s) res)
+                    (setq pos (match-end 0)))
+                  (nreverse res))))
       ;; used entries, registry order, no duplicates, unused skipped
       (let ((h (head doc)))
-        ($l (t--find-all "src=\"[a-z]+\\.js\"" h)
-            '("src=\"one.js\"" "src=\"two.js\"")))
+        ($l (srcs h) '("src=\"one.js\"" "src=\"two.js\"")))
       ;; blocks in a :noexport: subtree do not count
       ($n (string-search
            "one.js"
@@ -3052,8 +3007,7 @@ int a = 1;</code></p>\n</details>")
                (string-search "one.js" h))))
       ;; a nil hook falls back to the default head function
       (let ((h (head doc (list :html-special-block-head-function nil))))
-        ($l (t--find-all "src=\"[a-z]+\\.js\"" h)
-            '("src=\"one.js\"" "src=\"two.js\"")))
+        ($l (srcs h) '("src=\"one.js\"" "src=\"two.js\"")))
       ;; a custom hook returning non-string non-nil signals `org-w3ctr-error'
       ($e!l (head doc (list :html-special-block-head-function
                             (lambda (_specs _info) 42)))
