@@ -2655,42 +2655,54 @@ int a = 1;</code></p>\n</details>")
   "Tests for `org-w3ctr--special-block-validate-registry'."
   ($n (t--special-block-validate-registry nil))
   ($n (t--special-block-validate-registry
-       '(("a-b") ("c-d" :src "x.js"))))
+       `(("a-b") ("c-d" :src "x.js")
+         ("spoiler" . ,(lambda (_a c _p _i) c))
+         ("e-f" :transform ,(lambda (c _p _i) c)))))
   ;; Non-proper-list registry signals.
   ($e!l (t--special-block-validate-registry "a-b")
-        '(org-w3ctr-error "Malformed custom element registry: \"a-b\""))
+        '(org-w3ctr-error "Malformed special block registry: \"a-b\""))
   ($e!l (t--special-block-validate-registry '(("a-b") . bad))
         '(org-w3ctr-error
-          "Malformed custom element registry: ((\"a-b\") . bad)"))
-  ;; Not a cons, non-string car, or non-plist cdr: signals.
+          "Malformed special block registry: ((\"a-b\") . bad)"))
+  ;; Not a cons, empty/non-string car, or invalid cdr: signals.
   ($e!l (t--special-block-validate-registry '("a-b"))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: \"a-b\""))
+          "Malformed special block registry entry: \"a-b\""))
   ($e!l (t--special-block-validate-registry '(42))
-        '(org-w3ctr-error "Malformed custom element registry entry: 42"))
+        '(org-w3ctr-error "Malformed special block registry entry: 42"))
   ($e!l (t--special-block-validate-registry '((42 :src "x.js")))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: (42 :src \"x.js\")"))
+          "Malformed special block registry entry: (42 :src \"x.js\")"))
+  ($e!l (t--special-block-validate-registry `(("" . ,(lambda (_a c _p _i) c))))
+        (list 'org-w3ctr-error
+              (format "Malformed special block registry entry: %S"
+                      (cons "" (lambda (_a c _p _i) c)))))
   ($e!l (t--special-block-validate-registry '(("a-b" . "x.js")))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: (\"a-b\" . \"x.js\")"))
+          "Malformed special block registry entry: (\"a-b\" . \"x.js\")"))
   ($e!l (t--special-block-validate-registry '(("a-b" :src)))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: (\"a-b\" :src)"))
-  ;; Invalid custom element name signals even if unused.
+          "Malformed special block registry entry: (\"a-b\" :src)"))
+  ;; Invalid custom element name signals on plist entries even if unused.
   ($e!l (t--special-block-validate-registry '(("card")))
         '(org-w3ctr-error "Invalid custom element name: card"))
   ($e!l (t--special-block-validate-registry '(("My-Card")))
         '(org-w3ctr-error "Invalid custom element name: My-Card"))
-  ;; Duplicate custom element names signal.
+  ;; Non-function :transform signals.
+  ($e!l (t--special-block-validate-registry '(("a-b" :transform 42)))
+        '(org-w3ctr-error "Invalid :transform for a-b: 42"))
+  ;; Duplicate names signal (even across custom element and handler).
   ($e!l (t--special-block-validate-registry
          '(("a-b" :src "1.js") ("a-b" :src "2.js")))
-        '(org-w3ctr-error "Duplicate custom element name: a-b"))
+        '(org-w3ctr-error "Duplicate special block entry: a-b"))
+  ($e!l (t--special-block-validate-registry
+         `(("a-b" :src "1.js") ("a-b" . ,(lambda (_a c _p _i) c))))
+        '(org-w3ctr-error "Duplicate special block entry: a-b"))
   ;; With INFO, a validated registry is cached (eq): mutating it in
   ;; place does not re-validate, while passing a different registry
   ;; invalidates the cache and validates the new one.
   (let* ((reg (list (list "a-b" :src "x.js")))
-         (info (list :html-special-block-custom-elements reg)))
+         (info (list :html-special-block-alist reg)))
     ($n (t--special-block-validate-registry reg info))
     ($q (t--pget info :html-special-block-registry-checked) reg)
     ;; Divergence check: corrupt entry in place; cache skips re-check.
@@ -2704,34 +2716,34 @@ int a = 1;</code></p>\n</details>")
   "Tests for `org-w3ctr--special-block-spec'."
   ;; Direct lookups: hit with plist, hit with empty plist, miss, nil registry.
   (let* ((reg '(("x-a" :src "a.js") ("x-empty")))
-         (info (list :html-special-block-custom-elements reg)))
+         (info (list :html-special-block-alist reg)))
     ($l (t--special-block-spec "x-a" info) '("x-a" :src "a.js"))
     ($l (t--special-block-spec "x-empty" info) '("x-empty"))
     ($n (t--special-block-spec "x-other" info)))
   ($n (t--special-block-spec
-       "x-a" (list :html-special-block-custom-elements nil)))
+       "x-a" (list :html-special-block-alist nil)))
   ($e!l (org-export-string-as
          "#+begin_x-old\nhi\n#+end_x-old" 'w3ctr t
-         '(:html-special-block-custom-elements ("x-old")))
+         '(:html-special-block-alist ("x-old")))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: \"x-old\""))
+          "Malformed special block registry entry: \"x-old\""))
   ;; non-cons entry: signals
   ($e!l (org-export-string-as
          "#+begin_x-bad\nhi\n#+end_x-bad" 'w3ctr t
-         '(:html-special-block-custom-elements (42)))
-        '(org-w3ctr-error "Malformed custom element registry entry: 42"))
+         '(:html-special-block-alist (42)))
+        '(org-w3ctr-error "Malformed special block registry entry: 42"))
   ;; non-string name: signals
   ($e!l (org-export-string-as
          "#+begin_x-bad\nhi\n#+end_x-bad" 'w3ctr t
-         '(:html-special-block-custom-elements ((42 :src "x.js"))))
+         '(:html-special-block-alist ((42 :src "x.js"))))
         '(org-w3ctr-error
-          "Malformed custom element registry entry: (42 :src \"x.js\")"))
+          "Malformed special block registry entry: (42 :src \"x.js\")"))
   ;; malformed entry with no special block used: the <head> scan still
   ;; validates the registry, so the clean error is raised (not a
   ;; wrong-type-argument).
   ($e!l (org-export-string-as "hello" 'w3ctr nil
-                              '(:html-special-block-custom-elements (42)))
-        '(org-w3ctr-error "Malformed custom element registry entry: 42")))
+                              '(:html-special-block-alist (42)))
+        '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
 (ert-deftest t--special-block-custom-template ()
   "Tests for the :template key of custom elements."
@@ -2746,13 +2758,13 @@ int a = 1;</code></p>\n</details>")
        ;; entries without :template are unchanged
        ("#+begin_x-plain\nhello\n#+end_x-plain"
         "<x-plain>\n<p>hello</p>\n</x-plain>"))
-     nil `(:html-special-block-custom-elements
+     nil `(:html-special-block-alist
            (("x-tpl" :template ,tpl :src "x.js") ("x-plain")))))
   ;; :template and :src coexist: template in the body, script in <head>
   (let* ((tpl "<template shadowrootmode=\"closed\"></template>")
          (out (org-export-string-as
                "#+begin_x-tpl\nhi\n#+end_x-tpl" 'w3ctr nil
-               `(:html-special-block-custom-elements
+               `(:html-special-block-alist
                  (("x-tpl" :template ,tpl :src "x.js"))))))
     ($s (< (string-search "src=\"x.js\"" out)
            (string-search "</head>" out)
@@ -2760,11 +2772,13 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t--special-block-custom ()
   "Tests for `org-w3ctr--special-block-custom'."
-  (let* ((mk (lambda (type)
-               (t-get-element (format "#+begin_%s\nhi\n#+end_%s" type type)
+  (let* ((mk (lambda (type &optional params)
+               (t-get-element (format "#+begin_%s%s\nhi\n#+end_%s"
+                                      type (if params (concat " " params) "")
+                                      type)
                               'special-block)))
          (tpl "<template shadowrootmode=\"open\"></template>")
-         (info '(:html-prefer-user-labels t)))
+         (info (list :foo 1)))
     ;; no :template: the contents follow the opening tag directly
     ($l (t--special-block-custom (funcall mk "my-card") "<p>hi</p>\n"
                                  info '("my-card"))
@@ -2778,13 +2792,27 @@ int a = 1;</code></p>\n</details>")
     ($l (t--special-block-custom
          (funcall mk "my-card") "<p>hi</p>\n" info
          '("my-card" :template "  \n"))
-        "<my-card>\n<p>hi</p>\n</my-card>")))
+        "<my-card>\n<p>hi</p>\n</my-card>")
+    ;; :transform preprocesses inner HTML with (contents params info)
+    ($l (t--special-block-custom
+         (funcall mk "my-card" ":title Hi") "<p>hi</p>\n" info
+         `("my-card"
+           :template ,tpl
+           :transform ,(lambda (c p _i)
+                         (format "<span slot=\"t\">%s</span>\n%s" p c))))
+        ($c "<my-card>\n" tpl "\n<span slot=\"t\">:title Hi</span>\n"
+            "<p>hi</p>\n</my-card>"))
+    ;; :transform returning a non-string signals `org-w3ctr-error'
+    ($e!l (t--special-block-custom
+           (funcall mk "my-card") "<p>hi</p>\n" info
+           `("my-card" :transform ,(lambda (_c _p _i) 42)))
+          '(org-w3ctr-error ":transform for my-card must return a string, got 42"))))
 
-(ert-deftest t-special-block-custom-elements ()
-  "Tests for `:html-special-block-custom-elements'."
+(ert-deftest t-special-block-alist ()
+  "Tests for `:html-special-block-alist'."
   (t-check-element-values
    #'t-special-block
-   '(;; listed type: the custom element itself, no class added
+   '(;; listed custom element: the element itself, no class added
      ("#+begin_my-card\nhello\n#+end_my-card"
       "<my-card>\n<p>hello</p>\n</my-card>")
      ("#+begin_my-card\n#+end_my-card" "<my-card></my-card>")
@@ -2794,16 +2822,42 @@ int a = 1;</code></p>\n</details>")
      ;; unlisted types are unaffected
      ("#+begin_foo-bar\nhello\n#+end_foo-bar"
       "<div class=\"foo-bar\">\n<p>hello</p>\n</div>"))
-   nil (list :html-prefer-user-labels t
-             :html-special-block-custom-elements '(("my-card"))))
-  ;; a listed type that is not a valid custom element name
+   nil (list :html-special-block-alist '(("my-card"))))
+  ;; Function handler: arbitrary name (no hyphen), receives attrs/contents/params/info.
+  (let* ((seen nil)
+         (handler (lambda (attrs contents params _info)
+                    (setq seen (list attrs params))
+                    (format "<details%s><summary>%s</summary>\n%s</details>"
+                            attrs (or params "Spoiler") contents)))
+         (alist `(("spoiler" . ,handler)
+                  ("note" . ,(lambda (_a c _p _i) (concat "<aside>" c "</aside>"))))))
+    ($s (string-search
+         "<details id=\"sp\"><summary>Answer</summary>\n<p>hidden</p>\n</details>"
+         (org-export-string-as
+          "#+name: sp\n#+begin_spoiler Answer\nhidden\n#+end_spoiler"
+          'w3ctr t (list :html-special-block-alist alist))))
+    ($l seen '(" id=\"sp\"" "Answer"))
+    ;; A handler may override a built-in block type.
+    ($s (string-search
+         "<aside><p>hi</p>\n</aside>"
+         (org-export-string-as
+          "#+begin_note\nhi\n#+end_note"
+          'w3ctr t (list :html-special-block-alist alist)))))
+  ;; Handler returning non-string signals `org-w3ctr-error'.
+  ($e!l (org-export-string-as
+         "#+begin_spoiler\nx\n#+end_spoiler" 'w3ctr t
+         (list :html-special-block-alist
+               `(("spoiler" . ,(lambda (_a _c _p _i) 123)))))
+        '(org-w3ctr-error
+          "Special block handler for spoiler must return a string, got 123"))
+  ;; a plist entry that is not a valid custom element name signals
   ($e!l (org-export-string-as
          "#+begin_card\nx\n#+end_card" 'w3ctr t
-         (list :html-special-block-custom-elements '(("card"))))
+         (list :html-special-block-alist '(("card"))))
         '(org-w3ctr-error "Invalid custom element name: card"))
   ($e!l (org-export-string-as
          "#+begin_My-Card\nx\n#+end_My-Card" 'w3ctr t
-         (list :html-special-block-custom-elements '(("My-Card"))))
+         (list :html-special-block-alist '(("My-Card"))))
         '(org-w3ctr-error "Invalid custom element name: My-Card")))
 
 (ert-deftest t-special-block ()
@@ -2846,28 +2900,31 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t--special-block-used-elements ()
   "Tests for `org-w3ctr--special-block-used-elements'."
-  ;; Entries come back in registry order, without duplicates; the
-  ;; registry is validated even when nothing matches.
-  (let* ((registry '(("x-one" :src "one.js")
+  ;; Entries come back in registry order, without duplicates; function
+  ;; handler entries are excluded; the registry is validated even when
+  ;; nothing matches.
+  (let* ((registry `(("x-one" :src "one.js")
+                     ("spoiler" . ,(lambda (_a c _p _i) c))
                      ("x-two" :tag "t")
                      ("x-unused")))
          (tree (with-temp-buffer
                  (insert ($c "#+begin_x-two\nb\n#+end_x-two\n"
+                             "#+begin_spoiler\ns\n#+end_spoiler\n"
                              "#+begin_x-one\na\n#+end_x-one\n"
                              "#+begin_x-two\nc\n#+end_x-two\n"))
                  (org-mode)
                  (org-element-parse-buffer)))
          (info (list :parse-tree tree
-                     :html-special-block-custom-elements registry)))
+                     :html-special-block-alist registry)))
     ($l (t--special-block-used-elements info)
         '(("x-one" :src "one.js") ("x-two" :tag "t"))))
   ;; no registry: nothing to report
   ($n (t--special-block-used-elements
-       (list :html-special-block-custom-elements nil)))
+       (list :html-special-block-alist nil)))
   ;; a malformed registry signals even with no matching block
   ($e!l (t--special-block-used-elements
-         (list :html-special-block-custom-elements '(42)))
-        '(org-w3ctr-error "Malformed custom element registry entry: 42")))
+         (list :html-special-block-alist '(42)))
+        '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
 (ert-deftest t--special-block-head-entry ()
   "Tests for `org-w3ctr--special-block-head-entry'."
@@ -2961,7 +3018,7 @@ int a = 1;</code></p>\n</details>")
                 (let ((out (org-export-string-as
                             str 'w3ctr nil
                             (append plist
-                                    (list :html-special-block-custom-elements
+                                    (list :html-special-block-alist
                                           registry)))))
                   (substring out 0 (string-search "</head>" out)))))
       ;; used entries, registry order, no duplicates, unused skipped
@@ -3003,7 +3060,7 @@ int a = 1;</code></p>\n</details>")
          "one.js"
          (org-export-string-as
           doc 'w3ctr t
-          (list :html-special-block-custom-elements registry))))))
+          (list :html-special-block-alist registry))))))
 
 ;;;; Table
 

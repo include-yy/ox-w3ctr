@@ -4,9 +4,9 @@ Ordered by urgency toward 0.4 stabilization, from pre-freeze API and
 cross-document mechanics to documentation, optional polish, and
 long-term architecture, with Org tags for topic filtering.
 
-** Tier 1: 0.4 stabilization (options, IDs, links)
+** Tier 1: 0.4 stabilization (options, dependencies)
 
-API surface and cross-document mechanics to settle in order before 0.4.
+API surface and internal dependencies to settle in order before 0.4.
 
 *** Options compatibility chart & option validation               :options:
 
@@ -38,6 +38,12 @@ divergences to chart:
   gets =class="example"= only when the author supplies no attributes
   (the class positions the self-link and hosts the caption box).
 
+*** Dependency analysis                                              :arch:
+
+Charting how far ox-w3ctr leans on Org and mapping the internal =t-*=
+call graph.  Global-optimization and cleanup pass after major features
+settle.
+
 ** Tier 2: Documentation
 
 Self-contained user-facing documentation; zero API risk.
@@ -59,13 +65,6 @@ instance.
 
 Low-priority, subjective, or deferred items -- pick up only if a real
 need arises.
-
-*** Special-block custom elements: attribute sugar                 :blocks:
-
-Optionally map a custom-element special block's =:parameters=
-(=#+begin_x-badge :variant warn=) onto element attributes without
-introducing a =defblock=-style DSL.  (Light DOM =:css= and =:style=
-head assets are already supported.)
 
 *** Fontify palette hue differentiation                       :fontify:css:
 
@@ -104,12 +103,6 @@ parse-tree ~4%, backend transcode walk + transcoders + fontification
    the =(cache . shiki-languages)= pattern).
 3. *Backend micro-optimization*: only revisit if profiling shifts the
    bottleneck into the ~12% backend share.
-
-*** Dependency analysis                                              :arch:
-
-Charting how far ox-w3ctr leans on Org and mapping the internal =t-*=
-call graph.  Global-optimization and cleanup pass after major features
-settle.
 
 *** Own export framework: streaming renderer / half-parser           :arch:
 
