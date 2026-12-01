@@ -2595,16 +2595,21 @@ int a = 1;</code></p>\n</details>")
   "Tests for `org-w3ctr--special-block-validate-registry'."
   ($n (t--special-block-validate-registry nil))
   ($n (t--special-block-validate-registry
-       `(("a-b") ("c-d" :src "x.js")
-         ("spoiler" . ,(lambda (_a c _p _i) c))
-         ("e-f" :transform ,(lambda (c _p _i) c)))))
+       `(("a-b")
+         ("c-d" :src "x.js" :css ("a.css" "b.css"))
+         ("spoiler" :handler ,(lambda (_a c _p _i) c))
+         ("callout" :handler ,(lambda (_a c _p _i) c)
+          :css "c.css" :src ("1.js" "2.js"))
+         ("e-f" :transform ,(lambda (c _p _i) c)
+          :template "<template></template>" :style "e-f{}" :script "x()"))))
   ;; Non-proper-list registry signals.
   ($e!l (t--special-block-validate-registry "a-b")
         '(org-w3ctr-error "Malformed special block registry: \"a-b\""))
   ($e!l (t--special-block-validate-registry '(("a-b") . bad))
         '(org-w3ctr-error
           "Malformed special block registry: ((\"a-b\") . bad)"))
-  ;; Not a cons, empty/non-string car, or invalid cdr: signals.
+  ;; Not a cons, empty/non-string car, or non-plist cdr (including bare
+  ;; function): signals.
   ($e!l (t--special-block-validate-registry '("a-b"))
         '(org-w3ctr-error
           "Malformed special block registry entry: \"a-b\""))
@@ -2613,13 +2618,15 @@ int a = 1;</code></p>\n</details>")
   ($e!l (t--special-block-validate-registry '((42 :src "x.js")))
         '(org-w3ctr-error
           "Malformed special block registry entry: (42 :src \"x.js\")"))
-  ($e!l (t--special-block-validate-registry `(("" . ,(lambda (_a c _p _i) c))))
-        (list 'org-w3ctr-error
-              (format "Malformed special block registry entry: %S"
-                      (cons "" (lambda (_a c _p _i) c)))))
+  ($e!l (t--special-block-validate-registry '(("" :src "x.js")))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"\" :src \"x.js\")"))
   ($e!l (t--special-block-validate-registry '(("a-b" . "x.js")))
         '(org-w3ctr-error
           "Malformed special block registry entry: (\"a-b\" . \"x.js\")"))
+  ($e!l (t--special-block-validate-registry `(("spoiler" . ,#'identity)))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"spoiler\" . identity)"))
   ($e!l (t--special-block-validate-registry '(("a-b" :src)))
         '(org-w3ctr-error
           "Malformed special block registry entry: (\"a-b\" :src)"))
@@ -2628,15 +2635,40 @@ int a = 1;</code></p>\n</details>")
         '(org-w3ctr-error "Invalid custom element name: card"))
   ($e!l (t--special-block-validate-registry '(("My-Card")))
         '(org-w3ctr-error "Invalid custom element name: My-Card"))
-  ;; Non-function :transform signals.
+  ;; Non-function :transform or :handler signals.
   ($e!l (t--special-block-validate-registry '(("a-b" :transform 42)))
         '(org-w3ctr-error "Invalid :transform for a-b: 42"))
+  ($e!l (t--special-block-validate-registry '(("callout" :handler 42)))
+        '(org-w3ctr-error "Invalid :handler for callout: 42"))
+  ;; :handler cannot be combined with :template or :transform.
+  ($e!l (t--special-block-validate-registry
+         `(("callout" :handler ,(lambda (_a c _p _i) c) :template "<t/>")))
+        '(org-w3ctr-error
+          ":handler cannot be combined with :template or :transform for callout"))
+  ($e!l (t--special-block-validate-registry
+         `(("callout" :handler ,(lambda (_a c _p _i) c)
+            :transform ,(lambda (c _p _i) c))))
+        '(org-w3ctr-error
+          ":handler cannot be combined with :template or :transform for callout"))
+  ;; Built-in asset/template keys reject non-strings (and bad lists).
+  ($e!l (t--special-block-validate-registry '(("a-b" :template 42)))
+        '(org-w3ctr-error "Invalid :template for a-b: 42"))
+  ($e!l (t--special-block-validate-registry '(("a-b" :style ("x"))))
+        '(org-w3ctr-error "Invalid :style for a-b: (\"x\")"))
+  ($e!l (t--special-block-validate-registry '(("a-b" :script foo)))
+        '(org-w3ctr-error "Invalid :script for a-b: foo"))
+  ($e!l (t--special-block-validate-registry '(("a-b" :css 42)))
+        '(org-w3ctr-error "Invalid :css for a-b: 42"))
+  ($e!l (t--special-block-validate-registry '(("a-b" :css ("a.css" 2))))
+        '(org-w3ctr-error "Invalid :css for a-b: (\"a.css\" 2)"))
+  ($e!l (t--special-block-validate-registry '(("a-b" :src ("a.js" . "b.js"))))
+        '(org-w3ctr-error "Invalid :src for a-b: (\"a.js\" . \"b.js\")"))
   ;; Duplicate names signal (even across custom element and handler).
   ($e!l (t--special-block-validate-registry
          '(("a-b" :src "1.js") ("a-b" :src "2.js")))
         '(org-w3ctr-error "Duplicate special block entry: a-b"))
   ($e!l (t--special-block-validate-registry
-         `(("a-b" :src "1.js") ("a-b" . ,(lambda (_a c _p _i) c))))
+         `(("a-b" :src "1.js") ("a-b" :handler ,(lambda (_a c _p _i) c))))
         '(org-w3ctr-error "Duplicate special block entry: a-b"))
   ;; With INFO, a validated registry is cached (eq): mutating it in
   ;; place does not re-validate, while passing a different registry
@@ -2763,14 +2795,15 @@ int a = 1;</code></p>\n</details>")
      ("#+begin_foo-bar\nhello\n#+end_foo-bar"
       "<div class=\"foo-bar\">\n<p>hello</p>\n</div>"))
    nil (list :html-special-block-alist '(("my-card"))))
-  ;; Function handler: arbitrary name (no hyphen), receives attrs/contents/params/info.
+  ;; :handler: arbitrary name (no hyphen), receives attrs/contents/params/info.
   (let* ((seen nil)
          (handler (lambda (attrs contents params _info)
                     (setq seen (list attrs params))
                     (format "<details%s><summary>%s</summary>\n%s</details>"
                             attrs (or params "Spoiler") contents)))
-         (alist `(("spoiler" . ,handler)
-                  ("note" . ,(lambda (_a c _p _i) (concat "<aside>" c "</aside>"))))))
+         (alist `(("spoiler" :handler ,handler)
+                  ("note" :handler ,(lambda (_a c _p _i)
+                                      (concat "<aside>" c "</aside>"))))))
     ($s (string-search
          "<details id=\"sp\"><summary>Answer</summary>\n<p>hidden</p>\n</details>"
          (org-export-string-as
@@ -2783,11 +2816,26 @@ int a = 1;</code></p>\n</details>")
          (org-export-string-as
           "#+begin_note\nhi\n#+end_note"
           'w3ctr t (list :html-special-block-alist alist)))))
+  ;; Plist :handler supports non-hyphenated names and on-demand <head> assets.
+  (let* ((alist `(("callout"
+                   :handler ,(lambda (attrs c params _i)
+                               (format "<aside%s data-kind=\"%s\">%s</aside>"
+                                       attrs (or params "info") c))
+                   :css ("base.css" "callout.css")
+                   :src "callout.js")))
+         (out (org-export-string-as
+               "#+begin_callout tip\nhi\n#+end_callout" 'w3ctr nil
+               (list :html-special-block-alist alist))))
+    ($s (< (string-search "href=\"base.css\"" out)
+           (string-search "href=\"callout.css\"" out)
+           (string-search "src=\"callout.js\"" out)
+           (string-search "</head>" out)
+           (string-search "<aside data-kind=\"tip\"><p>hi</p>\n</aside>" out))))
   ;; Handler returning non-string signals `org-w3ctr-error'.
   ($e!l (org-export-string-as
          "#+begin_spoiler\nx\n#+end_spoiler" 'w3ctr t
          (list :html-special-block-alist
-               `(("spoiler" . ,(lambda (_a _c _p _i) 123)))))
+               `(("spoiler" :handler ,(lambda (_a _c _p _i) 123)))))
         '(org-w3ctr-error
           "Special block handler for spoiler must return a string, got 123"))
   ;; a plist entry that is not a valid custom element name signals
@@ -2835,21 +2883,20 @@ int a = 1;</code></p>\n</details>")
      ("#+name: nm\n#+attr_html: :id own\n#+begin_foo\nhello\n#+end_foo"
       "<div id=\"own\">\n<p>hello</p>\n</div>")
      ("#+name: nm\n#+attr__: [bar]\n#+begin_aside\nhello\n#+end_aside"
-      "<aside id=\"nm\" class=\"bar\">\n<p>hello</p>\n</aside>"))
-   nil '(:html-prefer-user-labels t)))
+      "<aside id=\"nm\" class=\"bar\">\n<p>hello</p>\n</aside>"))))
 
 (ert-deftest t--special-block-used-elements ()
   "Tests for `org-w3ctr--special-block-used-elements'."
-  ;; Entries come back in registry order, without duplicates; function
-  ;; handler entries are excluded; the registry is validated even when
-  ;; nothing matches.
-  (let* ((registry `(("x-one" :src "one.js")
-                     ("spoiler" . ,(lambda (_a c _p _i) c))
+  ;; Entries come back in registry order, without duplicates; the
+  ;; registry is validated even when nothing matches.
+  (let* ((fn (lambda (_a c _p _i) c))
+         (registry `(("x-one" :src "one.js")
+                     ("callout" :handler ,fn :css "callout.css")
                      ("x-two" :tag "t")
                      ("x-unused")))
          (tree (with-temp-buffer
                  (insert ($c "#+begin_x-two\nb\n#+end_x-two\n"
-                             "#+begin_spoiler\ns\n#+end_spoiler\n"
+                             "#+begin_callout\nc\n#+end_callout\n"
                              "#+begin_x-one\na\n#+end_x-one\n"
                              "#+begin_x-two\nc\n#+end_x-two\n"))
                  (org-mode)
@@ -2857,7 +2904,9 @@ int a = 1;</code></p>\n</details>")
          (info (list :parse-tree tree
                      :html-special-block-alist registry)))
     ($l (t--special-block-used-elements info)
-        '(("x-one" :src "one.js") ("x-two" :tag "t"))))
+        `(("x-one" :src "one.js")
+          ("callout" :handler ,fn :css "callout.css")
+          ("x-two" :tag "t"))))
   ;; no registry: nothing to report
   ($n (t--special-block-used-elements
        (list :html-special-block-alist nil)))
@@ -2903,7 +2952,17 @@ int a = 1;</code></p>\n</details>")
   (let ((r (t--special-block-head-entry
             '("a-b" :css "  " :style "\n") nil)))
     ($l (car r) "")
-    ($n (cdr r))))
+    ($n (cdr r)))
+  ;; :css and :src accept lists of URLs, skipping blanks and duplicates.
+  (let ((r (t--special-block-head-entry
+            '("a-b" :css ("a.css" " " "b.css" "a.css")
+              :src ("1.js" "2.js" "1.js"))
+            nil)))
+    ($l (car r) ($c "<link rel=\"stylesheet\" href=\"a.css\">\n"
+                    "<link rel=\"stylesheet\" href=\"b.css\">\n"
+                    "<script type=\"module\" src=\"1.js\"></script>\n"
+                    "<script type=\"module\" src=\"2.js\"></script>\n"))
+    ($l (cdr r) '("2.js" "1.js" (:css . "b.css") (:css . "a.css")))))
 
 (ert-deftest t-special-block-head-default-function ()
   "Tests for `org-w3ctr-special-block-head-default-function'."
@@ -2994,7 +3053,12 @@ int a = 1;</code></p>\n</details>")
       ;; a nil hook falls back to the default head function
       (let ((h (head doc (list :html-special-block-head-function nil))))
         ($l (t--find-all "src=\"[a-z]+\\.js\"" h)
-            '("src=\"one.js\"" "src=\"two.js\""))))
+            '("src=\"one.js\"" "src=\"two.js\"")))
+      ;; a custom hook returning non-string non-nil signals `org-w3ctr-error'
+      ($e!l (head doc (list :html-special-block-head-function
+                            (lambda (_specs _info) 42)))
+            '(org-w3ctr-error
+              "Special block head function returned a non-string: 42")))
     ;; body-only exports have no <head>
     ($n (string-search
          "one.js"

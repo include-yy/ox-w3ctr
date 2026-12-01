@@ -348,47 +348,36 @@ See `org-w3ctr-checkbox-types' for details."
 (defcustom t-special-block-alist nil
   "Alist of special block handlers and custom element definitions.
 
-Each entry is (NAME . SPEC) where NAME is a unique non-empty string
-matching the special block type.  SPEC determines the kind of block:
+Each entry is (NAME . PLIST) where NAME is a unique non-empty string
+matching the special block type.  Without `:handler', NAME must be a
+valid WHATWG custom element name and the block exports as
+<NAME>...</NAME> (an empty plist registers just the name).  Keys:
 
-- Function: arbitrary HTML transform.  NAME may be any non-empty
-  string (no hyphen required) and may override built-in types.
-  Called as (FUNC ATTRS CONTENTS PARAMS INFO), where ATTRS is the
-  formatted attribute string (with leading space, or \"\"), CONTENTS
-  is the transcoded inner HTML (\"\") when nil, PARAMS is the raw
-  `:parameters' string or nil, and INFO is the info plist.  Must
-  return the complete HTML string.
+- `:handler'    function (ATTRS CONTENTS PARAMS INFO) returning the
+                complete HTML string; NAME needs no hyphen and may
+                override built-in types.  Incompatible with
+                `:transform' and `:template'.
+- `:transform'  function (CONTENTS PARAMS INFO) returning preprocessed
+                inner HTML for a custom element.
+- `:template'   raw HTML string inserted before a custom element's
+                contents (for example, Declarative Shadow DOM).
+- `:css', `:src'    URL string or list of URL strings for <head>.
+- `:style', `:script'  inline CSS or module JS string for <head>.
 
-- Property list: W3C custom element.  NAME must be a valid WHATWG
-  custom element name (lowercase ASCII, starting with a letter,
-  containing a hyphen, and not one of the eight reserved SVG/MathML
-  names).  The block is exported as <NAME>...</NAME>.  An empty plist
-  registers just the name.  Keys:
-  - `:transform'  optional function (CONTENTS PARAMS INFO) returning
-                  preprocessed inner HTML before wrapping in <NAME>.
-  - `:template'   inserted verbatim at the start of the element, for
-                  example a <template shadowrootmode=\"open\"> for
-                  Declarative Shadow DOM.
-  - `:css', `:style', `:src', `:script'  read by
-                  `org-w3ctr-special-block-head-default-function' to
-                  build the <head> stylesheets and scripts.
-  Other keys are left to a custom head function.
-
+Other keys are left to `org-w3ctr-special-block-head-function'.
 Malformed, invalid, or duplicate entries signal `org-w3ctr-error'."
   :group 'org-export-w3ctr
-  :type '(alist :key-type string
-                :value-type (choice function plist)))
+  :type '(alist :key-type string :value-type plist))
 
 (defcustom t-special-block-head-function
   #'t-special-block-head-default-function
-  "Function returning the <head> contents for the custom elements used.
+  "Function returning the <head> contents for the special blocks used.
 
 It is called with two arguments:
-- SPECS  the custom-element (NAME . PLIST) entries of
-         `org-w3ctr-special-block-alist' whose NAME is used by a
-         special block in the document, in registry order and without
-         duplicates.  Function entries are excluded.  It is never
-         called with an empty SPECS.
+- SPECS  the (NAME . PLIST) entries of `org-w3ctr-special-block-alist'
+         whose NAME is used by a special block in the document, in
+         registry order and without duplicates.  It is never called
+         with an empty SPECS.
 - INFO   the info plist.
 
 It should return a string, or nil for nothing.  The default is
@@ -2983,10 +2972,10 @@ automatic id.  Captions are dropped."
 
 ;; See (info "(org)Blocks") and (info "(org)HTML doctypes")
 ;; `org-w3ctr-special-block' dispatches types listed in
-;; `:html-special-block-alist' to either a handler function or
+;; `:html-special-block-alist' to either their `:handler' function or
 ;; `org-w3ctr--special-block-custom'; all others go to
 ;; `org-w3ctr--special-block-builtin' (HTML5 elements and <div> fallbacks).
-;; <head> assets for used custom elements are injected by
+;; <head> assets for used registered blocks are injected by
 ;; `org-w3ctr--build-head' via `:html-special-block-head-function'.
 
 ;; Options:
@@ -3078,12 +3067,18 @@ rule and rejects the eight reserved SVG/MathML names."
 (defun t--special-block-validate-registry (registry &optional info)
   "Signal `org-w3ctr-error' if REGISTRY is malformed.
 REGISTRY is the value of `:html-special-block-alist': a proper list of
-unique (NAME . SPEC) conses where NAME is a non-empty string and SPEC
-is either a transform function or a custom-element property list.  For
-a plist SPEC, NAME must pass `org-w3ctr--custom-element-name-p' and
-any non-nil `:transform' must be a function.  When optional INFO is
-non-nil, cache REGISTRY as validated in INFO so repeated checks of the
-same object are skipped.  Return nil when REGISTRY is well-formed."
+unique (NAME . PLIST) conses where NAME is a non-empty string and
+PLIST is a property list:
+- if `:handler' is non-nil, it must be a function and cannot be
+  combined with `:template' or `:transform';
+- otherwise NAME must pass `org-w3ctr--custom-element-name-p' and any
+  non-nil `:transform' must be a function;
+- `:template', `:style', and `:script', when non-nil, must be strings;
+- `:css' and `:src', when non-nil, must be strings or proper lists of
+  strings.
+When optional INFO is non-nil, cache REGISTRY as validated in INFO so
+repeated checks of the same object are skipped.  Return nil when
+REGISTRY is well-formed."
   (declare (ftype (function (t &optional list) null)))
   (unless (and info
                (eq registry
@@ -3094,19 +3089,35 @@ same object are skipped.  Return nil when REGISTRY is well-formed."
       (dolist (entry registry)
         (unless (and (consp entry)
                      (stringp (car entry))
-                     (not (string-empty-p (car entry))))
+                     (not (string-empty-p (car entry)))
+                     (plistp (cdr entry)))
           (t-error "Malformed special block registry entry: %S" entry))
-        (let ((name (car entry))
-              (val (cdr entry)))
-          (cond
-           ((functionp val))
-           ((plistp val)
+        (let* ((name (car entry))
+               (val (cdr entry))
+               (handler (plist-get val :handler)))
+          (when (and handler (not (functionp handler)))
+            (t-error "Invalid :handler for %s: %S" name handler))
+          (if handler
+              (when (or (plist-get val :template)
+                        (plist-get val :transform))
+                (t-error
+                 ":handler cannot be combined with :template or :transform for %s"
+                 name))
             (unless (t--custom-element-name-p name)
               (t-error "Invalid custom element name: %s" name))
             (when-let* ((xform (plist-get val :transform)))
               (unless (functionp xform)
                 (t-error "Invalid :transform for %s: %S" name xform))))
-           (t (t-error "Malformed special block registry entry: %S" entry)))
+          (dolist (key '(:template :style :script))
+            (when-let* ((v (plist-get val key)))
+              (unless (stringp v)
+                (t-error "Invalid %s for %s: %S" key name v))))
+          (dolist (key '(:css :src))
+            (when-let* ((v (plist-get val key)))
+              (unless (or (stringp v)
+                          (and (proper-list-p v)
+                               (seq-every-p #'stringp v)))
+                (t-error "Invalid %s for %s: %S" key name v))))
           (when (member name seen)
             (t-error "Duplicate special block entry: %s" name))
           (push name seen))))
@@ -3118,7 +3129,7 @@ same object are skipped.  Return nil when REGISTRY is well-formed."
   "Return the registry entry of special block TYPE in INFO, or nil.
 TYPE is a string.  INFO is the info plist.
 
-Return the (NAME . SPEC) entry from `:html-special-block-alist', or
+Return the (NAME . PLIST) entry from `:html-special-block-alist', or
 nil when TYPE is not registered.  Signal `org-w3ctr-error' if the
 registry is malformed."
   (declare (ftype (function (string list) list))
@@ -3167,8 +3178,8 @@ before CONTENTS (trusted HTML, meant for a Declarative Shadow DOM
 CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
 
 Return the formatted HTML string.  Types registered in
-`:html-special-block-alist' either delegate to their handler function
-or export as custom elements of the same name; others in
+`:html-special-block-alist' either delegate to their `:handler'
+function or export as custom elements of the same name; others in
 `org-w3ctr-html5-elements' keep their HTML5 tag name, and the rest
 become a <div class=\"TYPE\"> (with user attributes replacing the
 default class).  Only named blocks get an automatic id; captions are
@@ -3178,8 +3189,8 @@ handler return value."
            (important-return-value t))
   (let ((type (org-element-property :type special-block)))
     (if-let* ((spec (t--special-block-spec type info)))
-        (if (functionp (cdr spec))
-            (let ((out (funcall (cdr spec)
+        (if-let* ((handler (plist-get (cdr spec) :handler)))
+            (let ((out (funcall handler
                                 (t--element-attrs special-block info t)
                                 (or contents "")
                                 (org-element-property
@@ -3193,14 +3204,13 @@ handler return value."
       (t--special-block-builtin special-block contents info))))
 
 (defun t--special-block-used-elements (info)
-  "Return the registry entries of the custom elements used in INFO.
+  "Return the registry entries for special blocks used in INFO.
 
 Scan the parse tree for special blocks, skipping what the export
-ignores, and return the matching custom-element (NAME . PLIST) entries
-of `:html-special-block-alist' in registry order, without duplicates.
-Function handler entries are excluded.  Registry order keeps the
-result stable when blocks move in the document.  Signal
-`org-w3ctr-error' if the registry is malformed."
+ignores, and return the matching (NAME . PLIST) entries of
+`:html-special-block-alist' in registry order, without duplicates.
+Registry order keeps the result stable when blocks move in the
+document.  Signal `org-w3ctr-error' if the registry is malformed."
   (declare (ftype (function (list) list))
            (important-return-value t))
   (when-let* ((registry (t--pget info :html-special-block-alist)))
@@ -3208,41 +3218,42 @@ result stable when blocks move in the document.  Signal
     (let ((used (org-element-map (t--pget info :parse-tree) 'special-block
                   (lambda (b) (org-element-property :type b))
                   info)))
-      (seq-filter (lambda (entry)
-                    (and (not (functionp (cdr entry)))
-                         (member (car entry) used)))
+      (seq-filter (lambda (entry) (member (car entry) used))
                   registry))))
 
 (defun t--special-block-head-entry (entry seen)
-  "Generate <link>/<style>/<script> markup for one custom element ENTRY.
-ENTRY is (NAME . PLIST).  SEEN is a list of `:src' strings and
-\(:css . URL) pairs already emitted.  Return (MARKUP . SEEN) where
+  "Generate <link>/<style>/<script> markup for one plist ENTRY.
+ENTRY is (NAME . PLIST).  SEEN is a list of `:src' URL strings and
+\(:css . URL) pairs already emitted.  `:css' and `:src' may each be a
+URL string or a list of URL strings.  Return (MARKUP . SEEN) where
 MARKUP is the generated string (possibly empty) and SEEN is the
 updated seen-list."
   (declare (ftype (function (cons list) cons))
            (pure t) (important-return-value t))
   (let ((plist (cdr entry))
         (parts nil))
-    (when-let* ((css (plist-get plist :css))
-                ((t--nw-p css))
-                (key (cons :css css))
-                ((not (member key seen))))
-      (push key seen)
-      (push (format "<link rel=\"stylesheet\" href=\"%s\">\n"
-                    (t--encode-plain-text* css))
-            parts))
+    (let ((css (plist-get plist :css)))
+      (dolist (url (if (stringp css) (list css) css))
+        (when-let* (((t--nw-p url))
+                    (key (cons :css url))
+                    ((not (member key seen))))
+          (push key seen)
+          (push (format "<link rel=\"stylesheet\" href=\"%s\">\n"
+                        (t--encode-plain-text* url))
+                parts))))
     (when-let* ((style (plist-get plist :style))
                 ((t--nw-p style)))
       (push (format "<style>\n%s</style>\n"
                     (org-element-normalize-string style))
             parts))
-    (when-let* ((src (plist-get plist :src))
-                ((t--nw-p src))
-                ((not (member src seen))))
-      (push src seen)
-      (push (format "<script type=\"module\" src=\"%s\"></script>\n"
-                    (t--encode-plain-text* src))
-            parts))
+    (let ((src (plist-get plist :src)))
+      (dolist (url (if (stringp src) (list src) src))
+        (when-let* (((t--nw-p url))
+                    ((not (member url seen))))
+          (push url seen)
+          (push (format "<script type=\"module\" src=\"%s\"></script>\n"
+                        (t--encode-plain-text* url))
+                parts))))
     (when-let* ((js (plist-get plist :script))
                 ((t--nw-p js)))
       (push (format "<script type=\"module\">\n%s</script>\n"
@@ -3251,15 +3262,16 @@ updated seen-list."
     (cons (apply #'concat (nreverse parts)) seen)))
 
 (defun t-special-block-head-default-function (specs _info)
-  "Return <head> assets for the custom elements in SPECS.
+  "Return <head> assets for the special-block entries in SPECS.
 
 SPECS and INFO are as for `org-w3ctr-special-block-head-function'.
-For each entry, `:css' becomes <link rel=\"stylesheet\" href=...>,
-`:style' an inline <style>, `:src' <script type=\"module\" src=...>,
-and `:script' an inline module script.  A `:css' or `:src' already
-emitted for an earlier entry is skipped, so several elements can share
-one stylesheet or script.  `:style' and `:script' text is inserted
-verbatim, so it must be trusted.  Return nil when nothing is produced."
+For each entry, `:css' (a URL or list of URLs) becomes
+<link rel=\"stylesheet\" href=...>, `:style' an inline <style>,
+`:src' (a URL or list of URLs) <script type=\"module\" src=...>, and
+`:script' an inline module script.  A `:css' or `:src' URL already
+emitted earlier is skipped, so several blocks can share one stylesheet
+or script.  `:style' and `:script' text is inserted verbatim, so it
+must be trusted.  Return nil when nothing is produced."
   (declare (ftype (function (list t) (or null string)))
            (pure t) (important-return-value t))
   (let ((seen nil)
@@ -3271,17 +3283,20 @@ verbatim, so it must be trusted.  Return nil when nothing is produced."
     (t--nw-p (apply #'concat (nreverse parts)))))
 
 (defun t--special-block-head (info)
-  "Return the <head> contents for the custom elements used in INFO.
+  "Return the <head> contents for the special blocks used in INFO.
 INFO is the info plist.  Call `:html-special-block-head-function'
-with the used entries, or return nil when no registered element is
-used.  Signal `org-w3ctr-error' if the registry is malformed or has an
-invalid custom element name."
+with the used entries, or return nil when no registered plist entry is
+used.  Signal `org-w3ctr-error' if the registry is malformed or the
+head function returns neither a string nor nil."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when-let* ((specs (t--special-block-used-elements info)))
-    (funcall (or (t--pget info :html-special-block-head-function)
-                 #'t-special-block-head-default-function)
-             specs info)))
+    (let ((out (funcall (or (t--pget info :html-special-block-head-function)
+                            #'t-special-block-head-default-function)
+                        specs info)))
+      (unless (or (null out) (stringp out))
+        (t-error "Special block head function returned a non-string: %S" out))
+      out)))
 
 ;;;; Table
 

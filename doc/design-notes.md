@@ -23,17 +23,24 @@ Four measured facts, learned while building `org-w3ctr-oinfo-enabled`:
   `inline-quote`: inside it is a runtime branch, and the whole machinery
   is expanded into every call site.
 
-## Custom elements (special-block)
+## Special block handlers and custom elements (special-block)
 
-The design is explicit over implicit: every custom element must be
-registered in `org-w3ctr-special-block-custom-elements`, a
-`(NAME . PLIST)` alist.  The back-end does not guess by name pattern.
-Keys in the PLIST are read by two separate components: `:template`
-(Declarative Shadow DOM) is inserted by the transcoder
-(`org-w3ctr--special-block-custom`); `:src` and `:script` are read by the
-default head function (`org-w3ctr-special-block-head-default-function`)
-to build `<script>` tags.  Other keys are left to a custom head function.
-The scan for used elements (`org-w3ctr--special-block-used-elements`) runs
+The design is explicit over implicit: every custom element or custom
+handler must be registered in `org-w3ctr-special-block-alist`, a
+`(NAME . PLIST)` alist.  The back-end does not guess by name pattern:
+
+- With `:handler`: arbitrary HTML output for any non-empty `NAME` (no
+  hyphen required, may override built-in types); cannot be combined with
+  `:template` or `:transform`.
+- Without `:handler`: a W3C custom element (`NAME` must pass the WHATWG
+  custom element name check), supporting optional `:transform` and
+  `:template` (Declarative Shadow DOM) in `org-w3ctr--special-block-custom`.
+- Both kinds share on-demand `<head>` asset injection via
+  `org-w3ctr-special-block-head-default-function` (`:css` and `:src`
+  accept a URL string or list of URL strings; `:style` and `:script`
+  accept inline strings).  Other keys are left to a custom head function.
+
+The scan for used blocks (`org-w3ctr--special-block-used-elements`) runs
 at template stage, takes INFO, and has no global state; `:noexport:`
 subtrees are excluded.  The exclusion is pruning's doing:
 `org-export--prune-tree` extracts `:noexport:` subtrees from the parse
