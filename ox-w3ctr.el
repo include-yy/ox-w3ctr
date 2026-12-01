@@ -1,4 +1,4 @@
-;;; ox-w3ctr.el --- An Org export Back-End -*- lexical-binding:t;-*-
+;;; ox-w3ctr.el --- Org W3C TR HTML export back-end -*- lexical-binding:t;-*-
 
 ;; Copyright (C) 2024-2026 include-yy <yy@egh0bww1.com>
 
@@ -91,8 +91,7 @@
   "Version string of the ox-w3ctr package.")
 
 (defconst t--dir
-  (if (not load-in-progress) default-directory
-    (file-name-directory load-file-name))
+  (file-name-directory (or load-file-name buffer-file-name default-directory))
   "The root directory of the ox-w3ctr package.")
 
 (define-error 't-error "ox-w3ctr-error")
@@ -177,13 +176,13 @@
     ;;@ headline section
     (section . t-section)
     (headline . t-headline)
-    ;; top-level structure
+    ;;@ top-level structure
     (inner-template . t-inner-template)
     (template . t-template))
   :filters-alist '((:filter-parse-tree . t-image-link-filter)
                    (:filter-final-output . t-final-function))
   :menu-entry
-  '(?w "Export to HTML"
+  '(?w "Export to W3CTR HTML"
        ((?H "As HTML buffer" t-export-as-html)
         (?h "As HTML file" t-export-to-html)
         (?o "As HTML file and open"
@@ -201,8 +200,7 @@
     ;; Item and Plain Lists
     (:html-checkbox-type nil nil t-checkbox-type)
     ;; Special Block
-    (:html-special-block-alist
-     nil nil t-special-block-alist)
+    (:html-special-block-alist nil nil t-special-block-alist)
     (:html-special-block-head-function
      nil nil t-special-block-head-function)
     ;; Table
@@ -211,7 +209,7 @@
     ;; LaTeX
     (:with-latex nil "tex" t-with-latex)
     (:html-math-custom-format-function nil nil t-math-custom-format-function)
-    ;; Fontify token IR
+    ;; Fontify: token IR
     (:html-fontify-faces nil nil t-fontify-faces)
     (:html-fontify-extra-faces nil nil t-fontify-extra-faces)
     (:html-fontify-lang-alist nil nil t-fontify-lang-alist)
@@ -219,9 +217,9 @@
     (:html-fontify-face-fallback nil nil t-fontify-face-fallback)
     (:html-fontify-run-mode-hooks nil nil t-fontify-run-mode-hooks)
     (:html-fontify-reuse-buffer nil nil t-fontify-reuse-buffer)
-    ;; Fontify shiki engine
+    ;; Fontify: Shiki engine
     (:html-fontify-shiki-timeout nil nil t-fontify-shiki-timeout)
-    ;; Fontify dispatcher
+    ;; Fontify: dispatcher
     (:html-fontify-method nil "fontify" t-fontify-method)
     (:html-fontify-on-error nil nil t-fontify-on-error)
     (:html-fontify-unknown-language nil nil t-fontify-unknown-language)
@@ -255,7 +253,6 @@
     (:html-container nil nil t-container-element)
     (:html-self-link-headlines nil nil t-self-link-headlines)
     (:html-heading-format-function nil nil t-heading-format-function)
-    (:headline-levels nil "H" org-export-headline-levels)
     ;; <meta>
     (:html-file-timestamp-function nil nil t-file-timestamp-function)
     (:html-viewport nil nil t-viewport)
