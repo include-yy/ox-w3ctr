@@ -191,10 +191,9 @@
                 (org-open-file (t-export-to-html nil s v b)))))))
   :options-alist
   '(;; Footnote
-    (:html-footnote-format nil nil t-footnote-format)
+    (:html-footnote-wrapper nil nil t-footnote-wrapper)
     (:html-footnote-separator nil nil t-footnote-separator)
-    (:html-footnote-section-format-function
-     nil nil t-footnote-section-format-function)
+    (:html-footnote-section-title nil nil t-footnote-section-title)
     ;; Item and Plain Lists
     (:html-checkbox-type nil nil t-checkbox-type)
     ;; Special Block
@@ -301,14 +300,16 @@
   :group 'org-export)
 
 ;;;; Footnote
-(defcustom t-footnote-format "[%s]"
-  "Format string for footnote references and definition labels.
+(defcustom t-footnote-wrapper '("[" . "]")
+  "Cons cell (PREFIX . SUFFIX) wrapping footnote references and labels.
 
-\"%s\" is replaced by the footnote link in references, or by the
-label in the footnotes section."
+PREFIX and SUFFIX are raw HTML strings placed before and after the
+footnote link in references, or before and after the label in the
+footnotes section."
   :group 'org-export-w3ctr
-  :type 'string
-  :safe #'stringp)
+  :type '(cons (string :tag "Prefix") (string :tag "Suffix"))
+  :safe (lambda (v)
+          (and (consp v) (stringp (car v)) (stringp (cdr v)))))
 
 (defcustom t-footnote-separator ", "
   "Text used to separate consecutive footnote references."
@@ -316,20 +317,16 @@ label in the footnotes section."
   :type 'string
   :safe #'stringp)
 
-(defcustom t-footnote-section-format-function
-  #'t-footnote-section-default-format-function
-  "Function to format the footnotes section.
+(defcustom t-footnote-section-title "References"
+  "Heading text of the footnotes section.
 
-It is called with two arguments:
-- DEFINITIONS  the non-empty list of footnote definitions returned
-               by `org-export-collect-footnote-definitions' (it is
-               never called when there are no footnotes).
-- INFO         the info plist.
-
-It should return the complete HTML for the section.  The default is
-`org-w3ctr-footnote-section-default-format-function'."
+W3C technical reports use \"References\".  Unlike ox-html, which
+derives its heading from the translation machinery
+\(`org-export-translate'), this is a plain string to set per
+installation."
   :group 'org-export-w3ctr
-  :type 'function)
+  :type 'string
+  :safe #'stringp)
 
 ;;;; Item and Plain Lists
 (defcustom t-checkbox-type 'unicode
@@ -2698,10 +2695,9 @@ Return CONTENTS as is, or \"\" when nil."
 
 ;; See (info "(org)Creating Footnotes")
 ;; Options:
-;; - :html-footnote-format (`org-w3ctr-footnote-format')
+;; - :html-footnote-wrapper (`org-w3ctr-footnote-wrapper')
 ;; - :html-footnote-separator (`org-w3ctr-footnote-separator')
-;; - :html-footnote-section-format-function
-;;   (`org-w3ctr-footnote-section-format-function')
+;; - :html-footnote-section-title (`org-w3ctr-footnote-section-title')
 
 ;; FIXME: Upstream Org bug -- self-referencing or mutually recursive
 ;; standard footnote definitions (e.g., "[fn:1] test [fn:1]") overflow
@@ -2726,14 +2722,27 @@ and an anonymous footnote do not share a key."
            (pure t) (important-return-value t))
   (format "fn-%s" (t--footnote-key label n)))
 
+(defun t--footnote-wrap (text info)
+  "Wrap TEXT with `:html-footnote-wrapper' from INFO.
+TEXT is a string or integer.  Signal `org-w3ctr-error' when
+`:html-footnote-wrapper' is not a cons cell of two strings."
+  (declare (ftype (function ((or string integer) list) string))
+           (important-return-value t))
+  (let ((wrapper (t--pget info :html-footnote-wrapper)))
+    (unless (and (consp wrapper)
+                 (stringp (car wrapper))
+                 (stringp (cdr wrapper)))
+      (t-error "Invalid :html-footnote-wrapper: %S" wrapper))
+    (format "%s%s%s" (car wrapper) text (cdr wrapper))))
+
 (defun t-footnote-reference (footnote-reference _contents info)
   "Transcode a FOOTNOTE-REFERENCE object from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
 Return the formatted link string pointing to the matching definition
 in the footnotes section.  Consecutive footnote references are
-separated by `:html-footnote-separator'; formatting uses
-`:html-footnote-format'."
+separated by `:html-footnote-separator'; wrapping uses
+`:html-footnote-wrapper'."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (concat
@@ -2743,10 +2752,11 @@ separated by `:html-footnote-separator'; formatting uses
        (t--pget info :html-footnote-separator)))
    (let* ((label (org-element-property :label footnote-reference))
           (n (org-export-get-footnote-number footnote-reference info)))
-     (format (t--pget info :html-footnote-format)
-             (format "<a href=\"#%s\">%s</a>"
-                     (t--footnote-id label n)
-                     (t--footnote-key label n))))))
+     (t--footnote-wrap
+      (format "<a href=\"#%s\">%s</a>"
+              (t--footnote-id label n)
+              (t--footnote-key label n))
+      info))))
 
 (defun t--footnote-definition (definition info)
   "Format a footnote DEFINITION into HTML.
@@ -2754,43 +2764,36 @@ DEFINITION is a (NUMBER LABEL DEF) tuple from
 `org-export-collect-footnote-definitions'.  INFO is the info plist.
 
 Return a string containing the <dt> and <dd> elements, with the label
-formatted by `:html-footnote-format' and the body trimmed."
+wrapped by `:html-footnote-wrapper' and the body trimmed."
   (declare (ftype (function (list list) string))
            (important-return-value t))
   (pcase-let ((`(,n ,label ,def) definition))
     (format "<dt id=\"%s\">%s</dt>\n<dd>\n%s\n</dd>"
             (t--footnote-id label n)
-            (format (t--pget info :html-footnote-format)
-                    (t--footnote-key label n))
+            (t--footnote-wrap (t--footnote-key label n) info)
             (t--trim (org-export-data def info)))))
-
-(defun t-footnote-section-default-format-function (definitions info)
-  "Build the HTML footnotes section from DEFINITIONS and INFO.
-DEFINITIONS is the list from `org-export-collect-footnote-definitions'.
-INFO is the info plist.
-
-Return a <div id=\"references\"> section with an <h2>References</h2>
-heading and a <dl> containing a <dt>/<dd> pair for each entry."
-  (declare (ftype (function (list list) string))
-           (important-return-value t))
-  (format "<div id=\"references\">\n<h2>References</h2>\n<dl>\n%s\n</dl>\n</div>\n"
-          (mapconcat (lambda (d) (t--footnote-definition d info))
-                     definitions "\n")))
 
 (defun t-footnote-section (info)
   "Format the footnotes section for INFO.
 INFO is the info plist.
 
-Return the HTML string built by `:html-footnote-section-format-function',
-defaulting to `org-w3ctr-footnote-section-default-format-function', from
+Return a <section id=\"references\"> holding an <h2> heading with
+`:html-footnote-section-title' (defaulting to
+`org-w3ctr-footnote-section-title') and a <dl> of entries from
 `org-export-collect-footnote-definitions', or nil when there are no
 footnotes."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when-let* ((definitions (org-export-collect-footnote-definitions info)))
-    (funcall (or (t--pget info :html-footnote-section-format-function)
-                 #'t-footnote-section-default-format-function)
-             definitions info)))
+    (concat
+     "<section id=\"references\">\n"
+     (format "<h2>%s</h2>\n"
+             (or (t--pget info :html-footnote-section-title)
+                 t-footnote-section-title))
+     "<dl>\n"
+     (mapconcat (lambda (d) (t--footnote-definition d info))
+                definitions "\n")
+     "\n</dl>\n</section>\n")))
 
 ;;;; Item and Plain Lists helper functions
 

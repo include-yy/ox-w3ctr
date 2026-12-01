@@ -2043,6 +2043,20 @@ int a = 1;</code></p>\n</details>")
   ($l (t--footnote-id "" 3) "fn-3")
   ($l (t--footnote-id nil 3) "fn-3"))
 
+(ert-deftest t--footnote-wrap ()
+  "Tests for `org-w3ctr--footnote-wrap'."
+  ($l (t--footnote-wrap "1" '(:html-footnote-wrapper ("[" . "]"))) "[1]")
+  ($l (t--footnote-wrap 2 '(:html-footnote-wrapper ("[" . "]"))) "[2]")
+  ($l (t--footnote-wrap "a" '(:html-footnote-wrapper ("<sup>" . "</sup>")))
+      "<sup>a</sup>")
+  ($l (t--footnote-wrap "1" '(:html-footnote-wrapper ("" . ""))) "1")
+  ;; Literal percent signs are not interpreted as format directives.
+  ($l (t--footnote-wrap "1" '(:html-footnote-wrapper ("%" . "%s"))) "%1%s")
+  ;; Malformed wrappers signal `org-w3ctr-error'.
+  (dolist (bad '(nil "[%s]" ("[") ("[" . 1) (1 . "]") ("[" "]")))
+    ($e! (t--footnote-wrap "1" (list :html-footnote-wrapper bad))
+         'org-w3ctr-error)))
+
 (ert-deftest t-footnote-reference ()
   "Tests for `org-w3ctr-footnote-reference'."
   (t-check-element-values
@@ -2065,12 +2079,12 @@ int a = 1;</code></p>\n</details>")
      ("A[fn::anon] B[fn:1].\n\n[fn:1] named-num."
       "[<a href=\"#fn-2\">2</a>]" "[<a href=\"#fn-1\">1</a>]"))
    t '(:with-latex verbatim))
-  ;; a custom reference format is read from INFO
+  ;; a custom reference wrapper is read from INFO
   (t-check-element-values
    #'t-footnote-reference
    '(("A[fn:1].\n\n[fn:1] one."
       "<sup><a href=\"#fn-1\">1</a></sup>"))
-   t '(:with-latex verbatim :html-footnote-format "<sup>%s</sup>"))
+   t '(:with-latex verbatim :html-footnote-wrapper ("<sup>" . "</sup>")))
   ;; a custom separator is read from INFO
   (t-check-element-values
    #'t-footnote-reference
@@ -2087,7 +2101,7 @@ int a = 1;</code></p>\n</details>")
                               (org-element-interpret-data data))))
                    (format "<p>%s</p>" text))))))
     (cl-flet ((p (s) (t-get-element s 'paragraph)))
-      (let ((info (list :html-footnote-format "[%s]")))
+      (let ((info (list :html-footnote-wrapper '("[" . "]"))))
         ;; Numbered footnote with paragraph
         ($l (t--footnote-definition (list 1 nil (p "The definition.")) info)
             ($c "<dt id=\"fn-1\">[1]</dt>\n"
@@ -2108,110 +2122,71 @@ int a = 1;</code></p>\n</details>")
         ($l (t--footnote-definition (list 1 nil "\n  text  \n") info)
             ($c "<dt id=\"fn-1\">[1]</dt>\n"
                 "<dd>\ntext\n</dd>"))
-        ;; Custom footnote format
+        ;; Custom footnote wrapper
         ($l (t--footnote-definition
              (list 1 nil "text")
-             (list :html-footnote-format "<sup>%s</sup>"))
+             (list :html-footnote-wrapper '("<sup>" . "</sup>")))
             ($c "<dt id=\"fn-1\"><sup>1</sup></dt>\n"
                 "<dd>\ntext\n</dd>"))))))
-
-(ert-deftest t-footnote-section-default-format-function ()
-  "Tests for `org-w3ctr-footnote-section-default-format-function'."
-  (cl-letf (((symbol-function 'org-export-data)
-             (lambda (data _info)
-               (if (stringp data)
-                   data
-                 (let ((text (string-trim-right
-                              (org-element-interpret-data data))))
-                   (format "<p>%s</p>" text))))))
-    (cl-flet ((p (s) (t-get-element s 'paragraph)))
-      (let ((info (list :html-footnote-format "[%s]")))
-        ;; Single footnote
-        ($l (t-footnote-section-default-format-function
-             (list (list 1 nil (p "Text."))) info)
-            ($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
-                "<dt id=\"fn-1\">[1]</dt>\n<dd>\n<p>Text.</p>\n</dd>\n"
-                "</dl>\n</div>\n"))
-        ;; Multiple footnotes
-        ($l (t-footnote-section-default-format-function
-             (list (list 1 nil (p "One."))
-                   (list 2 "name" (p "Two."))) info)
-            ($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
-                "<dt id=\"fn-1\">[1]</dt>\n<dd>\n<p>One.</p>\n</dd>\n"
-                "<dt id=\"fn-name\">[name]</dt>\n<dd>\n<p>Two.</p>\n</dd>\n"
-                "</dl>\n</div>\n"))
-        ;; Custom footnote format
-        (let ((info2 (list :html-footnote-format "<sup>%s</sup>")))
-          ($l (t-footnote-section-default-format-function
-               (list (list 1 nil "text")) info2)
-              ($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
-                  "<dt id=\"fn-1\"><sup>1</sup></dt>\n<dd>\ntext\n</dd>\n"
-                  "</dl>\n</div>\n")))))))
-
-(ert-deftest t-footnote-section-format-function ()
-  "The footnotes section goes through `org-w3ctr-footnote-section-format-function'."
-  (let ((t-footnote-section-format-function
-         (lambda (definitions info)
-           (format "<FOOTNOTES n=%d fmt=%s/>"
-                   (length definitions)
-                   (t--pget info :html-footnote-format)))))
-    (t-check-element-values
-     #'t-footnote-section
-     '(("A[fn:1] B[fn:2].\n\n[fn:1] one.\n\n[fn:2] two."
-        "<FOOTNOTES n=2 fmt=[%s]/>")
-       ;; No footnotes: returns nil without calling the custom function.
-       ("Just text." nil))
-     nil '(:with-latex verbatim))))
 
 (ert-deftest t-footnote-section ()
   "Tests for `org-w3ctr-footnote-section'."
   (t-check-element-values
    #'t-footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
            "<dd>\n<p>The definition.</p>\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ("A[fn:name].\n\n[fn:name] The definition."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-name\">[name]</dt>\n"
            "<dd>\n<p>The definition.</p>\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ("A[fn:name:text]."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-name\">[name]</dt>\n<dd>\ntext\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ("A[fn::text]."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n<dd>\ntext\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ("A[fn:1] B[fn:2].\n\n[fn:1] one.\n\n[fn:2] two."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
            "<dd>\n<p>one.</p>\n</dd>\n"
            "<dt id=\"fn-2\">[2]</dt>\n"
            "<dd>\n<p>two.</p>\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ;; An anonymous footnote followed by [fn:1] must not collide on fn-1.
      ("A[fn::anon] B[fn:1].\n\n[fn:1] named-num."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
            "<dd>\nanon\n</dd>\n"
            "<dt id=\"fn-2\">[2]</dt>\n"
            "<dd>\n<p>named-num.</p>\n</dd>\n"
-           "</dl>\n</div>\n"))
+           "</dl>\n</section>\n"))
      ;; no footnotes: the section is nil, not an empty one
      ("Just text." nil))
    nil '(:with-latex verbatim))
-  ;; a nil section function falls back to the default
+  ;; Custom section title
   (t-check-element-values
    #'t-footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
-      ,($c "<div id=\"references\">\n<h2>References</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n<h2>Footnotes</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
            "<dd>\n<p>The definition.</p>\n</dd>\n"
-           "</dl>\n</div>\n")))
-   nil '(:with-latex verbatim :html-footnote-section-format-function nil)))
+           "</dl>\n</section>\n")))
+   nil '(:with-latex verbatim :html-footnote-section-title "Footnotes"))
+  ;; A nil section title falls back to `org-w3ctr-footnote-section-title'
+  (t-check-element-values
+   #'t-footnote-section
+   `(("A[fn:1].\n\n[fn:1] The definition."
+      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
+           "<dt id=\"fn-1\">[1]</dt>\n"
+           "<dd>\n<p>The definition.</p>\n</dd>\n"
+           "</dl>\n</section>\n")))
+   nil '(:with-latex verbatim :html-footnote-section-title nil)))
 
 ;;;; Item and Plain Lists helper functions
 

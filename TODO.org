@@ -28,11 +28,26 @@ functional verification, and eliminating unnecessary abstractions:
 =:options-alist= ordering, =:type=, and =:safe= predicates are now
 tidied and pinned by tests.  What remains is charting compatibility
 with ox-html for each option, deciding whether to replace remaining
-string options with =*-function= ones, and deciding which options
-merit load/export-time validation (currently only the fontify options
-are checked, since a typo silently alters highlighting).  Known
-divergences to chart:
+string options with =*-function= ones, and aligning option validation
+to a single boundary:
 
+- *We validate* (fail loudly with =org-w3ctr-error=): document-facing
+  inputs (=#+KEYWORD:=, =#+OPTIONS:=, =#+ATTR__:=, =#+NAME:=,
+  =CUSTOM_ID=, etc.), enum/range switches whose typos would silently
+  pick the wrong branch, and structured options (alists, plists,
+  vectors, cons pairs).
+- *Caller's responsibility* (no boilerplate =stringp= checks): plain
+  Elisp booleans and pass-through raw-HTML / plain strings (such as
+  =org-w3ctr-footnote-separator=, =org-w3ctr-footnote-section-title=,
+  =org-w3ctr-toc-title=, =org-w3ctr-extension=).
+
+Known divergences to chart:
+
+- =org-w3ctr-footnote-wrapper= takes a =(PREFIX . SUFFIX)= cons cell
+  of raw HTML strings instead of ox-html's =format= string
+  (=org-html-footnote-format=); =org-w3ctr-footnote-section-title= is
+  a plain heading string for =<section id="references">= instead of
+  ox-html's =org-html-footnotes-section= template.
 - =:html-link-use-abs-url= (and =:html-link-home= on file links) is
   deliberately omitted in =org-w3ctr--link-path=.
 - The legacy home/up bar emits our own =<nav id="navbar">= markup,
