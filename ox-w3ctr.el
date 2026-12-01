@@ -191,9 +191,7 @@
               (if a (t-export-to-html t s v b)
                 (org-open-file (t-export-to-html nil s v b)))))))
   :options-alist
-  '(;; Reference
-    (:html-prefer-user-labels nil nil t-prefer-user-labels)
-    ;; Drawer
+  '(;; Drawer
     (:html-drawer-format-function nil nil t-drawer-format-function)
     ;; Footnote
     (:html-footnote-format nil nil t-footnote-format)
@@ -306,21 +304,6 @@
   "Options for exporting Org mode files to HTML."
   :tag "Org Export W3CTR HTML"
   :group 'org-export)
-
-;;;; Reference
-(defcustom t-prefer-user-labels nil
-  "Non-nil means use user-defined NAME and ID over internal references.
-
-By default, internal `orgXXXXXXXX' ID values are generated during
-export.  When this variable is non-nil, the NAME keyword or the ID
-property (prefixed with \"ID-\") is used as the ID attribute
-instead.
-
-Regardless of this variable, CUSTOM_ID and valid target names are
-always used."
-  :group 'org-export-w3ctr
-  :type 'boolean
-  :safe #'booleanp)
 
 ;;;; Drawer
 (defcustom t-drawer-format-function #'t-drawer-default-format-function
@@ -1670,9 +1653,7 @@ byte-compiled code."
   ;; dropping once-per-export template keys based on
   ;; `org-w3ctr-collect-oinfo-statistics').
   (defconst t--oinfo-cache-props
-    '(;; Reference
-      :html-prefer-user-labels
-      ;; Item and Plain Lists
+    '(;; Item and Plain Lists
       :html-checkbox-type
       ;; Table
       :html-table-use-header-tags-for-first-column
@@ -2080,9 +2061,14 @@ INFO is the export options plist.  NAMED-ONLY is passed to
 when empty."
   (declare (ftype (function (list t list &optional boolean) string))
            (important-return-value t))
-  (let ((ref (unless (assoc "id" attrs)
-               (t--reference element info named-only))))
-    (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs))))
+  (if-let* ((explicit (assoc "id" attrs)))
+      (progn
+        (when-let* ((val (and (stringp (cdr explicit))
+                              (t--nw-p (cdr explicit)))))
+          (t--register-id element val info))
+        (t--format-attrs attrs))
+    (let ((ref (t--reference element info named-only)))
+      (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs)))))
 
 (defun t--element-attrs (element info &optional named-only)
   "Return the formatted HTML attributes string for ELEMENT.
@@ -2245,9 +2231,6 @@ non-nil symbol, or its ATTRS is invalid."
 
 ;;;; References
 
-;; Options:
-;; - :html-prefer-user-labels (`org-w3ctr-prefer-user-labels')
-
 (defconst t--id-attr-prefix "ID-"
   "Prefix to use in ID attributes.
 This affects IDs that are determined from the ID property.")
@@ -2255,7 +2238,38 @@ This affects IDs that are determined from the ID property.")
 ;; Deterministic reference generation: derive a stable key from the
 ;; element's structure and hash it with SHA-1 to an "orgXXXXXXXX" id,
 ;; re-hashing with an incrementing salt on collision.  Cached per
-;; export under `:html-reference-cache' in OINFO.
+;; export under `:html-reference-cache' in OINFO, which also tracks
+;; explicit ids to reject duplicates across distinct elements.
+
+(defun t--reference-cache (info)
+  "Return the `(BY-DATUM . BY-ID)' reference hash tables for INFO.
+Initialize and store them in `:html-reference-cache' on first use.
+Return nil when INFO is nil."
+  (declare (ftype (function (list) (or null cons)))
+           (important-return-value t))
+  (when info
+    (or (t--pget info :html-reference-cache)
+        (t--pput info :html-reference-cache
+                 (cons (make-hash-table :test #'eq)
+                       (make-hash-table :test #'equal))))))
+
+(defun t--register-id (datum id info)
+  "Record ID as belonging to DATUM in INFO and return ID.
+Signal `org-w3ctr-error' if a different element in INFO already owns ID.
+Do nothing and return ID when INFO is nil."
+  (declare (ftype (function (t string list) string))
+           (important-return-value t))
+  (when-let* ((cache (t--reference-cache info)))
+    (let* ((by-datum (car cache))
+           (by-id (cdr cache))
+           (owner (gethash id by-id)))
+      (cond
+       ((not owner)
+        (puthash id datum by-id)
+        (puthash datum id by-datum))
+       ((not (eq owner datum))
+        (t-error "Duplicate HTML id %S" id)))))
+  id)
 
 (defun t--reference-key (datum)
   "Return a deterministic hash input string for DATUM.
@@ -2265,7 +2279,8 @@ For a headline, use the `:raw-value' chain from its outermost ancestor
 headline down to DATUM so identical subheadings in different sections
 produce distinct keys.  For a target or radio-target, use its `:value'.
 For any other element, combine its type, `:name', `:ID', caption, and
-`:value' (or interpreted Org text when `:value' is absent)."
+`:value' (falling back to interpreted Org text only when `:value',
+`:name', and `:ID' are all absent)."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let ((type (org-element-type datum)))
@@ -2286,9 +2301,12 @@ For any other element, combine its type, `:name', `:ID', caption, and
               (cap (when-let* ((c (org-element-property :caption datum)))
                      (org-element-interpret-data (caar c))))
               (body (or (org-element-property :value datum)
-                        (org-element-interpret-data datum))))
+                        (and (string-empty-p name)
+                             (string-empty-p id)
+                             (org-element-interpret-data datum))
+                        "")))
          (format "%s\0%s\0%s\0%s\0%s"
-                 type name id (or cap "") (or body "")))))))
+                 type name id (or cap "") body))))))
 
 (defun t--hash-reference (key salt)
   "Return an \"orgXXXXXXXX\" reference id hashed from KEY and SALT.
@@ -2307,26 +2325,24 @@ non-negative integer (0 for the initial hash, 1, 2, ... on collision)."
 DATUM is an element or object.  INFO is the info plist.
 
 References are cached per export in `:html-reference-cache' as a
-`(BY-DATUM . BY-ID)' pair of hash tables.  If two distinct elements
-produce the same hash, the salt is incremented and re-hashed until an
-unused id is found."
+`(BY-DATUM . BY-ID)' pair of hash tables.  If the candidate id is
+already owned by another element (explicit or generated), the salt is
+incremented and re-hashed until an unused id is found."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let* ((cache (or (t--pget info :html-reference-cache)
-                    (t--pput info :html-reference-cache
-                             (cons (make-hash-table :test #'eq)
-                                   (make-hash-table :test #'equal)))))
+  (let* ((cache (t--reference-cache info))
          (by-datum (car cache))
          (by-id (cdr cache)))
-    (or (gethash datum by-datum)
+    (or (and by-datum (gethash datum by-datum))
         (let* ((key (t--reference-key datum))
                (salt 0)
                (id (t--hash-reference key salt)))
-          (while (gethash id by-id)
-            (setq salt (1+ salt)
-                  id (t--hash-reference key salt)))
-          (puthash datum id by-datum)
-          (puthash id t by-id)
+          (when by-id
+            (while (gethash id by-id)
+              (setq salt (1+ salt)
+                    id (t--hash-reference key salt)))
+            (puthash datum id by-datum)
+            (puthash id datum by-id))
           id))))
 
 ;; The identifier-shaped restriction is deliberate: a value that does
@@ -2366,44 +2382,36 @@ DATUM is an element or target/radio-target from the current parse
 tree, and INFO is the info plist.
 
 Precedence: a headline's `CUSTOM_ID', a valid target/radio-target
-name, then `NAME' or `ID' (prefixed with `org-w3ctr--id-attr-prefix')
-when `:html-prefer-user-labels' is non-nil, and finally a deterministic
-`orgXXXXXXXX' id via `org-w3ctr--get-reference'.
+name, `NAME', `ID' (prefixed with `org-w3ctr--id-attr-prefix'), and
+finally a deterministic `orgXXXXXXXX' id via
+`org-w3ctr--get-reference'.
 
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
-than headlines and targets (elements with `NAME' or `ID' still fall
-through to `orgXXXXXXXX' when `:html-prefer-user-labels' is nil).
-Signal `org-w3ctr-error' if `CUSTOM_ID', `NAME', or `ID' fails
-`org-w3ctr--check-id'."
+than headlines and targets.  Signal `org-w3ctr-error' if `CUSTOM_ID',
+`NAME', or `ID' fails `org-w3ctr--check-id', or if another element in
+INFO already owns the same id."
   (declare (ftype (function (t list &optional boolean) (or null string)))
            (important-return-value t))
-  (let ((type (org-element-type datum)))
+  (let* ((type (org-element-type datum))
+         (explicit
+          (cond
+           ;; CUSTOM_ID always wins.
+           ((and (eq type 'headline)
+                 (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
+                   (t--check-id cid "CUSTOM_ID"))))
+           ;; Radio/target value (if it looks like a valid identifier).
+           ((t--target-reference datum))
+           ;; NAME keyword.
+           ((when-let* ((name (org-element-property :name datum)))
+              (t--check-id name "NAME")))
+           ;; ID property (typically from `org-id' on headlines).
+           ((when-let* ((id (org-element-property :ID datum)))
+              (concat t--id-attr-prefix (t--check-id id "ID")))))))
     (cond
-     ;; CUSTOM_ID always wins.
-     ((and (eq type 'headline)
-           (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
-             (t--check-id cid "CUSTOM_ID"))))
-     ;; Radio/target value (if it looks like a valid identifier).
-     ((t--target-reference datum))
-     ;; NAME keyword -- only when prefer-user-labels is on.
-     ((and (t--pget info :html-prefer-user-labels)
-           (when-let* ((name (org-element-property :name datum)))
-             (t--check-id name "NAME"))))
-     ;; ID property -- only when prefer-user-labels is on.
-     ;; In practice `:ID' comes from `org-id' on headlines.
-     ((and (t--pget info :html-prefer-user-labels)
-           (when-let* ((id (org-element-property :ID datum)))
-             (concat t--id-attr-prefix (t--check-id id "ID")))))
-     ;; No explicit label and not a headline/target -> nil (named-only).
-     ;; A NAME or ID still qualifies when `:html-prefer-user-labels' is
-     ;; nil, falling through to `orgXXXXXXXX' so the element and link
-     ;; sides stay in sync.
+     (explicit (t--register-id datum explicit info))
      ((and named-only
-           (not (memq type '(headline radio-target target)))
-           (not (org-element-property :name datum))
-           (not (org-element-property :ID datum)))
+           (not (memq type '(headline radio-target target))))
       nil)
-     ;; Fallback: generate a deterministic `orgXXXXXXXX' reference.
      (t (t--get-reference datum info)))))
 
 (defun t--element-id (element info &optional named-only)
@@ -2430,7 +2438,9 @@ returns nil for elements whose transcoders emit no id."
       (t--reference element info named-only))
      (t
       (if-let* ((explicit (assoc "id" (t--parse-element-attrs element))))
-          (and (stringp (cdr explicit)) (t--nw-p (cdr explicit)))
+          (when-let* ((val (and (stringp (cdr explicit))
+                                (t--nw-p (cdr explicit)))))
+            (t--register-id element val info))
         (t--reference element info named-only))))))
 
 (defun t--block-self-link (id label)

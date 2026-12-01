@@ -996,15 +996,15 @@ decoding returns the input."
   ;; named-only = nil mints an id on both branches; explicit id skips it.
   (let ((el-__ (t-get-element "#+attr__: [foo]\ntest" 'paragraph))
         (el-html (t-get-element "#+attr_html: :class foo\ntest" 'paragraph))
-        (info (list :html-prefer-user-labels nil)))
+        (info (list :dummy 1)))
     ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
                         (t--element-attrs el-__ info)))
     ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
                         (t--element-attrs el-html info))))
   (let* ((el (t-get-element "#+attr__: (id \"x\")\ntest" 'paragraph))
-         (info (list :html-prefer-user-labels nil)))
+         (info (list :dummy 1)))
     ($l (t--element-attrs el info) " id=\"x\"")
-    ($n (t--pget info :html-reference-cache)))
+    ($l (gethash el (car (t--pget info :html-reference-cache))) "x"))
   ;; Duplicate attributes signal `org-w3ctr-error'.
   ($e! (t--element-attrs
         (t-get-element "#+attr_html: :class a :class b\ntest" 'paragraph)
@@ -1223,6 +1223,31 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 ;;;; References
 
+(ert-deftest t--reference-cache ()
+  "Tests for `org-w3ctr--reference-cache'."
+  ($n (t--reference-cache nil))
+  (let* ((info (list :foo 1))
+         (cache (t--reference-cache info)))
+    ($s (consp cache))
+    ($s (hash-table-p (car cache)))
+    ($s (hash-table-p (cdr cache)))
+    ;; Repeated calls return the exact same cons.
+    ($q (t--reference-cache info) cache)))
+
+(ert-deftest t--register-id ()
+  "Tests for `org-w3ctr--register-id'."
+  (let ((e1 (t-get-element "a" 'paragraph))
+        (e2 (t-get-element "b" 'paragraph))
+        (info (list :foo 1)))
+    ($l (t--register-id e1 "dup" info) "dup")
+    ;; Same element re-registering its own id is allowed.
+    ($l (t--register-id e1 "dup" info) "dup")
+    ;; A different element claiming the same id signals `org-w3ctr-error'.
+    ($e!l (t--register-id e2 "dup" info)
+          '(org-w3ctr-error "Duplicate HTML id \"dup\""))
+    ;; Nil INFO is a no-op.
+    ($l (t--register-id e2 "dup" nil) "dup")))
+
 (ert-deftest t--reference-key ()
   "Tests for `org-w3ctr--reference-key'."
   ;; Headline key includes the ancestor headline chain.
@@ -1296,7 +1321,15 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l id2 (t--hash-reference key 1))
     ;; Subsequent lookups stay cached.
     ($l (t--get-reference p1 info) id1)
-    ($l (t--get-reference p2 info) id2)))
+    ($l (t--get-reference p2 info) id2))
+  ;; If an explicit element already owns the initial hash, salt avoids it.
+  (let* ((p (t-get-element "collide" 'paragraph))
+         (other (t-get-element "blocker" 'paragraph))
+         (key (t--reference-key p))
+         (taken (t--hash-reference key 0))
+         (info (list :foo 1)))
+    (t--register-id other taken info)
+    ($l (t--get-reference p info) (t--hash-reference key 1))))
 
 (ert-deftest t--get-reference-deterministic-export ()
   "Two full exports of unnamed elements produce byte-identical HTML."
@@ -1355,120 +1388,111 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 (ert-deftest t--reference ()
   "Tests for `org-w3ctr--reference'."
-  (let ((no-labels (list :html-prefer-user-labels nil))
-        (with-labels (list :html-prefer-user-labels t)))
-    ;; CUSTOM_ID always wins (including over ID).
-    (let ((h (t-get-element
-              "* H\n:PROPERTIES:\n:CUSTOM_ID: my-id\n:ID: other-id\n:END:"
-              'headline)))
-      ($l (t--reference h no-labels) "my-id")
-      ($l (t--reference h with-labels) "my-id"))
-    ;; Malformed CUSTOM_ID / NAME / ID signal org-w3ctr-error.
-    (let ((h (t-get-element "* H\n:PROPERTIES:\n:CUSTOM_ID: a b\n:END:"
-                            'headline)))
-      ($e!l (t--reference h no-labels)
-            '(org-w3ctr-error "Invalid CUSTOM_ID value: \"a b\"")))
-    (let ((para (t-get-element "#+name: a b\nhello" 'paragraph)))
-      ($e!l (t--reference para with-labels)
-            '(org-w3ctr-error "Invalid NAME value: \"a b\""))
-      ;; With prefer-user-labels=nil, NAME is not used as the HTML id
-      ;; and falls through to a generated reference.
-      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                          (t--reference para no-labels))))
-    (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a\"b\n:END:"
-                            'headline)))
-      ($e!l (t--reference h with-labels)
-            '(org-w3ctr-error "Invalid ID value: \"a\\\"b\"")))
-    ;; NAME wins over ID when both are present and prefer-user-labels is on.
-    ($l (t--reference '(paragraph (:name "my-name" :ID "my-uid")) with-labels)
-        "my-name")
-    ;; a target's value is the reference when identifier-shaped, and
-    ;; falls back to a generated reference otherwise
-    ($l (t--reference (t-get-element "<<foo>>" 'target) no-labels) "foo")
-    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                        (t--reference (t-get-element "<<123>>" 'target)
-                                      no-labels)))
-    ;; NAME with prefer-user-labels=t (paragraph, since #+name: does not
-    ;; set :name on headlines).
-    (let ((para (t-get-element "#+name: my-name\nhello" 'paragraph)))
-      ($l (t--reference para with-labels) "my-name")
-      ;; NAME with prefer-user-labels=nil -> falls through to deterministic hash.
-      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                          (t--reference para no-labels))))
-    ;; ID property with prefer-user-labels=t -> the "ID-" prefix.
-    (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: my-uid\n:END:" 'headline)))
-      ($l (t--reference h with-labels) "ID-my-uid")
-      ;; ID with prefer-user-labels=nil -> falls through to deterministic hash.
-      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                          (t--reference h no-labels))))
-    ;; named-only + no name + not headline -> nil (regardless of
-    ;; prefer-user-labels).
-    (let ((para (t-get-element "hello" 'paragraph)))
-      ($n (t--reference para (list :html-prefer-user-labels nil) t))
-      ($n (t--reference para (list :html-prefer-user-labels t) t)))
-    ;; named-only + NAME: returns the user label when prefer-user-labels
-    ;; is on, and falls through to the same generated reference as the
-    ;; link side (named-only = nil) when it is off.
-    (let ((para (t-get-element "#+name: my-name\nhello" 'paragraph))
-          (info (list :html-prefer-user-labels nil)))
-      ($l (t--reference para with-labels t) "my-name")
-      (let ((ref (t--reference para info t)))
-        ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" ref))
-        ($l (t--reference para info) ref)))
-    ;; named-only + :ID on a non-headline element also qualifies.
-    (let ((para '(paragraph (:ID "p-uid")))
-          (info (list :html-prefer-user-labels nil)))
-      ($l (t--reference para with-labels t) "ID-p-uid")
-      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                          (t--reference para info t))))
-    ;; headlines, radio targets and targets are exempt from named-only
-    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                        (t--reference (t-get-element "* H" 'headline)
-                                      no-labels t)))
-    ($l (t--reference (t-get-element "<<foo>>" 'target) no-labels t) "foo")
-    ($l (t--reference (t-get-element "<<<bar>>>" 'radio-target) no-labels t)
-        "bar")))
+  ;; CUSTOM_ID always wins (including over ID).
+  (let ((h (t-get-element
+            "* H\n:PROPERTIES:\n:CUSTOM_ID: my-id\n:ID: other-id\n:END:"
+            'headline)))
+    ($l (t--reference h (list :foo 1)) "my-id"))
+  ;; Malformed CUSTOM_ID / NAME / ID signal org-w3ctr-error.
+  (let ((h (t-get-element "* H\n:PROPERTIES:\n:CUSTOM_ID: a b\n:END:"
+                          'headline)))
+    ($e!l (t--reference h (list :foo 1))
+          '(org-w3ctr-error "Invalid CUSTOM_ID value: \"a b\"")))
+  (let ((para (t-get-element "#+name: a b\nhello" 'paragraph)))
+    ($e!l (t--reference para (list :foo 1))
+          '(org-w3ctr-error "Invalid NAME value: \"a b\"")))
+  (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a\"b\n:END:"
+                          'headline)))
+    ($e!l (t--reference h (list :foo 1))
+          '(org-w3ctr-error "Invalid ID value: \"a\\\"b\"")))
+  ;; NAME wins over ID when both are present.
+  ($l (t--reference '(paragraph (:name "my-name" :ID "my-uid")) (list :foo 1))
+      "my-name")
+  ;; A target's value is the reference when identifier-shaped, and
+  ;; falls back to a deterministic hash otherwise.
+  ($l (t--reference (t-get-element "<<foo>>" 'target) (list :foo 1)) "foo")
+  ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
+                      (t--reference (t-get-element "<<123>>" 'target)
+                                    (list :foo 1))))
+  ;; NAME is used verbatim as the HTML id.
+  (let ((para (t-get-element "#+name: my-name\nhello" 'paragraph)))
+    ($l (t--reference para (list :foo 1)) "my-name")
+    ($l (t--reference para (list :foo 1) t) "my-name"))
+  ;; ID property gets the "ID-" prefix.
+  (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: my-uid\n:END:" 'headline)))
+    ($l (t--reference h (list :foo 1)) "ID-my-uid"))
+  ;; named-only + no name + not headline -> nil.
+  (let ((para (t-get-element "hello" 'paragraph)))
+    ($n (t--reference para (list :foo 1) t)))
+  ;; named-only + :ID on a non-headline element also qualifies.
+  ($l (t--reference '(paragraph (:ID "p-uid")) (list :foo 1) t) "ID-p-uid")
+  ;; Headlines, radio targets and targets are exempt from named-only.
+  ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
+                      (t--reference (t-get-element "* H" 'headline)
+                                    (list :foo 1) t)))
+  ($l (t--reference (t-get-element "<<foo>>" 'target) (list :foo 1) t) "foo")
+  ($l (t--reference (t-get-element "<<<bar>>>" 'radio-target) (list :foo 1) t)
+      "bar")
+  ;; Duplicate explicit IDs across distinct elements signal `org-w3ctr-error'.
+  ($e!l (org-export-string-as
+         ($c "* A\n:PROPERTIES:\n:CUSTOM_ID: dup\n:END:\n"
+             "* B\n:PROPERTIES:\n:CUSTOM_ID: dup\n:END:\n")
+         'w3ctr t)
+        '(org-w3ctr-error "Duplicate HTML id \"dup\""))
+  ($e!l (org-export-string-as
+         "* A\n:PROPERTIES:\n:CUSTOM_ID: dup\n:END:\n\n<<dup>>\n"
+         'w3ctr t)
+        '(org-w3ctr-error "Duplicate HTML id \"dup\""))
+  ($e!l (org-export-string-as
+         "#+name: dup\nfoo\n\n#+attr__: (id dup)\nbar\n"
+         'w3ctr t)
+        '(org-w3ctr-error "Duplicate HTML id \"dup\"")))
 
 (ert-deftest t--element-id ()
   "Tests for `org-w3ctr--element-id'."
-  (let ((info (list :html-prefer-user-labels t)))
-    ;; The reference is the name when user labels are preferred.
-    ($l (t--element-id
-         (t-get-element "#+name: nm\n#+begin_example\nx\n#+end_example"
-                        'example-block)
-         info)
-        "nm")
-    ;; An explicit id in `:attr__' wins over the reference (case-insensitive,
-    ;; concatenating multiple parts) and short-circuits `org-w3ctr--reference'.
-    ($l (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr__: (id custom)\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info)
-        "custom")
-    ($l (t--element-id
-         (t-get-element ($c "#+name: a b\n#+attr__: (ID foo - bar)\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info)
-        "foo-bar")
-    (let ((fresh (list :html-prefer-user-labels nil)))
-      ($l (t--element-id
-           (t-get-element "#+attr__: (id x)\n#+begin_example\nx\n#+end_example"
+  ;; The reference is the name.
+  ($l (t--element-id
+       (t-get-element "#+name: nm\n#+begin_example\nx\n#+end_example"
+                      'example-block)
+       (list :foo 1))
+      "nm")
+  ;; An explicit id in `:attr__' wins over the reference (case-insensitive,
+  ;; concatenating multiple parts) and short-circuits `org-w3ctr--reference'.
+  ($l (t--element-id
+       (t-get-element ($c "#+name: nm\n#+attr__: (id custom)\n"
+                          "#+begin_example\nx\n#+end_example")
+                      'example-block)
+       (list :foo 1))
+      "custom")
+  ($l (t--element-id
+       (t-get-element ($c "#+name: a b\n#+attr__: (ID foo - bar)\n"
+                          "#+begin_example\nx\n#+end_example")
+                      'example-block)
+       (list :foo 1))
+      "foo-bar")
+  (let ((fresh (list :foo 1))
+        (el (t-get-element "#+attr__: (id x)\n#+begin_example\nx\n#+end_example"
+                           'example-block)))
+    ($l (t--element-id el fresh) "x")
+    ;; Explicit id is registered in the reference cache under its own value.
+    ($l (gethash el (car (t--pget fresh :html-reference-cache))) "x")
+    ;; A second element claiming the same explicit id signals an error.
+    ($e!l (t--element-id
+           (t-get-element "#+attr__: (id x)\n#+begin_example\ny\n#+end_example"
                           'example-block)
            fresh)
-          "x")
-      ($n (t--pget fresh :html-reference-cache)))
-    ;; ... while `:attr__' without `(id ...)' falls back to the
-    ;; reference and still shadows `:attr_html'.
-    ($l (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr__: [foo]\n"
-                            "#+attr_html: :id ignored\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info)
-        "nm")
-    ;; An empty or whitespace-only `(id ...)' in `:attr__' suppresses the id.
+          '(org-w3ctr-error "Duplicate HTML id \"x\"")))
+  ;; ... while `:attr__' without `(id ...)' falls back to the
+  ;; reference and still shadows `:attr_html'.
+  ($l (t--element-id
+       (t-get-element ($c "#+name: nm\n#+attr__: [foo]\n"
+                          "#+attr_html: :id ignored\n"
+                          "#+begin_example\nx\n#+end_example")
+                      'example-block)
+       (list :foo 1))
+      "nm")
+  ;; An empty or whitespace-only `(id ...)' in `:attr__' suppresses the id.
+  (let ((info (list :foo 1)))
     ($n (t--element-id
          (t-get-element ($c "#+name: nm\n#+attr__: (id)\n"
                             "#+begin_example\nx\n#+end_example")
@@ -1520,9 +1544,9 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
          '(headline (:CUSTOM_ID "cid" :attr__ ("(id ignored)"))) info)
         "cid")
     ($l (t--element-id
-         (t-get-element "* H\n:PROPERTIES:\n:CUSTOM_ID: cid\n:END:" 'headline)
+         (t-get-element "* H\n:PROPERTIES:\n:CUSTOM_ID: cid2\n:END:" 'headline)
          info)
-        "cid")
+        "cid2")
     ($l (t--element-id (t-get-element "<<tgt>>" 'target) info) "tgt")
     ($l (t--element-id (t-get-element "<<<rtgt>>>" 'radio-target) info)
         "rtgt")
@@ -1975,21 +1999,21 @@ versa (excluding the test-only `echo' and `add' methods)."
   "The drawer goes through `org-w3ctr-drawer-format-function'."
   (let ((t-drawer-format-function
          (lambda (name summary attrs contents info)
-           (format "<DRAWER name=%s summary=%s attrs=%s contents=%S labels=%s/>"
+           (format "<DRAWER name=%s summary=%s attrs=%s contents=%S flag=%s/>"
                    name summary attrs
                    (and contents (substring-no-properties contents))
-                   (if (t--pget info :html-prefer-user-labels) "on" "off")))))
+                   (if (t--pget info :with-smart-quotes) "on" "off")))))
     (t-check-element-values
      #'t-drawer
      `((":hello:\n:end:"
-        "<DRAWER name=hello summary=hello attrs= contents=nil labels=on/>")
+        "<DRAWER name=hello summary=hello attrs= contents=nil flag=on/>")
        ("#+caption: what can i say\n:test:\nbody\n:end:"
         ,($c "<DRAWER name=test summary=what can i say attrs= "
-             "contents=\"<p>body</p>\n\" labels=on/>"))
+             "contents=\"<p>body</p>\n\" flag=on/>"))
        ("#+name: id\n#+attr__: [example]\n:h:\n:end:"
         ,($c "<DRAWER name=h summary=h attrs= id=\"id\" class=\"example\" "
-             "contents=nil labels=on/>")))
-     nil '(:html-prefer-user-labels t))))
+             "contents=nil flag=on/>")))
+     nil '(:with-smart-quotes t))))
 
 (ert-deftest t-drawer ()
   "Tests for `org-w3ctr-drawer'."
@@ -3504,13 +3528,10 @@ cookie-less column is remembered as the `none' marker."
      ;; a blank value keeps its spaces, id attached
      ("#+name: t\n:  " "<pre id=\"t\"> </pre>"))
    t '(:html-prefer-user-labels t))
-  ;; Under the default options (`prefer-user-labels' nil), a named
-  ;; block still gets a generated id matching a link to it.
+  ;; A named block gets its name as id, matching a link to it.
   (let ((out (org-export-string-as "[[t][go]]\n\n#+name: t\n: 1" 'w3ctr t)))
-    ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
-    ($s (string-match-p (format "<pre id=\"%s\">\n1\n</pre>"
-                                (match-string 1 out))
-                        out)))
+    ($s (string-match-p "href=\"#t\"" out))
+    ($s (string-match-p "<pre id=\"t\">\n1\n</pre>" out)))
   ;; A synthetic element with nil `:value' falls back to "".
   ($l (t-fixed-width '(fixed-width nil) nil nil) "<pre></pre>"))
 
@@ -3531,12 +3552,10 @@ cookie-less column is remembered as the `none' marker."
      ;; a caption is dropped: the rule has no caption home
      ("#+caption: Cap\n-----" "<hr>"))
    t '(:html-prefer-user-labels t))
-  ;; Under the default options (`prefer-user-labels' nil), a named
-  ;; rule still gets a generated id matching a link to it.
+  ;; A named rule gets its name as id, matching a link to it.
   (let ((out (org-export-string-as "[[nm][go]]\n\n#+name: nm\n-----" 'w3ctr t)))
-    ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
-    ($s (string-match-p (format "<hr id=\"%s\">" (match-string 1 out))
-                        out)))
+    ($s (string-match-p "href=\"#nm\"" out))
+    ($s (string-match-p "<hr id=\"nm\">" out)))
   ;; A synthetic element with no properties yields the bare void tag.
   ($l (t-horizontal-rule '(horizontal-rule nil) nil nil) "<hr>"))
 
@@ -3626,15 +3645,12 @@ cookie-less column is remembered as the `none' marker."
      ("#+begin_verse\na@@h:<br>@@ \t\nb\n#+end_verse"
       "<p>\na<br>\nb<br>\n</p>"))
    t '(:html-prefer-user-labels t))
-  ;; Under the default options (`prefer-user-labels' nil), a named
-  ;; verse block still gets a generated id matching a link to it.
+  ;; A named verse block gets its name as id, matching a link to it.
   (let ((out (org-export-string-as
               "[[this][go]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
               'w3ctr t)))
-    ($s (string-match "href=\"#\\(org[0-9a-f]+\\)\"" out))
-    ($s (string-match-p (format "<p id=\"%s\">\na<br>\n</p>"
-                                (match-string 1 out))
-                        out)))
+    ($s (string-match-p "href=\"#this\"" out))
+    ($s (string-match-p "<p id=\"this\">\na<br>\n</p>" out)))
   ;; A synthetic element with nil CONTENTS falls back to "", and
   ;; content without a trailing newline keeps leading spaces without
   ;; adding a trailing <br>.
@@ -4216,14 +4232,13 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
         ($l (t--coderef-labels second) '("b"))
         ($l (t--code-text second) "y")))
     ;; The same document exports with both links resolving.
-    (let ((t-prefer-user-labels t))
-      (let ((out (org-export-string-as
-                  ($c "#+name: a\n#+begin_example -l \"((%s))\"\nx ((a))\n"
-                      "#+end_example\n\n#+name: b\n#+begin_example\ny (ref:b)\n"
-                      "#+end_example\n\nSee [[(a)]] and [[(b)]].")
-                  'w3ctr t)))
-        ($s (string-match-p "<a href=\"#a\" class=\"coderef\">a</a>" out))
-        ($s (string-match-p "<a href=\"#b\" class=\"coderef\">b</a>" out))))))
+    (let ((out (org-export-string-as
+                ($c "#+name: a\n#+begin_example -l \"((%s))\"\nx ((a))\n"
+                    "#+end_example\n\n#+name: b\n#+begin_example\ny (ref:b)\n"
+                    "#+end_example\n\nSee [[(a)]] and [[(b)]].")
+                'w3ctr t)))
+      ($s (string-match-p "<a href=\"#a\" class=\"coderef\">a</a>" out))
+      ($s (string-match-p "<a href=\"#b\" class=\"coderef\">b</a>" out)))))
 
 (ert-deftest t--coderef-table ()
   "Tests for `org-w3ctr--coderef-table'."
@@ -6340,47 +6355,46 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($s (string-match-p "<div>\n<pre>" out))
       ($n (string-match-p "self-link" out)))
     ;; Named blocks, transcoded captions, user overrides, and suppressed id.
-    (let ((t-prefer-user-labels t))
+    ($s (string-match-p
+         "<div id=\"nm\">"
+         (org-export-string-as
+          "#+name: nm\n#+begin_src emacs-lisp\nx\n#+end_src" 'w3ctr t)))
+    (let ((out (org-export-string-as
+                ($c "#+name: nm\n#+caption: *Bold*\n"
+                    "#+begin_src text\nx\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p "<div id=\"nm\" class=\"example\">" out))
       ($s (string-match-p
-           "<div id=\"nm\">"
-           (org-export-string-as
-            "#+name: nm\n#+begin_src emacs-lisp\nx\n#+end_src" 'w3ctr t)))
-      (let ((out (org-export-string-as
-                  ($c "#+name: nm\n#+caption: *Bold*\n"
-                      "#+begin_src text\nx\n#+end_src")
-                  'w3ctr t)))
-        ($s (string-match-p "<div id=\"nm\" class=\"example\">" out))
-        ($s (string-match-p
-             ($c "<a class=\"self-link\" href=\"#nm\""
-                 " aria-label=\"source block\"></a>")
-             out))
-        ($s (string-match-p "<span><b>Bold</b></span>" out)))
-      ;; User attributes replace the default class; self-link follows real id.
-      (let ((out (org-export-string-as
-                  ($c "#+name: nm\n#+caption: C\n#+attr__: [foo]\n"
-                      "#+begin_src emacs-lisp\nx\n#+end_src")
-                  'w3ctr t)))
-        ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
-        ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
-      (let ((out (org-export-string-as
-                  ($c "#+caption: C\n#+attr__: (id \"a&b\")\n"
-                      "#+begin_src text\nx\n#+end_src")
-                  'w3ctr t)))
-        ($s (string-match-p "<div id=\"a&amp;b\">" out))
-        ($s (string-match-p "<a class=\"self-link\" href=\"#a&amp;b\"" out)))
-      (let ((out (org-export-string-as
-                  ($c "#+name: nm\n#+caption: C\n#+attr_html: :class foo\n"
-                      "#+begin_src emacs-lisp\nx\n#+end_src")
-                  'w3ctr t)))
-        ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
-        ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
-      ;; Explicitly suppressing `:id' suppresses the self-link too.
-      (let ((out (org-export-string-as
-                  ($c "#+caption: C\n#+attr_html: :id\n"
-                      "#+begin_src emacs-lisp\nx\n#+end_src")
-                  'w3ctr t)))
-        ($s (string-match-p "<div>\n<span>C</span>" out))
-        ($n (string-match-p "self-link" out))))))
+           ($c "<a class=\"self-link\" href=\"#nm\""
+               " aria-label=\"source block\"></a>")
+           out))
+      ($s (string-match-p "<span><b>Bold</b></span>" out)))
+    ;; User attributes replace the default class; self-link follows real id.
+    (let ((out (org-export-string-as
+                ($c "#+name: nm\n#+caption: C\n#+attr__: [foo]\n"
+                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
+      ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
+    (let ((out (org-export-string-as
+                ($c "#+caption: C\n#+attr__: (id \"a&b\")\n"
+                    "#+begin_src text\nx\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p "<div id=\"a&amp;b\">" out))
+      ($s (string-match-p "<a class=\"self-link\" href=\"#a&amp;b\"" out)))
+    (let ((out (org-export-string-as
+                ($c "#+name: nm\n#+caption: C\n#+attr_html: :class foo\n"
+                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
+      ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
+    ;; Explicitly suppressing `:id' suppresses the self-link too.
+    (let ((out (org-export-string-as
+                ($c "#+caption: C\n#+attr_html: :id\n"
+                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p "<div>\n<span>C</span>" out))
+      ($n (string-match-p "self-link" out)))))
 
 (ert-deftest t-src-block-options ()
   "Per-file OPTIONS, block `:fontify' overrides, and unknown-language policy."
