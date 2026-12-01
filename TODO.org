@@ -79,22 +79,6 @@ literals and variables feel too similar in dense expressions, nudge
 =org-w3ctr--fontify-stylesheet-shipped=, then regenerate via
 =org-w3ctr-fontify-update-stylesheet=.
 
-*** Src-block feature gaps vs ox-html                                 :src:
-
-Dropped when forking (judged low-value for W3C TR output).  Pick
-sub-items as needed:
-
-- Line numbers and =retain-labels=.  Coderef links exist in a reduced
-  form: =[[(label)]]= points at the defining block's id, the label
-  text is stripped from the code (as ox-html does), and the =-r=/=-k=
-  switches are not implemented.
-- =:html-wrap-src-lines=, =:html-klipsify-src=, and
-  =#+attr_html: :textarea=.
-- Listing number in captions.
-- example-block fontification / line numbers.  The token list
-  (=org-w3ctr--fontify-dispatch=) is where line numbers would be cut,
-  without touching any engine.
-
 ** Tier 4: Long-term performance and architecture
 
 Cross-cutting performance work, global cleanup, and long-term

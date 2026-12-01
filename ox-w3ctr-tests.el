@@ -4348,9 +4348,11 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
        (,($c "#+attr__: [a]\n#+attr_html: :class b\n"
              "#+begin_example\n1\n#+end_example")
         "<div class=\"a\">\n<pre>\n1\n</pre>\n</div>")
-       ;; switches are not interpreted, except `-i': `-n' adds no line numbers
+       ;; `-n' wraps each line for CSS line numbers
        ("#+begin_example -n\na\nb\n#+end_example"
-        "<div class=\"example\">\n<pre>\na\nb\n</pre>\n</div>")
+        ,($c "<div class=\"example\">\n<pre class=\"line-numbers\">\n"
+             "<span class=\"line\">a</span>\n"
+             "<span class=\"line\">b</span>\n</pre>\n</div>"))
        ;; `-i' preserves the indentation, as in a source block
        ("#+begin_example -i\n  a\n   b\n#+end_example"
         "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
@@ -4395,6 +4397,30 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
   (let ((out (org-export-string-as "#+begin_example\nx\n#+end_example"
                                    'w3ctr t)))
     ($n (string-match-p "<div id=" out))))
+
+(ert-deftest t-example-block-line-numbers ()
+  "Example blocks support `-n', `-n N', and `+n' line numbers."
+  (let ((out (org-export-string-as
+              "#+begin_example -n\nfirst\nsecond\n#+end_example" 'w3ctr t)))
+    ($s (string-match-p
+         ($c "<pre class=\"line-numbers\">\n"
+             "<span class=\"line\">first</span>\n"
+             "<span class=\"line\">second</span>\n"
+             "</pre>")
+         out)))
+  ;; Custom starting line number (`-n 10' -> counter-reset: line 9) and `+n'.
+  (let ((out (org-export-string-as
+              ($c "#+begin_example -n 10\na\nb\n#+end_example\n\n"
+                  "#+begin_example +n\nc\n#+end_example")
+              'w3ctr t)))
+    ($s (string-match-p
+         "<pre class=\"line-numbers\" style=\"counter-reset: line 9\">" out))
+    ($s (string-match-p
+         "<pre class=\"line-numbers\" style=\"counter-reset: line 11\">" out)))
+  ;; Empty example block emits no `<span class="line">'.
+  (let ((out (org-export-string-as
+              "#+begin_example -n\n#+end_example" 'w3ctr t)))
+    ($n (string-match-p "<span class=\"line\">" out))))
 
 ;;;; Fontify token IR
 
@@ -4673,6 +4699,34 @@ fresh: the code under test may store its state in it."
               text)
           ($l (and wrapped t)
               (and class (string-match-p "[^ \n]" text) t)))))))
+
+(ert-deftest t--fontify-split-lines ()
+  "Tests for `org-w3ctr--fontify-split-lines'."
+  ($n (t--fontify-split-lines nil))
+  ($l (t--fontify-split-lines '((nil . "abc")))
+      '(((nil . "abc"))))
+  ;; A multi-line token preserves its class on every line.
+  ($l (t--fontify-split-lines '(("c" . "a\nb\nc")))
+      '((("c" . "a")) (("c" . "b")) (("c" . "c"))))
+  ;; Mixed tokens and blank lines.
+  ($l (t--fontify-split-lines '(("k" . "if") (nil . " x\n\n") ("k" . "end")))
+      '((("k" . "if") (nil . " x"))
+        nil
+        (("k" . "end"))))
+  ;; Trailing newline produces a trailing empty line.
+  ($l (t--fontify-split-lines '((nil . "a\n")))
+      '(((nil . "a")) nil)))
+
+(ert-deftest t--fontify-render-lines ()
+  "Tests for `org-w3ctr--fontify-render-lines'."
+  ($l (t--fontify-render-lines nil) "")
+  ($l (t--fontify-render-lines '(("c" . "a\n<b>")))
+      ($c "<span class=\"line\"><span class=\"tok-c\">a</span></span>\n"
+          "<span class=\"line\"><span class=\"tok-c\">&lt;b&gt;</span></span>"))
+  ($l (t--fontify-render-lines '((nil . "a\n\nb")))
+      ($c "<span class=\"line\">a</span>\n"
+          "<span class=\"line\"></span>\n"
+          "<span class=\"line\">b</span>")))
 
 ;;;; Fontify report
 
@@ -6452,6 +6506,47 @@ COUNTER, a cons cell, has its car incremented on every call."
     (let ((out (org-export-string-as "#+begin_src text\nx\n#+end_src"
                                      'w3ctr t)))
       ($n (string-match-p "<div id=" out)))))
+
+(ert-deftest t-src-block-line-numbers ()
+  "Source blocks support `-n', `-n N', and `+n' line numbers."
+  (let ((t--fontify-last-state nil)
+        (t-fontify-method 'font-lock)
+        (t-fontify-unknown-language 'warn)
+        (t-fontify-reuse-buffer nil))
+    ;; `-n' wraps each highlighted line in `<span class="line">'.
+    (let ((out (org-export-string-as
+                "#+begin_src emacs-lisp -n\n(defun f ()\n  1)\n#+end_src"
+                'w3ctr t)))
+      ($s (string-match-p "<code class=\"language-emacs-lisp line-numbers\">"
+                          out))
+      ($s (string-match-p "<span class=\"line\">(<span class=\"tok-k\">defun"
+                          out))
+      ($s (string-match-p "\n<span class=\"line\">  1)</span></code>" out)))
+    ;; `-n 10' sets counter-reset and `+n' continues from the previous block.
+    (let ((out (org-export-string-as
+                ($c "#+begin_src text -n 10\na\nb\n#+end_src\n\n"
+                    "#+begin_src text +n\nc\n#+end_src")
+                'w3ctr t)))
+      ($s (string-match-p
+           ($c "<code class=\"language-text line-numbers\" "
+               "style=\"counter-reset: line 9\">")
+           out))
+      ($s (string-match-p
+           ($c "<code class=\"language-text line-numbers\" "
+               "style=\"counter-reset: line 11\">")
+           out)))
+    ;; Synthetic language-less block with `:number-lines' gets class="line-numbers".
+    ($s (string-match-p
+         "<code class=\"line-numbers\"><span class=\"line\">a</span></code>"
+         (t-src-block '(src-block (:language nil :number-lines (new . 0)
+                                             :value "a\n"))
+                      nil (t-test-fontify-info))))
+    ;; `client' engine rejects line numbers loudly.
+    (let ((t-fontify-method 'client))
+      ($e!l (org-export-string-as
+             "#+begin_src python -n\nx = 1\n#+end_src" 'w3ctr t)
+            '(org-w3ctr-error
+              "Line numbers are not supported with the `client' fontify engine")))))
 
 (ert-deftest t-inline-src-block ()
   "Tests for `org-w3ctr-inline-src-block'."

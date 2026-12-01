@@ -4098,18 +4098,29 @@ non-blank caption becomes an unstyled <span> before <pre>."
          ;; `org-w3ctr--code-text' drops the labels and the final newline;
          ;; a non-empty value is wrapped in newlines inside <pre>.
          (value (or (org-element-property :value example-block) ""))
+         (num-start (org-export-get-loc example-block info))
+         (pre-attrs (cond
+                     ((not num-start) "")
+                     ((zerop num-start) " class=\"line-numbers\"")
+                     (t (format
+                         " class=\"line-numbers\" style=\"counter-reset: line %d\""
+                         num-start))))
          (content (if (string-empty-p value) ""
-                    (concat "\n"
-                            (t--encode-plain-text
-                             (t--code-text example-block))
-                            "\n")))
+                    (let ((code (t--code-text example-block)))
+                      (concat "\n"
+                              (if num-start
+                                  (t--fontify-render-lines
+                                   (list (cons nil code)))
+                                (t--encode-plain-text code))
+                              "\n"))))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s%s>\n%s%s<pre>%s</pre>\n</div>"
+    (format "<div%s%s>\n%s%s<pre%s>%s</pre>\n</div>"
             attrs
             (if has-user-attrs "" " class=\"example\"")
             self-link
             (if caption (format "<span>%s</span>\n" caption) "")
+            pre-attrs
             content)))
 
 ;;;; Fontify token IR
@@ -4301,6 +4312,46 @@ unwrapped.  The result has no wrapper element."
         (t (concat "<span style=\"" (t--encode-plain-text* (cdr class))
                    "\">" escaped "</span>")))))
    tokens))
+
+(defun t--fontify-split-lines (tokens)
+  "Split TOKENS on newlines into a list of per-line token lists.
+
+TOKENS is a list of (CLASS . TEXT) pairs as returned by
+`org-w3ctr--fontify-merge'.  A token whose TEXT spans multiple lines
+is broken at each newline, keeping its CLASS on every segment.
+Return nil when TOKENS is nil."
+  (declare (ftype (function (list) list))
+           (pure t) (important-return-value t))
+  (when tokens
+    (let ((lines nil)
+          (cur nil))
+      (dolist (token tokens)
+        (let* ((class (car token))
+               (text (cdr token))
+               (start 0)
+               nl)
+          (while (setq nl (string-search "\n" text start))
+            (when (> nl start)
+              (push (cons class (substring text start nl)) cur))
+            (push (nreverse cur) lines)
+            (setq cur nil
+                  start (1+ nl)))
+          (when (< start (length text))
+            (push (cons class (substring text start)) cur))))
+      (push (nreverse cur) lines)
+      (nreverse lines))))
+
+(defun t--fontify-render-lines (tokens)
+  "Render TOKENS into newline-separated `<span class=\"line\">' elements.
+TOKENS is a list of (CLASS . TEXT) pairs."
+  (declare (ftype (function (list) string))
+           (pure t) (important-return-value t))
+  (mapconcat (lambda (line)
+               (concat "<span class=\"line\">"
+                       (t--fontify-render line)
+                       "</span>"))
+             (t--fontify-split-lines tokens)
+             "\n"))
 
 ;;;; Fontify report
 
@@ -5284,23 +5335,37 @@ time so callers may store `:html-fontify-state' in it."
     (nreverse plist)))
 
 ;; Pipeline: chain-for -> check-options -> dispatch -> merge -> render.
-(defun t--fontify-code (code lang info element)
+(defun t--fontify-code (code lang info element &optional numbered)
   "Fontify CODE for LANG under INFO and ELEMENT, returning (ENGINE . HTML).
 
 Internal workhorse for `org-w3ctr-fontify-code', `org-w3ctr-src-block',
 and `org-w3ctr-inline-src-block'.  ENGINE is the symbol name of the
 engine that produced the tokens (for example `font-lock', `client', or
-`plain'), and HTML is the rendered inner markup."
-  (declare (ftype (function (string (or null string) list t)
+`plain'), and HTML is the rendered inner markup.  When NUMBERED is
+non-nil, wrap each line in `<span class=\"line\">' via
+`org-w3ctr--fontify-render-lines' and signal `org-w3ctr-error' if the
+`client' engine was selected."
+  (declare (ftype (function (string (or null string) list t &optional boolean)
                             (cons symbol string)))
            (important-return-value t))
   (let ((chain (t--fontify-chain-for element info)))
     (t--fontify-check-options info)
-    (if (or (string-empty-p code) (null lang))
-        (cons 'plain (t--encode-plain-text code))
+    (cond
+     ((string-empty-p code) (cons 'plain ""))
+     ((null lang)
+      (cons 'plain
+            (if numbered
+                (t--fontify-render-lines (list (cons nil code)))
+              (t--encode-plain-text code))))
+     (t
       (let ((res (t--fontify-dispatch code lang chain info element)))
+        (when (and numbered (eq (car res) 'client))
+          (t-error
+           "Line numbers are not supported with the `client' fontify engine"))
         (cons (car res)
-              (t--fontify-render (t--fontify-merge (cdr res))))))))
+              (if numbered
+                  (t--fontify-render-lines (t--fontify-merge (cdr res)))
+                (t--fontify-render (t--fontify-merge (cdr res))))))))))
 
 (defun t-fontify-code (code lang &optional info element)
   "Return CODE fontified for LANG as bare HTML without a <code> tag.
@@ -5337,14 +5402,25 @@ unless the author supplies attributes.  A block highlighted by the
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language src-block))
-         (res (t--fontify-code (t--code-text src-block) lang info src-block))
-         (class (if (not lang) ""
-                  (format " class=\"language-%s\""
-                          (t--encode-plain-text* lang))))
+         (num-start (org-export-get-loc src-block info))
+         (res (t--fontify-code (t--code-text src-block) lang info src-block
+                               (not (null num-start))))
+         (classes (delq nil
+                        (list (when lang
+                                (concat "language-"
+                                        (t--encode-plain-text* lang)))
+                              (when num-start "line-numbers"))))
+         (class (if classes
+                    (format " class=\"%s\"" (mapconcat #'identity classes " "))
+                  ""))
+         (style (if (and num-start (> num-start 0))
+                    (format " style=\"counter-reset: line %d\"" num-start)
+                  ""))
          (client-attr (if (eq (car res) 'client)
                           " data-fontify=\"client\""
                         ""))
-         (code (format "<code%s%s>%s</code>" class client-attr (cdr res)))
+         (code (format "<code%s%s%s>%s</code>"
+                       class style client-attr (cdr res)))
          (caption (when-let* ((cap (org-export-get-caption src-block)))
                     (t--nw-trim (org-export-data cap info)))))
     (if caption
