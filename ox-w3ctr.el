@@ -38,8 +38,8 @@
 ;;   - w h : export to an HTML file (`org-w3ctr-export-to-html')
 ;;   - w o : export to an HTML file and open it
 ;;
-;; For batch publishing, use `org-w3ctr-publish-to-html'.  Configuration
-;; options live under the `org-export-w3ctr' customization group.
+;; Configuration options live under the `org-export-w3ctr' customization
+;; group.
 ;;
 ;; The bundled `assets/' directory provides the W3C TR stylesheet and
 ;; navigation script.  An optional Node.js helper in `jstools/' adds
@@ -85,7 +85,6 @@
 (require 'jsonrpc)
 (require 'url-util)
 (require 'ox)
-(require 'ox-publish)
 
 ;;;; Fundamental utilities
 (defconst t-version "0.3.0"
@@ -242,7 +241,7 @@
     (:html-inline-images nil nil t-inline-images)
     (:html-inline-image-rules nil nil t-inline-image-rules)
     (:html-extension nil nil t-extension)
-    (:html-honor-ox-external-links nil nil t-honor-ox-external-links)
+    (:html-external-link-function nil nil t-external-link-function)
     ;; Todo
     (:html-todo-kwd-class-prefix nil nil t-todo-kwd-class-prefix)
     (:html-todo-format-function nil nil t-todo-format-function)
@@ -312,7 +311,7 @@
 (defcustom t-prefer-user-labels nil
   "Non-nil means use user-defined NAME and ID over internal references.
 
-By default, internal `orgXXXXXXX' ID values are generated during
+By default, internal `orgXXXXXXXX' ID values are generated during
 export.  When this variable is non-nil, the NAME keyword or the ID
 property (prefixed with \"ID-\") is used as the ID attribute
 instead.
@@ -960,20 +959,25 @@ marker)."
   :type 'string
   :safe #'stringp)
 
-(defcustom t-honor-ox-external-links t
-  "Non-nil means resolve cross-file links via org-publish, like ox-html.
+(defcustom t-external-link-function #'t-external-link-default-function
+  "Function to resolve cross-file links with a target fragment.
 
-When non-nil (the default), cross-file `file:' links with a search
-option are resolved through `org-publish-resolve-external-link'
-\(requiring an org-publish project with a populated `:crossrefs'
-cache).
+It is called with five arguments: TYPE, RAW-PATH, PATH, OPTION, and INFO.
+- TYPE     `file' for a `file:' link with a search option, or `id' for
+           a cross-file `id:' link.
+- RAW-PATH the target Org file path (string).
+- PATH     the converted HTML path (string).
+- OPTION   the search option string (for `file', such as \"#custom-id\"
+           or \"*Heading\") or the Org ID string (for `id').
+- INFO     the export info plist.
 
-When nil, only the `#custom-id' search option is kept as a fragment
-\(other search options are ignored), and cross-file `id:' links
-signal `org-w3ctr-error'."
+It must return the resolved href string (for example
+\"other.html#custom-id\"), or signal `org-w3ctr-error'.  The default is
+`org-w3ctr-external-link-default-function', which accepts `#custom-id'
+fragments on `file:' links and signals `org-w3ctr-error' otherwise."
   :group 'org-export-w3ctr
-  :type 'boolean
-  :safe #'booleanp)
+  :type 'function
+  :safe #'functionp)
 
 ;;;; Todo
 (defcustom t-todo-kwd-class-prefix ""
@@ -1680,7 +1684,7 @@ byte-compiled code."
       ;; Link and Images
       :html-link-org-files-as-html
       :html-inline-images :html-inline-image-rules
-      :html-extension :html-honor-ox-external-links
+      :html-extension :html-external-link-function
       ;; Markup and plain text
       :html-text-markup-alist
       :with-smart-quotes :with-special-strings :preserve-breaks
@@ -1700,7 +1704,7 @@ byte-compiled code."
       ;; Internal export state
       :html-math-count
       :html-special-block-registry-checked :html-table-align-cache
-      :html-coderef-cache)
+      :html-coderef-cache :html-reference-cache)
     "List of property keys cached by the OINFO oclosures.
 
 Access these keys only through `org-w3ctr--pget' and `org-w3ctr--pput',
@@ -2248,45 +2252,82 @@ non-nil symbol, or its ATTRS is invalid."
   "Prefix to use in ID attributes.
 This affects IDs that are determined from the ID property.")
 
-;; Reference generation: vendored from ox.el so the fallback in
-;; `org-w3ctr--reference' does not depend on `org-export-get-reference'
-;; and the :crossrefs cache populated by org-publish.  The format
-;; (org%07x) is kept identical to upstream for compatibility.
+;; Deterministic reference generation: derive a stable key from the
+;; element's structure and hash it with SHA-1 to an "orgXXXXXXXX" id,
+;; re-hashing with an incrementing salt on collision.  Cached per
+;; export under `:html-reference-cache' in OINFO.
 
-(defun t--new-reference (references)
-  "Return a unique reference number not already in REFERENCES.
-REFERENCES is the `:internal-references' alist.  Use
-`org-w3ctr--format-reference' to turn the result into a string."
-  (declare (ftype (function (list) integer))
+(defun t--reference-key (datum)
+  "Return a deterministic hash input string for DATUM.
+DATUM is an element or target/radio-target object.
+
+For a headline, use the `:raw-value' chain from its outermost ancestor
+headline down to DATUM so identical subheadings in different sections
+produce distinct keys.  For a target or radio-target, use its `:value'.
+For any other element, combine its type, `:name', `:ID', caption, and
+`:value' (or interpreted Org text when `:value' is absent)."
+  (declare (ftype (function (t) string))
            (important-return-value t))
-  (let ((new (random #x10000000)))
-    (while (rassq new references) (setq new (random #x10000000)))
-    new))
+  (let ((type (org-element-type datum)))
+    (pcase type
+      (`headline
+       (let ((cur datum)
+             titles)
+         (while cur
+           (when (eq (org-element-type cur) 'headline)
+             (push (or (org-element-property :raw-value cur) "") titles))
+           (setq cur (org-element-parent cur)))
+         (mapconcat #'identity (cons "headline" titles) "\0")))
+      ((or `target `radio-target)
+       (format "%s\0%s" type (or (org-element-property :value datum) "")))
+      (_
+       (let* ((name (or (org-element-property :name datum) ""))
+              (id (or (org-element-property :ID datum) ""))
+              (cap (when-let* ((c (org-element-property :caption datum)))
+                     (org-element-interpret-data (caar c))))
+              (body (or (org-element-property :value datum)
+                        (org-element-interpret-data datum))))
+         (format "%s\0%s\0%s\0%s\0%s"
+                 type name id (or cap "") (or body "")))))))
 
-(defun t--format-reference (reference)
-  "Format REFERENCE number into a string of the form org%07x.
-REFERENCE is a number as returned by `org-w3ctr--new-reference'."
-  (declare (ftype (function (integer) string))
+(defun t--hash-reference (key salt)
+  "Return an \"orgXXXXXXXX\" reference id hashed from KEY and SALT.
+KEY is a string from `org-w3ctr--reference-key' and SALT is a
+non-negative integer (0 for the initial hash, 1, 2, ... on collision)."
+  (declare (ftype (function (string integer) string))
            (pure t) (important-return-value t))
-  (format "org%07x" reference))
+  (let ((payload (if (zerop salt) key (format "%s\0%d" key salt))))
+    (concat "org"
+            (substring (secure-hash 'sha1
+                                    (encode-coding-string payload 'utf-8))
+                       0 8))))
 
 (defun t--get-reference (datum info)
-  "Return a unique reference string for DATUM.
+  "Return a deterministic, unique \"orgXXXXXXXX\" reference string for DATUM.
 DATUM is an element or object.  INFO is the info plist.
 
-Unlike `org-export-get-reference', this function does not consult
-`:crossrefs' and therefore does not depend on `org-publish'."
+References are cached per export in `:html-reference-cache' as a
+`(BY-DATUM . BY-ID)' pair of hash tables.  If two distinct elements
+produce the same hash, the salt is incremented and re-hashed until an
+unused id is found."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let ((cache (t--pget info :internal-references)))
-    (or (car (rassq datum cache))
-        (let* ((new (t--new-reference cache))
-               (cells (org-export-search-cells datum))
-               (reference-string (t--format-reference new)))
-          (dolist (cell cells) (push (cons cell new) cache))
-          (push (cons reference-string datum) cache)
-          (t--pput info :internal-references cache)
-          reference-string))))
+  (let* ((cache (or (t--pget info :html-reference-cache)
+                    (t--pput info :html-reference-cache
+                             (cons (make-hash-table :test #'eq)
+                                   (make-hash-table :test #'equal)))))
+         (by-datum (car cache))
+         (by-id (cdr cache)))
+    (or (gethash datum by-datum)
+        (let* ((key (t--reference-key datum))
+               (salt 0)
+               (id (t--hash-reference key salt)))
+          (while (gethash id by-id)
+            (setq salt (1+ salt)
+                  id (t--hash-reference key salt)))
+          (puthash datum id by-datum)
+          (puthash id t by-id)
+          id))))
 
 ;; The identifier-shaped restriction is deliberate: a value that does
 ;; not match is not used verbatim as a reference -- `org-w3ctr--reference'
@@ -2326,12 +2367,12 @@ tree, and INFO is the info plist.
 
 Precedence: a headline's `CUSTOM_ID', a valid target/radio-target
 name, then `NAME' or `ID' (prefixed with `org-w3ctr--id-attr-prefix')
-when `:html-prefer-user-labels' is non-nil, and finally a generated
-`orgXXXXXXX' id via `org-w3ctr--get-reference'.
+when `:html-prefer-user-labels' is non-nil, and finally a deterministic
+`orgXXXXXXXX' id via `org-w3ctr--get-reference'.
 
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
 than headlines and targets (elements with `NAME' or `ID' still fall
-through to `orgXXXXXXX' when `:html-prefer-user-labels' is nil).
+through to `orgXXXXXXXX' when `:html-prefer-user-labels' is nil).
 Signal `org-w3ctr-error' if `CUSTOM_ID', `NAME', or `ID' fails
 `org-w3ctr--check-id'."
   (declare (ftype (function (t list &optional boolean) (or null string)))
@@ -2355,14 +2396,14 @@ Signal `org-w3ctr-error' if `CUSTOM_ID', `NAME', or `ID' fails
              (concat t--id-attr-prefix (t--check-id id "ID")))))
      ;; No explicit label and not a headline/target -> nil (named-only).
      ;; A NAME or ID still qualifies when `:html-prefer-user-labels' is
-     ;; nil, falling through to `orgXXXXXXX' so the element and link
+     ;; nil, falling through to `orgXXXXXXXX' so the element and link
      ;; sides stay in sync.
      ((and named-only
            (not (memq type '(headline radio-target target)))
            (not (org-element-property :name datum))
            (not (org-element-property :ID datum)))
       nil)
-     ;; Fallback: generate a random `orgXXXXXXX' reference.
+     ;; Fallback: generate a deterministic `orgXXXXXXXX' reference.
      (t (t--get-reference datum info)))))
 
 (defun t--element-id (element info &optional named-only)
@@ -5898,7 +5939,7 @@ the option is not a function or does not return a string."
 ;; - :html-inline-images           (`org-w3ctr-inline-images')
 ;; - :html-inline-image-rules      (`org-w3ctr-inline-image-rules')
 ;; - :html-extension               (`org-w3ctr-extension')
-;; - :html-honor-ox-external-links (`org-w3ctr-honor-ox-external-links')
+;; - :html-external-link-function (`org-w3ctr-external-link-function')
 
 ;; The "exactly one link" rule below fixes an upstream Org bug found
 ;; while refactoring `ox-html.el'; see
@@ -6098,39 +6139,59 @@ RAW-PATH unchanged."
         (concat (file-name-sans-extension raw-path) dot ext))
     raw-path))
 
+(defun t-external-link-default-function (type raw-path path option _info)
+  "Default resolver for cross-file links with a target fragment.
+
+TYPE is `file' or `id', RAW-PATH is the target Org file path, PATH is
+the converted HTML path, OPTION is the search option (for `file') or
+Org ID (for `id'), and INFO is the info plist.
+
+For a `file' link whose OPTION begins with \"#\", return PATH with
+OPTION appended.  For any other `file' search option or any cross-file
+`id' link, signal `org-w3ctr-error'."
+  (declare (ftype (function (symbol string string string list) string))
+           (important-return-value t))
+  (cond
+   ((and (eq type 'file) (string-prefix-p "#" option))
+    (concat path option))
+   ((eq type 'file)
+    (t-error
+     (concat "Cross-file link %s::%s requires a `#custom-id' fragment "
+             "or a custom `org-w3ctr-external-link-function'")
+     raw-path option))
+   (t
+    (t-error
+     (concat "Cross-file id: link %s (%s) requires a `#custom-id' file "
+             "link or a custom `org-w3ctr-external-link-function'")
+     option raw-path))))
+
 (defun t--link-path (link info)
   "Return the URL string for LINK under INFO.
 
 INFO is the info plist.  A file link keeps a relative path or becomes
 a \"file://\" URI (see `org-export-file-uri'), with its \".org\"
 extension rewritten to `:html-extension' (default \"html\") when
-requested, and any search option appended.  Other link types get their
-\"TYPE:\" prefix and URL encoding."
+requested; a search option is resolved through
+`:html-external-link-function'.  Other link types get their \"TYPE:\"
+prefix and URL encoding."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let ((type (org-element-property :type link))
         (raw-path (org-element-property :path link)))
     (if (not (string= "file" type))
         (url-encode-url (concat type ":" raw-path))
-      ;; Relative path resolution uses `org-publish-file-relative-name'
-      ;; (see the ox-publish non-goal in TODO.org); ox-html's
-      ;; `:html-link-home' / `:html-link-use-abs-url' rewriting is
-      ;; deliberately omitted.
-      (let* ((raw-path (org-publish-file-relative-name raw-path info))
+      ;; ox-html's `:html-link-home' / `:html-link-use-abs-url'
+      ;; rewriting is deliberately omitted.
+      (let* ((rel-path (org-export-file-relative-name-maybe
+                        raw-path (t--pget info :base-directory)))
              (path (t--link-org-files-as-html
-                    (org-export-file-uri raw-path) info))
+                    (org-export-file-uri rel-path) info))
              (option (org-element-property :search-option link)))
-        (cond
-         ((not option) path)
-         ((t--pget info :html-honor-ox-external-links)
-          ;; Compatibility mode: resolve via org-publish's :crossrefs
-          ;; cache, as ox-html does.
-          (concat path "#"
-                  (org-publish-resolve-external-link
-                   option (org-element-property :path link) t)))
-         ((string-prefix-p "#" option)
-          (concat path option))
-         (t path))))))
+        (if (not option)
+            path
+          (funcall (or (t--pget info :html-external-link-function)
+                       #'t-external-link-default-function)
+                   'file raw-path path option info))))))
 
 (defun t--link-radio (link desc info)
   "Transcode a radio target LINK with description DESC.
@@ -6145,22 +6206,6 @@ when nil) if the target was not exported."
       (format "<a href=\"#%s\">%s</a>"
               (t--encode-plain-text* (t--reference destination info))
               (or desc "")))))
-
-(defun t--link-to-file (destination id desc info)
-  "Transcode an ID link pointing to external file DESTINATION.
-
-DESTINATION is the target file path from `org-export-resolve-id-link'.
-ID is the raw `:path' of the link, prefixed with
-`org-w3ctr--id-attr-prefix' to form the fragment.  DESC is the link
-description, or nil (falling back to HTML-escaped DESTINATION).  INFO
-is the info plist."
-  (declare (ftype (function (string string (or null string) list) string))
-           (important-return-value t))
-  (let ((href (concat (t--link-org-files-as-html destination info)
-                      "#" t--id-attr-prefix id)))
-    (format "<a href=\"%s\">%s</a>"
-            (t--encode-plain-text* href)
-            (or desc (t--encode-plain-text destination)))))
 
 (defun t--link-to-headline (destination desc info)
   "Transcode a link to headline DESTINATION.
@@ -6207,18 +6252,18 @@ DESC is the link description, or nil.  INFO is the info plist."
     (pcase (org-element-type destination)
       (`plain-text
        ;; Cross-file id: link: destination is the target file path.
-       ;; In strict mode (honor-ox-external-links nil), reject it and ask
-       ;; the author to use CUSTOM_ID instead.
-       (if (t--pget info :html-honor-ox-external-links)
-           (t--link-to-file destination
-                            (org-element-property :path link)
-                            desc info)
-         (t-error
-          (concat "Cross-file id: link %S requires org-publish in "
-                  "compatibility mode.  Add a CUSTOM_ID to the target "
-                  "headline and link to it with [[file:other.org::#custom-id]]"
-                  ", or set `org-w3ctr-honor-ox-external-links' to non-nil.")
-          (org-element-property :raw-link link))))
+       ;; Delegate to `:html-external-link-function'.
+       (let* ((rel-path (org-export-file-relative-name-maybe
+                         destination (t--pget info :base-directory)))
+              (path (t--link-org-files-as-html
+                     (org-export-file-uri rel-path) info))
+              (href (funcall (or (t--pget info :html-external-link-function)
+                                 #'t-external-link-default-function)
+                             'id destination path
+                             (org-element-property :path link) info)))
+         (format "<a href=\"%s\">%s</a>"
+                 (t--encode-plain-text* href)
+                 (or desc (t--encode-plain-text destination)))))
       (`nil
        ;; Fuzzy link points nowhere.
        (format "<i>%s</i>"
@@ -8187,20 +8232,6 @@ VISIBLE-ONLY, BODY-ONLY, and EXT-PLIST are passed through to
          (org-export-use-babel t-use-babel))
     (org-export-to-file 'w3ctr file
       async subtreep visible-only body-only ext-plist)))
-
-;;;###autoload
-(defun t-publish-to-html (plist filename pub-dir)
-  "Publish an Org file to HTML.
-
-Like `org-html-publish-to-html', with `org-export-use-babel' bound
-to `org-w3ctr-use-babel'.  FILENAME is the Org file to publish,
-PLIST the project's property list, and PUB-DIR the publishing
-directory.  Return the output file name."
-  (let ((org-export-coding-system t-coding-system)
-        (org-export-use-babel t-use-babel))
-    (org-publish-org-to 'w3ctr filename
-                        (t--file-extension plist)
-                        plist pub-dir)))
 
 (provide 'ox-w3ctr)
 

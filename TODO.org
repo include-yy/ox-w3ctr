@@ -38,28 +38,6 @@ divergences to chart:
   gets =class="example"= only when the author supplies no attributes
   (the class positions the self-link and hosts the caption box).
 
-*** Deterministic IDs for unnamed elements                           :refs:
-
-With no explicit label, =t--reference= falls back to =t--get-reference=
-(vendored from =org-export-get-reference=), which mints an
-=orgXXXXXXX= id from a random number.  Four of the 57 corpus documents
-hold such ids (=verify-corpus= counts them in =refs=), and an anchor
-into one is not stable across exports.  Never diff raw export hashes
--- compare the normalized =norm= (see the verification skill).  Either
-require explicit =CUSTOM_ID=s on every referenced element, or derive a
-stable deterministic id in the back-end.
-
-*** Drop =ox-publish= & cross-file link resolution                   :link:
-
-Two coupled steps in dependency order:
-
-1. Replace =org-publish-file-relative-name=,
-   =org-publish-resolve-external-link=, and =org-publish-org-to= with
-   local implementations to drop the =ox-publish= dependency.
-2. Build cross-file link resolution on top: resolving
-   =[[file:other.org::*Heading]]= / =::#custom-id= to an anchor in the
-   target document, with a project-scoped persistent cache.
-
 ** Tier 2: Documentation
 
 Self-contained user-facing documentation; zero API risk.

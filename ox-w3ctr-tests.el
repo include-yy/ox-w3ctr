@@ -997,14 +997,14 @@ decoding returns the input."
   (let ((el-__ (t-get-element "#+attr__: [foo]\ntest" 'paragraph))
         (el-html (t-get-element "#+attr_html: :class foo\ntest" 'paragraph))
         (info (list :html-prefer-user-labels nil)))
-    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{7\\}\" class=\"foo\"\\'"
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
                         (t--element-attrs el-__ info)))
-    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{7\\}\" class=\"foo\"\\'"
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
                         (t--element-attrs el-html info))))
   (let* ((el (t-get-element "#+attr__: (id \"x\")\ntest" 'paragraph))
          (info (list :html-prefer-user-labels nil)))
     ($l (t--element-attrs el info) " id=\"x\"")
-    ($n (plist-get info :internal-references)))
+    ($n (t--pget info :html-reference-cache)))
   ;; Duplicate attributes signal `org-w3ctr-error'.
   ($e! (t--element-attrs
         (t-get-element "#+attr_html: :class a :class b\ntest" 'paragraph)
@@ -1223,79 +1223,96 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 ;;;; References
 
-(ert-deftest t--new-reference ()
-  "Tests for `org-w3ctr--new-reference'."
-  (let ((n (t--new-reference '((a . 7) (b . 8)))))
-    ($s (integerp n))
-    ($s (<= 0 n))
-    ($s (< n #x10000000))
-    ($nl n 7)
-    ($nl n 8))
-  (let ((n (t--new-reference nil)))
-    ($s (integerp n))
-    ($s (<= 0 n))
-    ($s (< n #x10000000))))
+(ert-deftest t--reference-key ()
+  "Tests for `org-w3ctr--reference-key'."
+  ;; Headline key includes the ancestor headline chain.
+  (with-temp-buffer
+    (insert "* A\n** Notes\n* B\n** Notes\n")
+    (org-mode)
+    (let* ((tree (org-element-parse-buffer))
+           (notes (org-element-map tree 'headline
+                    (lambda (h)
+                      (and (equal (org-element-property :raw-value h) "Notes")
+                           h)))))
+      ($l (length notes) 2)
+      ($l (t--reference-key (nth 0 notes)) "headline\0A\0Notes")
+      ($l (t--reference-key (nth 1 notes)) "headline\0B\0Notes")))
+  ;; Targets and radio-targets use their type and `:value'.
+  ($l (t--reference-key (t-get-element "<<中文>>" 'target)) "target\0中文")
+  ($l (t--reference-key (t-get-element "<<<中文>>>" 'radio-target))
+      "radio-target\0中文")
+  ;; Distinct paragraphs produce distinct keys.
+  ($nl (t--reference-key (t-get-element "hello" 'paragraph))
+       (t--reference-key (t-get-element "world" 'paragraph)))
+  ;; Src blocks include caption and value.
+  ($nl (t--reference-key
+        (t-get-element "#+caption: One\n#+begin_src text\nx\n#+end_src"
+                       'src-block))
+       (t--reference-key
+        (t-get-element "#+caption: Two\n#+begin_src text\nx\n#+end_src"
+                       'src-block))))
 
-(ert-deftest t--new-reference-collision ()
-  "A reference number already in use is drawn again.
-`org-w3ctr--new-reference' loops while the draw is taken; the test
-stubs `random' to hand back a taken number first and counts the draws."
-  (let ((draws 0)
-        (limits nil))
-    (cl-letf (((symbol-function 'random)
-               (lambda (&optional limit)
-                 (setq draws (1+ draws)
-                       limits (cons limit limits))
-                 (if (= draws 1) 7 9))))
-      ($l (t--new-reference '((a . 7) (b . 8))) 9)
-      ($l draws 2)
-      ;; the draw bound is #x10000000 exactly -- the range check on
-      ;; real draws only catches a wrong one probabilistically
-      ($l limits '(#x10000000 #x10000000)))))
-
-(ert-deftest t--format-reference ()
-  "Tests for `org-w3ctr--format-reference'."
-  ($l (t--format-reference 0) "org0000000")
-  ($l (t--format-reference 1) "org0000001")
-  ($l (t--format-reference #x1234567) "org1234567")
-  ($l (t--format-reference #xabcdef) "org0abcdef")
-  ;; the largest legal draw, filling the width exactly
-  ($l (t--format-reference #xfffffff) "orgfffffff"))
+(ert-deftest t--hash-reference ()
+  "Tests for `org-w3ctr--hash-reference'."
+  (let ((h0 (t--hash-reference "headline\0Intro" 0))
+        (h1 (t--hash-reference "headline\0Intro" 1)))
+    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" h0))
+    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" h1))
+    ;; Deterministic for the same key and salt.
+    ($l (t--hash-reference "headline\0Intro" 0) h0)
+    ;; Salting changes the hash.
+    ($nl h0 h1))
+  ;; Non-ASCII keys are UTF-8 encoded without error.
+  ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
+                      (t--hash-reference "target\0中文目标" 0))))
 
 (ert-deftest t--get-reference ()
   "Tests for `org-w3ctr--get-reference'."
-  ;; Stub `random' with an increasing counter: every draw is distinct,
-  ;; so two references cannot coincide by chance and the per-INFO
-  ;; assertion below cannot flake on a collision.
-  (let* ((draw -1)
-         (para (t-get-element "hello" 'paragraph))
-         (other (t-get-element "world" 'paragraph))
-         (info (list :foo 1)))
-    (cl-letf (((symbol-function 'random)
-               (lambda (&optional _limit) (setq draw (1+ draw)))))
-      (let ((ref (t--get-reference para info)))
-        ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'" ref))
-        ;; Same DATUM + same INFO -> same reference (cached).
-        ($l (t--get-reference para info) ref)
-        ;; The cache records the reference string for DATUM.
-        ($s (assoc ref (t--pget info :internal-references))))
-      ;; A different datum gets a different reference.
-      ($nl (t--get-reference para info) (t--get-reference other info))
-      ;; The cache is per-INFO: the same datum draws afresh in a fresh
-      ;; INFO; the stubbed draws guarantee the two references differ.
-      ($nl (t--get-reference para info) (t--get-reference para (list :foo 1)))
-      ;; The search cells are cached as (CELL . NUMBER), the shape
-      ;; `org-export-get-reference' reads; the number formats back to the
-      ;; datum's reference.  Only named elements have cells, and each
-      ;; call builds fresh ones, so look the cell up with `assoc'.
-      (let* ((named (t-get-element "#+name: x\nhello" 'paragraph))
-             (ref2 (t--get-reference named info))
-             (cells (org-export-search-cells named)))
-        ($s cells)
-        (dolist (cell cells)
-          (let ((entry (assoc cell (t--pget info :internal-references))))
-            ($s entry)
-            ($l (t--format-reference (cdr entry)) ref2)))))))
+  (let ((para (t-get-element "hello" 'paragraph))
+        (other (t-get-element "world" 'paragraph))
+        (info (list :foo 1)))
+    (let ((ref (t--get-reference para info)))
+      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" ref))
+      ;; Same DATUM + same INFO -> same reference (cached).
+      ($l (t--get-reference para info) ref)
+      ;; The cache records both datum->id and id->t.
+      (let ((cache (t--pget info :html-reference-cache)))
+        ($s (consp cache))
+        ($l (gethash para (car cache)) ref)
+        ($s (gethash ref (cdr cache))))
+      ;; Deterministic across exports: a fresh INFO produces the same id.
+      ($l (t--get-reference para (list :foo 1)) ref))
+    ;; A different datum gets a different reference.
+    ($nl (t--get-reference para info) (t--get-reference other info)))
+  ;; Duplicate identical elements in the same INFO are disambiguated by salt.
+  (let* ((p1 (t-get-element "same" 'paragraph))
+         (p2 (t-get-element "same" 'paragraph))
+         (info (list :foo 1))
+         (id1 (t--get-reference p1 info))
+         (id2 (t--get-reference p2 info))
+         (key (t--reference-key p1)))
+    ($nl id1 id2)
+    ($l id1 (t--hash-reference key 0))
+    ($l id2 (t--hash-reference key 1))
+    ;; Subsequent lookups stay cached.
+    ($l (t--get-reference p1 info) id1)
+    ($l (t--get-reference p2 info) id2)))
+
+(ert-deftest t--get-reference-deterministic-export ()
+  "Two full exports of unnamed elements produce byte-identical HTML."
+  (let* ((src ($c "* A\n** Notes\n* B\n** Notes\n"
+                  "** Notes\n<<中文目标>> [[中文目标][link]]\n"))
+         (out1 (org-export-string-as src 'w3ctr t))
+         (out2 (org-export-string-as src 'w3ctr t)))
+    ($l out1 out2)
+    ;; All three "Notes" headings got distinct orgXXXXXXXX ids.
+    (let ((ids nil)
+          (pos 0))
+      (while (string-match "id=\"\\(org[0-9a-f]\\{8\\}\\)\"" out1 pos)
+        (push (match-string 1 out1) ids)
+        (setq pos (match-end 0)))
+      ($s (>= (length ids) 6))
+      ($l (length ids) (length (delete-dups (copy-sequence ids)))))))
 
 (ert-deftest t--target-reference ()
   "Tests for `org-w3ctr--target-reference'."
@@ -1356,7 +1373,7 @@ stubs `random' to hand back a taken number first and counts the draws."
             '(org-w3ctr-error "Invalid NAME value: \"a b\""))
       ;; With prefer-user-labels=nil, NAME is not used as the HTML id
       ;; and falls through to a generated reference.
-      ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                           (t--reference para no-labels))))
     (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a\"b\n:END:"
                             'headline)))
@@ -1368,21 +1385,21 @@ stubs `random' to hand back a taken number first and counts the draws."
     ;; a target's value is the reference when identifier-shaped, and
     ;; falls back to a generated reference otherwise
     ($l (t--reference (t-get-element "<<foo>>" 'target) no-labels) "foo")
-    ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                         (t--reference (t-get-element "<<123>>" 'target)
                                       no-labels)))
     ;; NAME with prefer-user-labels=t (paragraph, since #+name: does not
     ;; set :name on headlines).
     (let ((para (t-get-element "#+name: my-name\nhello" 'paragraph)))
       ($l (t--reference para with-labels) "my-name")
-      ;; NAME with prefer-user-labels=nil -> falls through to random.
-      ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+      ;; NAME with prefer-user-labels=nil -> falls through to deterministic hash.
+      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                           (t--reference para no-labels))))
     ;; ID property with prefer-user-labels=t -> the "ID-" prefix.
     (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: my-uid\n:END:" 'headline)))
       ($l (t--reference h with-labels) "ID-my-uid")
-      ;; ID with prefer-user-labels=nil -> falls through to random.
-      ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+      ;; ID with prefer-user-labels=nil -> falls through to deterministic hash.
+      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                           (t--reference h no-labels))))
     ;; named-only + no name + not headline -> nil (regardless of
     ;; prefer-user-labels).
@@ -1396,16 +1413,16 @@ stubs `random' to hand back a taken number first and counts the draws."
           (info (list :html-prefer-user-labels nil)))
       ($l (t--reference para with-labels t) "my-name")
       (let ((ref (t--reference para info t)))
-        ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'" ref))
+        ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" ref))
         ($l (t--reference para info) ref)))
     ;; named-only + :ID on a non-headline element also qualifies.
     (let ((para '(paragraph (:ID "p-uid")))
           (info (list :html-prefer-user-labels nil)))
       ($l (t--reference para with-labels t) "ID-p-uid")
-      ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+      ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                           (t--reference para info t))))
     ;; headlines, radio targets and targets are exempt from named-only
-    ($s (string-match-p "\\`org[0-9a-f]\\{7\\}\\'"
+    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
                         (t--reference (t-get-element "* H" 'headline)
                                       no-labels t)))
     ($l (t--reference (t-get-element "<<foo>>" 'target) no-labels t) "foo")
@@ -1441,7 +1458,7 @@ stubs `random' to hand back a taken number first and counts the draws."
                           'example-block)
            fresh)
           "x")
-      ($n (plist-get fresh :internal-references)))
+      ($n (t--pget fresh :html-reference-cache)))
     ;; ... while `:attr__' without `(id ...)' falls back to the
     ;; reference and still shadows `:attr_html'.
     ($l (t--element-id
@@ -1521,7 +1538,7 @@ stubs `random' to hand back a taken number first and counts the draws."
         "ex1"))
   ;; Without a name (and NAMED-ONLY nil) the reference is generated.
   ($s (string-match-p
-       "\\`org[0-9a-f]\\{7\\}\\'"
+       "\\`org[0-9a-f]\\{8\\}\\'"
        (t--element-id
         (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
         (list :html-prefer-user-labels nil)))))
@@ -7563,33 +7580,48 @@ COUNTER, a cons cell, has its car incremented on every call."
        "foo.org" '(:html-link-org-files-as-html nil :html-extension "html"))
       "foo.org"))
 
+(ert-deftest t-external-link-default-function ()
+  "Tests for `org-w3ctr-external-link-default-function'."
+  ;; `#custom-id' fragments on file links are appended directly.
+  ($l (t-external-link-default-function 'file "other.org" "other.html"
+                                        "#cid" nil)
+      "other.html#cid")
+  ;; Non-`#' search options on file links signal `org-w3ctr-error'.
+  (dolist (opt '("*Heading" "fuzzy"))
+    ($e! (t-external-link-default-function 'file "other.org" "other.html"
+                                           opt nil)
+         'org-w3ctr-error))
+  ;; Cross-file id: links signal `org-w3ctr-error'.
+  ($e! (t-external-link-default-function 'id "other.org" "other.html"
+                                         "xyz" nil)
+       'org-w3ctr-error))
+
 (ert-deftest t--link-path ()
   "Tests for `org-w3ctr--link-path'."
-  (let ((strict (list :html-honor-ox-external-links nil
-                      :html-link-org-files-as-html t :html-extension "html"))
-        (compat (list :html-honor-ox-external-links t
-                      :html-link-org-files-as-html t :html-extension "html")))
+  (let ((default (list :html-link-org-files-as-html t :html-extension "html")))
     ;; No search option: the path is returned unchanged.
-    ($l (t--link-path (t-get-element "[[file:other.org]]" 'link) strict)
+    ($l (t--link-path (t-get-element "[[file:other.org]]" 'link) default)
         "other.html")
-    ;; Strict mode: #custom-id -> direct fragment.
-    ($l (t--link-path (t-get-element "[[file:other.org::#cid]]" 'link) strict)
+    ;; Default resolver: #custom-id -> direct fragment.
+    ($l (t--link-path (t-get-element "[[file:other.org::#cid]]" 'link) default)
         "other.html#cid")
-    ;; Non-`#' search options (*heading, fuzzy, etc.) are ignored when
-    ;; `:html-honor-ox-external-links' is nil.
+    ;; Default resolver rejects non-`#' search options.
     (dolist (opt '("*heading" "fuzzy"))
-      ($l (t--link-path
-           (t-get-element (format "[[file:other.org::%s]]" opt) 'link) strict)
-          "other.html"))
-    ;; Compatibility mode resolves through org-publish.
-    (cl-letf (((symbol-function 'org-publish-resolve-external-link)
-               (lambda (option path &optional _prefer)
-                 ($l option "*heading")
-                 ($l path "other.org")
-                 "FRAG")))
+      ($e! (t--link-path
+            (t-get-element (format "[[file:other.org::%s]]" opt) 'link) default)
+           'org-w3ctr-error))
+    ;; Custom `:html-external-link-function' receives all five arguments.
+    (let* ((seen nil)
+           (custom (list :html-link-org-files-as-html t
+                         :html-extension "html"
+                         :html-external-link-function
+                         (lambda (type raw path opt _info)
+                           (setq seen (list type raw path opt))
+                           (concat path "#resolved")))))
       ($l (t--link-path (t-get-element "[[file:other.org::*heading]]" 'link)
-                        compat)
-          "other.html#FRAG")))
+                        custom)
+          "other.html#resolved")
+      ($l seen '(file "other.org" "other.html" "*heading"))))
   ;; Non-file links get their protocol prefix and URL encoding.
   ($l (t--link-path (t-get-element "[[https://example.com/a b]]" 'link) nil)
       "https://example.com/a%20b"))
@@ -7613,16 +7645,6 @@ COUNTER, a cons cell, has its car incremented on every call."
               "* Hidden :noexport:\n<<<r>>>\n* Shown\nSee r here."
               'w3ctr t)))
     ($s (string-match-p "<p>See r here\\.</p>" out))))
-
-(ert-deftest t--link-to-file ()
-  "Tests for `org-w3ctr--link-to-file'."
-  (let ((info (list :html-link-org-files-as-html t :html-extension "html")))
-    ($l (t--link-to-file "other.org" "xyz" "desc" info)
-        "<a href=\"other.html#ID-xyz\">desc</a>")
-    ($l (t--link-to-file "other.org" "xyz" nil info)
-        "<a href=\"other.html#ID-xyz\">other.org</a>")
-    ($l (t--link-to-file "a\"&b.org" "x\"y" nil info)
-        "<a href=\"a&quot;&amp;b.html#ID-x&quot;y\">a\"&amp;b.org</a>")))
 
 (ert-deftest t--link-to-headline ()
   "Tests for `org-w3ctr--link-to-headline'."
@@ -7687,18 +7709,24 @@ COUNTER, a cons cell, has its car incremented on every call."
 (ert-deftest t--link-dispatch ()
   "Tests for `org-w3ctr--link-dispatch'."
   (let ((link (t-get-element "[[id:xyz]]" 'link)))
-    ;; Strict mode rejects a cross-file id: link.
+    ;; Default resolver rejects a cross-file id: link.
     ($e! (t--link-dispatch link nil
-                           (list :html-honor-ox-external-links nil
-                                 :id-alist '(("xyz" . "other.org"))))
+                           (list :id-alist '(("xyz" . "other.org"))))
          'org-w3ctr-error)
-    ;; Compatibility mode builds the ID- fragment via org-w3ctr--link-to-file.
-    ($l (t--link-dispatch link "desc"
-                          (list :html-honor-ox-external-links t
-                                :html-link-org-files-as-html t
-                                :html-extension "html"
-                                :id-alist '(("xyz" . "other.org"))))
-        "<a href=\"other.html#ID-xyz\">desc</a>"))
+    ;; Custom `:html-external-link-function' resolves cross-file id: links.
+    (let* ((seen nil)
+           (info (list :html-link-org-files-as-html t
+                       :html-extension "html"
+                       :id-alist '(("xyz" . "other.org"))
+                       :html-external-link-function
+                       (lambda (type raw path opt _info)
+                         (setq seen (list type raw path opt))
+                         (concat path "#ID-" opt)))))
+      ($l (t--link-dispatch link "desc" info)
+          "<a href=\"other.html#ID-xyz\">desc</a>")
+      ($l seen '(id "other.org" "other.html" "xyz"))
+      ($l (t--link-dispatch link nil info)
+          "<a href=\"other.html#ID-xyz\">other.org</a>")))
   ;; Unresolved nil destination emits italicized text (matching ox-html).
   (cl-letf (((symbol-function 'org-export-resolve-fuzzy-link)
              (lambda (_l _i) nil)))
