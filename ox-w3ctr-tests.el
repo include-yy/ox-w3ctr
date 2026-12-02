@@ -1331,130 +1331,70 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
 
 (ert-deftest t--element-id ()
   "Tests for `org-w3ctr--element-id'."
-  ;; The reference is the name.
-  ($l (t--element-id
-       (t-get-element "#+name: nm\n#+begin_example\nx\n#+end_example"
-                      'example-block)
-       (list :foo 1))
-      "nm")
-  ;; An explicit id in `:attr__' wins over the reference (case-insensitive,
-  ;; concatenating multiple parts) and short-circuits `org-w3ctr--reference'.
-  ($l (t--element-id
-       (t-get-element ($c "#+name: nm\n#+attr__: (id custom)\n"
-                          "#+begin_example\nx\n#+end_example")
-                      'example-block)
-       (list :foo 1))
-      "custom")
-  ($l (t--element-id
-       (t-get-element ($c "#+name: a b\n#+attr__: (ID foo - bar)\n"
-                          "#+begin_example\nx\n#+end_example")
-                      'example-block)
-       (list :foo 1))
-      "foo-bar")
-  (let ((fresh (list :foo 1))
-        (el (t-get-element "#+attr__: (id x)\n#+begin_example\nx\n#+end_example"
-                           'example-block)))
-    ($l (t--element-id el fresh) "x")
-    ;; Explicit id is registered in the reference cache under its own value.
-    ($l (gethash el (car (t--pget fresh :html-reference-cache))) "x")
-    ;; A second element claiming the same explicit id signals an error.
-    ($e!l (t--element-id
-           (t-get-element "#+attr__: (id x)\n#+begin_example\ny\n#+end_example"
-                          'example-block)
-           fresh)
-          '(org-w3ctr-error "Duplicate HTML id \"x\"")))
-  ;; ... while `:attr__' without `(id ...)' falls back to the
-  ;; reference and still shadows `:attr_html'.
-  ($l (t--element-id
-       (t-get-element ($c "#+name: nm\n#+attr__: [foo]\n"
-                          "#+attr_html: :id ignored\n"
-                          "#+begin_example\nx\n#+end_example")
-                      'example-block)
-       (list :foo 1))
-      "nm")
-  ;; `(id nil)' in `:attr__' suppresses the id; boolean/empty/invalid ids signal.
-  (let ((info (list :foo 1)))
-    ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr__: (id nil)\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info))
+  (let* ((id-of (lambda (src type &optional named-only)
+                  (t--element-id (t-get-element src type)
+                                 (list :dummy 1) named-only)))
+         (ex (lambda (hdr &optional named-only)
+               (funcall id-of
+                        ($c hdr "#+begin_example\nx\n#+end_example")
+                        'example-block named-only))))
+    ;; The reference is the name.
+    ($l (funcall ex "#+name: nm\n") "nm")
+    ;; An explicit id in `:attr__' wins over the reference (case-insensitive,
+    ;; concatenating multiple parts) and short-circuits `org-w3ctr--reference'.
+    ($l (funcall ex "#+name: nm\n#+attr__: (id custom)\n") "custom")
+    ($l (funcall ex "#+name: a b\n#+attr__: (ID foo - bar)\n") "foo-bar")
+    ;; Explicit id is registered in the cache; a duplicate signals an error.
+    (let ((fresh (list :dummy 1))
+          (el (t-get-element
+               "#+attr__: (id x)\n#+begin_example\nx\n#+end_example"
+               'example-block)))
+      ($l (t--element-id el fresh) "x")
+      ($l (gethash el (car (t--pget fresh :html-reference-cache))) "x")
+      ($e!l (t--element-id
+             (t-get-element
+              "#+attr__: (id x)\n#+begin_example\ny\n#+end_example"
+              'example-block)
+             fresh)
+            '(org-w3ctr-error "Duplicate HTML id \"x\"")))
+    ;; `:attr__' without `(id ...)' falls back to the reference and still
+    ;; shadows `:attr_html'.
+    ($l (funcall ex "#+name: nm\n#+attr__: [foo]\n#+attr_html: :id ignored\n")
+        "nm")
+    ;; `(id nil)' suppresses the id; boolean, empty, or invalid ids signal.
+    ($n (funcall ex "#+name: nm\n#+attr__: (id nil)\n"))
     (dolist (attr '("(id)" "id" "(id \"\")" "(id \"  \")" "(id \"a b\")"))
-      ($e! (t--element-id
-            (t-get-element ($c "#+name: nm\n#+attr__: " attr "\n"
-                               "#+begin_example\nx\n#+end_example")
-                           'example-block)
-            info)
+      ($e! (funcall ex ($c "#+name: nm\n#+attr__: " attr "\n"))
            'org-w3ctr-error))
-    ;; An explicit `:id' in `:attr_html' wins over the reference; nil/`:id'
-    ;; suppresses it, and an empty string signals.
-    ($l (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr_html: :id custom\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info)
-        "custom")
-    ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr_html: :id\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info))
-    ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr_html: :id nil\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info))
-    ($e! (t--element-id
-          (t-get-element ($c "#+name: nm\n#+attr_html: :id \"\"\n"
-                             "#+begin_example\nx\n#+end_example")
-                         'example-block)
-          info)
-         'org-w3ctr-error)
+    ;; Explicit `:id' in `:attr_html' wins; `:id' / `:id nil' suppresses it;
+    ;; an empty string signals.
+    ($l (funcall ex "#+name: nm\n#+attr_html: :id custom\n") "custom")
+    ($n (funcall ex "#+name: nm\n#+attr_html: :id\n"))
+    ($n (funcall ex "#+name: nm\n#+attr_html: :id nil\n"))
+    ($e! (funcall ex "#+name: nm\n#+attr_html: :id \"\"\n") 'org-w3ctr-error)
     ;; Elements whose transcoders never emit an id return nil.
-    ($n (t--element-id
-         (t-get-element "#+name: e\n#+begin_export html\nx\n#+end_export"
-                        'export-block)
-         info))
-    ($n (t--element-id
-         (t-get-element "#+name: l\n\\begin{equation}\nx\n\\end{equation}"
-                        'latex-environment)
-         info))
-    ($n (t--element-id
-         (t-get-element "#+name: d\n#+begin: foo\nx\n#+end:" 'dynamic-block)
-         info))
-    ($n (t--element-id
-         (t-get-element "#+name: k\n#+html: <hr>" 'keyword)
-         info))
-    ($n (t--element-id '(table (:type table.el :name "tbl")) info))
-    ($l (t--element-id '(table (:type org :name "tbl")) info) "tbl")
+    ($n (funcall id-of "#+name: e\n#+begin_export html\nx\n#+end_export"
+                 'export-block))
+    ($n (funcall id-of "#+name: l\n\\begin{equation}\nx\n\\end{equation}"
+                 'latex-environment))
+    ($n (funcall id-of "#+name: d\n#+begin: foo\nx\n#+end:" 'dynamic-block))
+    ($n (funcall id-of "#+name: k\n#+html: <hr>" 'keyword))
+    ($n (t--element-id '(table (:type table.el :name "tbl")) (list :dummy 1)))
+    ($l (t--element-id '(table (:type org :name "tbl")) (list :dummy 1)) "tbl")
     ;; Headlines and targets delegate directly to `org-w3ctr--reference',
     ;; ignoring any `:attr__' / `:attr_html'.
-    ($l (t--element-id
-         '(headline (:CUSTOM_ID "cid" :attr__ ("(id ignored)"))) info)
+    ($l (t--element-id '(headline (:CUSTOM_ID "cid" :attr__ ("(id ignored)")))
+                       (list :dummy 1))
         "cid")
-    ($l (t--element-id
-         (t-get-element "* H\n:PROPERTIES:\n:CUSTOM_ID: cid2\n:END:" 'headline)
-         info)
+    ($l (funcall id-of "* H\n:PROPERTIES:\n:CUSTOM_ID: cid2\n:END:" 'headline)
         "cid2")
-    ($l (t--element-id (t-get-element "<<tgt>>" 'target) info) "tgt")
-    ($l (t--element-id (t-get-element "<<<rtgt>>>" 'radio-target) info)
-        "rtgt")
-    ;; NAMED-ONLY: anonymous element without explicit id returns nil,
-    ;; while an explicit id attribute still wins.
-    ($n (t--element-id
-         (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
-         info t))
-    ($l (t--element-id
-         (t-get-element "#+attr__: (id ex1)\n#+begin_example\nx\n#+end_example"
-                        'example-block)
-         info t)
-        "ex1"))
-  ;; Without a name (and NAMED-ONLY nil) the reference is generated.
-  ($s (string-match-p
-       "\\`org[0-9a-f]\\{8\\}\\'"
-       (t--element-id
-        (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
-        (list :dummy 1)))))
+    ($l (funcall id-of "<<tgt>>" 'target) "tgt")
+    ($l (funcall id-of "<<<rtgt>>>" 'radio-target) "rtgt")
+    ;; NAMED-ONLY: anonymous element without explicit id returns nil; with
+    ;; NAMED-ONLY nil it receives a generated hash id.
+    ($n (funcall ex "" t))
+    ($l (funcall ex "#+attr__: (id ex1)\n" t) "ex1")
+    ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" (funcall ex "")))))
 
 (ert-deftest t--element-id-matches-transcoders ()
   "Drift check: `org-w3ctr--element-id' agrees with every block transcoder.
@@ -1463,30 +1403,29 @@ with `#+name: probe-id', and `org-w3ctr--element-id' must predict whether
 `id=\"probe-id\"' actually appears in the HTML.  Any new backend transcoder
 must be classified here so the exclusion list cannot drift silently."
   (let* ((samples
-          '((center-block      . "#+name: probe-id\n#+begin_center\nx\n#+end_center")
-            (drawer            . "#+name: probe-id\n:D:\nx\n:END:")
-            (dynamic-block     . "#+name: probe-id\n#+begin: foo\nx\n#+end:")
-            (example-block     . "#+name: probe-id\n#+begin_example\nx\n#+end_example")
-            (export-block      . "#+name: probe-id\n#+begin_export html\n<p>x</p>\n#+end_export")
-            (fixed-width       . "#+name: probe-id\n: x")
-            (horizontal-rule   . "#+name: probe-id\n-----")
-            (keyword           . "#+name: probe-id\n#+html: <hr>")
-            (latex-environment . "#+name: probe-id\n\\begin{equation}\nx=1\n\\end{equation}")
-            (paragraph         . "#+name: probe-id\nx")
-            (plain-list        . "#+name: probe-id\n- x")
-            (quote-block       . "#+name: probe-id\n#+begin_quote\nx\n#+end_quote")
-            (special-block     . "#+name: probe-id\n#+begin_note\nx\n#+end_note")
-            (src-block         . "#+name: probe-id\n#+begin_src text\nx\n#+end_src")
-            (table             . "#+name: probe-id\n| a |")
-            (verse-block       . "#+name: probe-id\n#+begin_verse\nx\n#+end_verse")))
-         ;; Non-nameable structural nodes, special-id nodes, and inline objects.
+          '((center-block . "#+begin_center\nx\n#+end_center")
+            (drawer . ":D:\nx\n:END:")
+            (dynamic-block . "#+begin: foo\nx\n#+end:")
+            (example-block . "#+begin_example\nx\n#+end_example")
+            (export-block . "#+begin_export html\n<p>x</p>\n#+end_export")
+            (fixed-width . ": x")
+            (horizontal-rule . "-----")
+            (keyword . "#+html: <hr>")
+            (latex-environment . "\\begin{equation}\nx=1\n\\end{equation}")
+            (paragraph . "x")
+            (plain-list . "- x")
+            (quote-block . "#+begin_quote\nx\n#+end_quote")
+            (special-block . "#+begin_note\nx\n#+end_note")
+            (src-block . "#+begin_src text\nx\n#+end_src")
+            (table . "| a |")
+            (verse-block . "#+begin_verse\nx\n#+end_verse")))
          (non-samples
-          '(headline target radio-target section item table-row table-cell
-                     inner-template template
-                     bold code entity export-snippet footnote-reference
-                     inline-src-block italic latex-fragment line-break link
-                     plain-text statistics-cookie strike-through subscript
-                     superscript timestamp underline verbatim))
+          '(;; Structural, special-id, and inline types.
+            headline target radio-target section item table-row table-cell
+            inner-template template
+            bold code entity export-snippet footnote-reference inline-src-block
+            italic latex-fragment line-break link plain-text statistics-cookie
+            strike-through subscript superscript timestamp underline verbatim))
          (backend-types (mapcar #'car (org-export-backend-transcoders
                                        (org-export-get-backend 'w3ctr))))
          (classified (append (mapcar #'car samples) non-samples)))
@@ -1495,8 +1434,9 @@ must be classified here so the exclusion list cannot drift silently."
     ($n (cl-set-difference classified backend-types))
     ;; For each nameable element, predicted id presence matches exported HTML.
     (let ((opts '(:with-drawers t :with-latex verbatim)))
-      (pcase-dolist (`(,type . ,src) samples)
-        (let* ((el (t-get-element src type))
+      (pcase-dolist (`(,type . ,body) samples)
+        (let* ((src ($c "#+name: probe-id\n" body))
+               (el (t-get-element src type))
                (predicted (equal (t--element-id el (list :dummy 1) t)
                                  "probe-id"))
                (html (org-export-string-as src 'w3ctr t opts))
