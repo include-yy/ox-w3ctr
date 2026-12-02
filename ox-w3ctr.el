@@ -1680,6 +1680,9 @@ from the cache and may differ from `plist-get'."
   (define-inline t--pput (info prop value)
     "Set PROP to VALUE in INFO and return VALUE.
 
+INFO must be a non-empty plist (for uncached keys, `plist-put' mutates
+the cons cells of INFO in place and discards its return value).
+
 When `org-w3ctr--oinfo-cache-p' is non-nil and PROP is in
 `org-w3ctr--oinfo-cache-props', store VALUE in that key's oclosure
 without modifying INFO (so Org and `plist-get' still see the old
@@ -2042,12 +2045,12 @@ empty."
 ;;;; File
 
 (defun t--load-file (file)
-  "Read the entire contents of FILE into a string, verbatim.
+  "Read the entire contents of FILE into a string.
 
 Signal `org-w3ctr-error' if FILE is not readable or is a directory.
-FILE is decoded as UTF-8 regardless of the locale coding system, so
-the same file reads identically on every machine; nothing is added or
-removed."
+FILE is decoded as UTF-8 (with standard line-ending conversion)
+regardless of the locale coding system, without adding or trimming
+surrounding content."
   (declare (ftype (function (string) string))
            (important-return-value t))
   (unless (and (file-readable-p file) (not (file-directory-p file)))
