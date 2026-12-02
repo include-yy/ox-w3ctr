@@ -2493,6 +2493,9 @@ non-blank caption if present, or the drawer name otherwise.  Accept
 drawers get an automatic id."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
+  ;; The drawer name goes into <summary> verbatim: `org-drawer-regexp'
+  ;; restricts it to word characters, `-' and `_', so it cannot hold
+  ;; HTML-special characters.
   (let* ((caption (org-export-get-caption drawer))
          (summary (or (and caption (t--nw-p (org-export-data caption info)))
                       (org-element-property :drawer-name drawer))))

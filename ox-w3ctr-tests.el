@@ -1934,7 +1934,17 @@ int a = 1;</code></p>\n</details>")
      ("#+caption: \n:test:\n:end:"
       "<details><summary>test</summary></details>")
      ("#+caption:         \t\n:test:\n:end:"
-      "<details><summary>test</summary></details>"))))
+      "<details><summary>test</summary></details>")))
+  ;; The name goes into <summary> verbatim, safe only while Org's
+  ;; drawer grammar (`org-drawer-regexp') admits word characters, `-'
+  ;; and `_' alone.  If Org ever widens that charset, these assertions
+  ;; go red and the name needs escaping.
+  (dolist (bad '("a&b" "<b>" "a\"b" "a'b" "a b"))
+    ($n (t-get-element (format ":%s:\nx\n:end:" bad) 'drawer)))
+  (dolist (ok '("a-b_9" "中文"))
+    ($l (org-element-property
+         :drawer-name (t-get-element (format ":%s:\nx\n:end:" ok) 'drawer))
+        ok)))
 
 ;;;; Dynamic Block
 
