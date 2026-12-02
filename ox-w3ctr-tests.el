@@ -959,7 +959,7 @@ decoding returns the input."
   "Tests for `org-w3ctr--format-ir-attrs'."
   (let ((named (t-get-element "#+name: 1\ntest" 'paragraph))
         (plain (t-get-element "test" 'paragraph))
-        (info '(:html-prefer-user-labels t)))
+        (info (list :dummy 1)))
     ;; A named element gets its id first; NAMED-ONLY t allows that.
     ($l (t--format-ir-attrs '(("class" . "a")) named info t)
         " id=\"1\" class=\"a\"")
@@ -1004,8 +1004,7 @@ decoding returns the input."
      ("#+name: 1\n#+attr_html: :id 2 :class data two\ntest"
       " id=\"2\" class=\"data two\"")
      ("#+name: 1\n#+attr__: (id 2)\n#+attr_html: :id 3\ntest"
-      " id=\"2\""))
-   nil '(:html-prefer-user-labels t))
+      " id=\"2\"")))
   ;; named-only = nil mints an id on both branches; explicit id skips it.
   (let ((el-__ (t-get-element "#+attr__: [foo]\ntest" 'paragraph))
         (el-html (t-get-element "#+attr_html: :class foo\ntest" 'paragraph))
@@ -1435,7 +1434,7 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
        "\\`org[0-9a-f]\\{8\\}\\'"
        (t--element-id
         (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
-        (list :html-prefer-user-labels nil)))))
+        (list :dummy 1)))))
 
 (ert-deftest t--block-self-link ()
   "Tests for `org-w3ctr--block-self-link'."
@@ -1771,7 +1770,7 @@ versa (excluding the test-only `echo' and `add' methods)."
       "<div id=\"my-block\" style=\"text-align:center;\">\n<p>hello</p>\n</div>")
      ("#+name: my-block\n#+attr__: [box]\n#+begin_center\nhello\n#+end_center"
       "<div id=\"my-block\" class=\"box\">\n<p>hello</p>\n</div>"))
-   t '(:html-prefer-user-labels t)))
+   t))
 
 ;;;; Drawer
 
@@ -2250,8 +2249,7 @@ int a = 1;</code></p>\n</details>")
       "<ul class=\"foo\">\n<li>x</li>\n</ul>")
      ("1. 123\n   - 2 3 4"
       "<ol>\n<li>123\n<ul>\n<li>2 3 4</li>\n</ul></li>\n</ol>"
-      "<ul>\n<li>2 3 4</li>\n</ul>"))
-   nil '(:html-prefer-user-labels t))
+      "<ul>\n<li>2 3 4</li>\n</ul>")))
   ;; nil CONTENTS (e.g. from `org-export-with-backend') is empty.
   ($l (t-plain-list (t-get-element "- 123" 'plain-list)
                     nil nil)
@@ -2278,13 +2276,10 @@ int a = 1;</code></p>\n</details>")
       "<blockquote>\n\n</blockquote>")
      ;; captions are dropped
      ("#+caption: A quote\n#+begin_quote\n456\n#+end_quote"
-      "<blockquote>\n<p>456</p>\n</blockquote>")))
-  ;; a name becomes an id when `:html-prefer-user-labels' is on
-  (t-check-element-values
-   #'t-quote-block
-   '(("#+name: quote\n#+begin_quote\n456\n#+end_quote"
-      "<blockquote id=\"quote\">\n<p>456</p>\n</blockquote>"))
-   nil '(:html-prefer-user-labels t)))
+      "<blockquote>\n<p>456</p>\n</blockquote>")
+     ;; a named block gets its name as id
+     ("#+name: quote\n#+begin_quote\n456\n#+end_quote"
+      "<blockquote id=\"quote\">\n<p>456</p>\n</blockquote>"))))
 
 ;;;; Special Block
 
@@ -2345,8 +2340,7 @@ int a = 1;</code></p>\n</details>")
            "#+begin_note\nhi\n#+end_note")
       "<div class=\"note\">\n<p>hi</p>\n</div>")
      ("#+name: f1\n#+begin_foo\nhello\n#+end_foo"
-      "<div id=\"f1\" class=\"foo\">\n<p>hello</p>\n</div>"))
-   nil '(:html-prefer-user-labels t)))
+      "<div id=\"f1\" class=\"foo\">\n<p>hello</p>\n</div>"))))
 
 (ert-deftest t--custom-element-name-p ()
   "Tests for `org-w3ctr--custom-element-name-p'."
@@ -3425,7 +3419,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      ("#+caption: Cap\n: 1" "<pre>\n1\n</pre>")
      ;; a blank value keeps its spaces, id attached
      ("#+name: t\n:  " "<pre id=\"t\"> </pre>"))
-   t '(:html-prefer-user-labels t))
+   t)
   ;; A named block gets its name as id, matching a link to it.
   (let ((out (org-export-string-as "[[t][go]]\n\n#+name: t\n: 1" 'w3ctr t)))
     ($s (string-match-p "href=\"#t\"" out))
@@ -3449,7 +3443,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      ("#+name: nm\n-----" "<hr id=\"nm\">")
      ;; a caption is dropped: the rule has no caption home
      ("#+caption: Cap\n-----" "<hr>"))
-   t '(:html-prefer-user-labels t))
+   t)
   ;; A named rule gets its name as id, matching a link to it.
   (let ((out (org-export-string-as "[[nm][go]]\n\n#+name: nm\n-----" 'w3ctr t)))
     ($s (string-match-p "href=\"#nm\"" out))
@@ -3542,7 +3536,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      ("#+begin_verse\na@@h:<br>@@\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
      ("#+begin_verse\na@@h:<br>@@ \t\nb\n#+end_verse"
       "<p>\na<br>\nb<br>\n</p>"))
-   t '(:html-prefer-user-labels t))
+   t)
   ;; A named verse block gets its name as id, matching a link to it.
   (let ((out (org-export-string-as
               "[[this][go]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
@@ -3947,7 +3941,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
            "<img src=\"1.jpg\" alt=\"\"></a>\n</figure>"))
      ;; a caption on a regular paragraph is dropped
      ("#+caption: Cap\nregular text" "<p>regular text</p>"))
-   t '(:html-prefer-user-labels t))
+   t)
   ;; `:src' on a standalone image is rejected end to end, so the
   ;; paragraph path checks it too.
   ($e! (org-export-string-as "#+attr_html: :src b.png\n[[./1.png]]"
@@ -4279,7 +4273,7 @@ not hand the whole attribute list to `org-w3ctr--wrap-image' again."
        ;; `:textarea' is not special here, just an ordinary attribute
        ("#+attr_html: :textarea x\n#+begin_example\n1\n#+end_example"
         "<div textarea=\"x\">\n<pre>\n1\n</pre>\n</div>"))
-     t '(:html-prefer-user-labels t))
+     t)
     ;; A synthetic element with nil `:value' falls back to "".
     ($l (t-example-block '(example-block nil) nil nil)
         "<div class=\"example\">\n<pre></pre>\n</div>")))
@@ -7708,14 +7702,12 @@ COUNTER, a cons cell, has its car incremented on every call."
   ;; `org-w3ctr-error' in mathjax mode as well.
   ($e!l (org-export-string-as
          "#+name: eq\n\\begin{equation}\nx=1\n\\end{equation}\n\nSee [[eq]]."
-         'w3ctr t '(:with-latex mathjax :html-prefer-user-labels t))
+         'w3ctr t '(:with-latex mathjax))
         '(org-w3ctr-error "Link target latex-environment at line 1 has no id"))
   ;; Links to targets or named elements require an explicit description.
-  ($e!l (org-export-string-as "A <<foo>> target. See [[foo]]."
-                              'w3ctr t '(:html-prefer-user-labels t))
+  ($e!l (org-export-string-as "A <<foo>> target. See [[foo]]." 'w3ctr t)
         '(org-w3ctr-error "Link to target #foo requires a description"))
-  ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]."
-                              'w3ctr t '(:html-prefer-user-labels t))
+  ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]." 'w3ctr t)
         '(org-w3ctr-error "Link to table #tab requires a description")))
 
 (ert-deftest t--link-dispatch ()
@@ -7753,7 +7745,7 @@ COUNTER, a cons cell, has its car incremented on every call."
                              "#+end_example\n"))
                  (org-mode)
                  (org-element-parse-buffer)))
-         (info (list :parse-tree tree :html-prefer-user-labels t)))
+         (info (list :parse-tree tree)))
     ;; The href is the defining block's id, the text is the label.
     ($l (t--link-coderef "sc" nil info)
         "<a href=\"#ex\" class=\"coderef\">sc</a>")
@@ -7899,7 +7891,7 @@ COUNTER, a cons cell, has its car incremented on every call."
        (,($c "#+name: ex\n#+begin_src text\nx (ref:sc)\n#+end_src\n\n"
              "See [[(sc)]].")
         "<a href=\"#ex\" class=\"coderef\">sc</a>"))
-     t '(:with-latex verbatim :html-prefer-user-labels t))
+     t '(:with-latex verbatim))
     ;; Disabled `:html-inline-images' turns image links into <a>.
     (t-check-element-values
      #'t-link
