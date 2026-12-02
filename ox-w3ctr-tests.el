@@ -375,15 +375,14 @@ otherwise its cached assertions fail in the nil build."
   "Structural check: OINFO cache alist matches cached property keys.
 `org-w3ctr--oinfo-cache-alist' keys match `org-w3ctr--oinfo-cache-props',
 and each entry points to a live oclosure with the correct key."
-  (unless t--oinfo-cache-p
-    ($n t--oinfo-cache-alist))
-  (when t--oinfo-cache-p
+  (if (not t--oinfo-cache-p)
+      ($n t--oinfo-cache-alist)
     (let ((keys (mapcar #'car t--oinfo-cache-alist)))
       ($n (cl-set-difference keys t--oinfo-cache-props))
       ($n (cl-set-difference t--oinfo-cache-props keys)))
     (pcase-dolist (`(,key . ,name) t--oinfo-cache-alist)
       ($l name (t--oinfo-oclosure key))
-      ($l (functionp (symbol-function name)) t)
+      ($s (functionp (symbol-function name)))
       ($l (t--oinfo--key (symbol-function name)) key))))
 
 (ert-deftest t--oinfo-cache-props-invariants ()
@@ -591,17 +590,17 @@ too."
       ($l (eval '(t--pget info :b)) 2)
       ($q (t--oinfo--pid (t--oinfo-oget :a)) info)
       ($q (t--oinfo--pid (t--oinfo-oget :b)) info)
-      ($q (t--oinfo--val (t--oinfo-oget :a)) 1)
-      ($q (t--oinfo--val (t--oinfo-oget :b)) 2)
-      ($q (t--oinfo--cnt (t--oinfo-oget :a)) 1)
-      ($q (t--oinfo--cnt (t--oinfo-oget :b)) 1)
+      ($l (t--oinfo--val (t--oinfo-oget :a)) 1)
+      ($l (t--oinfo--val (t--oinfo-oget :b)) 2)
+      ($l (t--oinfo--cnt (t--oinfo-oget :a)) 1)
+      ($l (t--oinfo--cnt (t--oinfo-oget :b)) 1)
       (t--oinfo-cleanup)
       ($n (t--oinfo--pid (t--oinfo-oget :a)))
       ($n (t--oinfo--pid (t--oinfo-oget :b)))
       ($n (t--oinfo--val (t--oinfo-oget :a)))
       ($n (t--oinfo--val (t--oinfo-oget :b)))
-      ($q (t--oinfo--cnt (t--oinfo-oget :a)) 1)
-      ($q (t--oinfo--cnt (t--oinfo-oget :b)) 1))))
+      ($l (t--oinfo--cnt (t--oinfo-oget :a)) 1)
+      ($l (t--oinfo--cnt (t--oinfo-oget :b)) 1))))
 
 (ert-deftest t-oinfo-cleanup-before-export ()
   "Tests for `org-w3ctr-oinfo-cleanup-before-export'."
@@ -610,9 +609,15 @@ too."
     (dlet ((info (list :a 1)))
       ($l (eval '(t--pget info :a)) 1)
       ($q (t--oinfo--pid (t--oinfo-oget :a)) info)
-      (t-oinfo-cleanup-before-export 'w3ctr)
+      ;; Hook functions get arbitrary arguments; all are ignored, and
+      ;; nothing is returned.
+      ($n (t-oinfo-cleanup-before-export 'w3ctr 'extra))
       ($n (t--oinfo--pid (t--oinfo-oget :a)))
       ($n (t--oinfo--val (t--oinfo-oget :a))))))
+
+(defun t-test-row-count ()
+  "Return the lookup count shown on the current statistics row."
+  (get-text-property 0 'count (aref (tabulated-list-get-entry) 1)))
 
 (ert-deftest t-collect-oinfo-statistics ()
   "Tests for `org-w3ctr-collect-oinfo-statistics'."
@@ -635,14 +640,12 @@ too."
               (goto-char (point-min))
               ($l (tabulated-list-get-id) :a)
               ($l (aref (tabulated-list-get-entry) 0) ":a")
-              ($l (get-text-property 0 'count
-                                     (aref (tabulated-list-get-entry) 1))
+              ($l (t-test-row-count)
                   2)
               (forward-line 1)
               ($l (tabulated-list-get-id) :b)
               ($l (aref (tabulated-list-get-entry) 0) ":b")
-              ($l (get-text-property 0 'count
-                                     (aref (tabulated-list-get-entry) 1))
+              ($l (t-test-row-count)
                   1)
               (forward-line 1)
               ($s (eobp))))))
@@ -669,13 +672,11 @@ too."
               ;; the rendered rows reflect fresh counts: :b (3) ahead of :a (1)
               (goto-char (point-min))
               ($l (tabulated-list-get-id) :b)
-              ($l (get-text-property 0 'count
-                                     (aref (tabulated-list-get-entry) 1))
+              ($l (t-test-row-count)
                   3)
               (forward-line 1)
               ($l (tabulated-list-get-id) :a)
-              ($l (get-text-property 0 'count
-                                     (aref (tabulated-list-get-entry) 1))
+              ($l (t-test-row-count)
                   1)))))
     (when (get-buffer "*ox-w3ctr-oinfo*")
       (kill-buffer "*ox-w3ctr-oinfo*"))))
@@ -755,6 +756,9 @@ too."
   ($l (t--trim "\t123\t") "123")
   ;; \r is whitespace as well, not content
   ($l (t--trim " \r\n123 \r\n") "123")
+  ;; \f and NBSP are content, as for `org-w3ctr--nw-p'
+  ($l (t--trim "\f123\f") "\f123\f")
+  ($l (t--trim "\u00a0123\u00a0") "\u00a0123\u00a0")
   ($l (t--trim "  123\n 456\n") "123\n 456"))
 
 (ert-deftest t--nw-trim ()
@@ -862,7 +866,9 @@ decoding returns the input."
   ($l (t--check-attr-name "aria-label") "aria-label")
   ($l (t--check-attr-name "xml:lang") "xml:lang")
   ($l (t--check-attr-name "_x.1") "_x.1")
-  (dolist (bad '(nil "" "  " 123 "1abc" :id ":foo" "<x>" "a b" "a=b" [x] (a)))
+  ($l (t--check-attr-name "ARIA-Label") "aria-label")
+  (dolist (bad '(nil "" "  " 123 "1abc" :id ":foo" "<x>" "a b" "a=b" [x] (a)
+                     "-x" "a/b" "a\"b" "a'b" "a\nb" "a\n" "\na"))
     ($e! (t--check-attr-name bad) 'org-w3ctr-error)))
 
 (ert-deftest t--parse-attr-sexps ()
@@ -879,21 +885,23 @@ decoding returns the input."
   ($l (t--parse-attr-sexps '((id nil) (open nil) (foo "nil")))
       '(("id" . nil) ("open" . nil) ("foo" . "nil")))
   ($l (t--parse-attr-sexps '([1 2])) '(("class" . "1 2")))
-  ;; Invalid structure, names, values, and duplicates signal `org-w3ctr-error'.
-  ($e! (t--parse-attr-sexps 'not-a-list) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '(a . b)) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((a . b))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '(nil)) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '(123)) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((nil 1))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '(("<x>" v))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '([a nil b])) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '([[]])) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((open a nil))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((open nil nil))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((foo [bar] baz))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '([a] (class b))) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((id 1) (ID 2))) 'org-w3ctr-error))
+  ;; Invalid structure, names, values, and duplicates signal
+  ;; `org-w3ctr-error'; the message is part of the contract.
+  (dolist (c '((not-a-list "Invalid attribute list: not-a-list")
+               ((a . b) "Invalid attribute list: (a . b)")
+               (((a . b)) "Invalid attribute entry: (a . b)")
+               ((nil) "Invalid HTML attribute name: nil")
+               ((123) "Invalid HTML attribute name: 123")
+               (((nil 1)) "Invalid HTML attribute name: nil")
+               ((("<x>" v)) "Invalid HTML attribute name: \"<x>\"")
+               (([a nil b]) "Invalid class token: nil")
+               (([[]]) "Invalid class token: []")
+               (((open a nil)) "Invalid attribute value for open: nil")
+               (((open nil nil)) "Invalid attribute value for open: nil")
+               (((foo [bar] baz)) "Invalid attribute value for foo: [bar]")
+               (([a] (class b)) "Duplicate HTML attribute: class")
+               (((id 1) (ID 2)) "Duplicate HTML attribute: id")))
+    ($e!l (t--parse-attr-sexps (car c)) (list 'org-w3ctr-error (cadr c)))))
 
 (ert-deftest t--parse-attr-plist ()
   "Tests for `org-w3ctr--parse-attr-plist'."
@@ -904,9 +912,12 @@ decoding returns the input."
   ($l (t--parse-attr-plist '(open "open" :null nil :class "x"))
       '(("open" . "open") ("null" . nil) ("class" . "x")))
   ;; Malformed plists, invalid names/values, and duplicates signal.
-  ($e! (t--parse-attr-plist 'not-a-list) 'org-w3ctr-error)
-  ($e! (t--parse-attr-plist '(:a . "1")) 'org-w3ctr-error)
-  ($e! (t--parse-attr-plist '(:a "1" :b)) 'org-w3ctr-error)
+  ($e!l (t--parse-attr-plist 'not-a-list)
+        '(org-w3ctr-error "Invalid attribute plist: not-a-list"))
+  ($e!l (t--parse-attr-plist '(:a . "1"))
+        '(org-w3ctr-error "Invalid attribute plist: (:a . \"1\")"))
+  ($e!l (t--parse-attr-plist '(:a "1" :b))
+        '(org-w3ctr-error "Odd-length attribute plist: (:a \"1\" :b)"))
   ($e!l (t--parse-attr-plist '(nil "v"))
         '(org-w3ctr-error "Invalid HTML attribute name: nil"))
   ($e!l (t--parse-attr-plist (list (intern ":") "v"))
@@ -915,9 +926,12 @@ decoding returns the input."
         '(org-w3ctr-error "Invalid HTML attribute name: \"orphan\""))
   ($e!l (t--parse-attr-plist '(:<x> "v"))
         '(org-w3ctr-error "Invalid HTML attribute name: :<x>"))
-  ($e! (t--parse-attr-plist '(:a 1)) 'org-w3ctr-error)
-  ($e! (t--parse-attr-plist '(:class "a" :class "b")) 'org-w3ctr-error)
-  ($e! (t--parse-attr-plist '(:class "a" :CLASS "b")) 'org-w3ctr-error))
+  ($e!l (t--parse-attr-plist '(:a 1))
+        '(org-w3ctr-error "Invalid attribute value for a: 1"))
+  ($e!l (t--parse-attr-plist '(:class "a" :class "b"))
+        '(org-w3ctr-error "Duplicate HTML attribute: class"))
+  ($e!l (t--parse-attr-plist '(:class "a" :CLASS "b"))
+        '(org-w3ctr-error "Duplicate HTML attribute: class")))
 
 (ert-deftest t--parse-element-attrs ()
   "Tests for `org-w3ctr--parse-element-attrs'."
@@ -1053,7 +1067,15 @@ decoding returns the input."
           ;; internal utf-8 binding and this line goes red
           (let ((coding-system-for-read 'iso-latin-1))
             ($l (t--load-file file) content))
-          ($l (t--load-file empty) ""))
+          ($l (t--load-file empty) "")
+          ;; standard line-ending conversion: CRLF and lone CR files read
+          ;; back with LF
+          (let ((coding-system-for-write 'binary))
+            (write-region "a\r\nb\r\n" nil file nil 'silent))
+          ($l (t--load-file file) "a\nb\n")
+          (let ((coding-system-for-write 'binary))
+            (write-region "a\rb\r" nil file nil 'silent))
+          ($l (t--load-file file) "a\nb\n"))
       (delete-file file)
       (delete-file empty))))
 
@@ -1064,9 +1086,15 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
         '(org-w3ctr-error "Invalid file: no-such-dir/no-such-file"))
   ($e!l (t--load-file ".")
         '(org-w3ctr-error "Invalid file: ."))
-  (cl-letf (((symbol-function 'file-readable-p) (lambda (_) nil)))
-    ($e!l (t--load-file "ox-w3ctr-tests.el")
-          '(org-w3ctr-error "Invalid file: ox-w3ctr-tests.el"))))
+  ;; An existing regular file is rejected only because it is unreadable.
+  (let ((file (make-temp-file "ox-w3ctr-unreadable-")))
+    (unwind-protect
+        (progn
+          ($s (stringp (t--load-file file)))
+          (cl-letf (((symbol-function 'file-readable-p) (lambda (_) nil)))
+            ($e!l (t--load-file file)
+                  `(org-w3ctr-error ,(format "Invalid file: %s" file)))))
+      (delete-file file))))
 
 ;;;; References
 
@@ -1078,6 +1106,10 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ($s (consp cache))
     ($s (hash-table-p (car cache)))
     ($s (hash-table-p (cdr cache)))
+    ;; BY-DATUM is keyed by identity, BY-ID by string value.
+    ($q (hash-table-test (car cache)) 'eq)
+    ($q (hash-table-test (cdr cache)) 'equal)
+    ($nq (car cache) (cdr cache))
     ;; Repeated calls return the exact same cons.
     ($q (t--reference-cache info) cache)))
 
@@ -1127,16 +1159,34 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   ($l (t--reference-key (t-get-element "<<中文>>" 'target)) "target\0中文")
   ($l (t--reference-key (t-get-element "<<<中文>>>" 'radio-target))
       "radio-target\0中文")
-  ;; Distinct paragraphs produce distinct keys.
+  ;; Other elements: TYPE, CAPTION and body, NUL-separated.  Generated
+  ;; ids derive from these strings, so the exact format is part of the
+  ;; id-stability contract.
+  ($l (t--reference-key (t-get-element "hello" 'paragraph))
+      "paragraph\0\0hello\n")
   ($nl (t--reference-key (t-get-element "hello" 'paragraph))
        (t--reference-key (t-get-element "world" 'paragraph)))
-  ;; Src blocks include caption and value.
+  ;; Src blocks include caption and value: each alone changes the key.
+  ($l (t--reference-key
+       (t-get-element "#+caption: One\n#+begin_src text\nx\n#+end_src"
+                      'src-block))
+      "src-block\0One\0x\n")
   ($nl (t--reference-key
         (t-get-element "#+caption: One\n#+begin_src text\nx\n#+end_src"
                        'src-block))
        (t--reference-key
         (t-get-element "#+caption: Two\n#+begin_src text\nx\n#+end_src"
-                       'src-block))))
+                       'src-block)))
+  ($nl (t--reference-key
+        (t-get-element "#+caption: One\n#+begin_src text\nx\n#+end_src"
+                       'src-block))
+       (t--reference-key
+        (t-get-element "#+caption: One\n#+begin_src text\ny\n#+end_src"
+                       'src-block)))
+  ;; No caption leaves its slot empty.
+  ($l (t--reference-key
+       (t-get-element "#+begin_src text\nx\n#+end_src" 'src-block))
+      "src-block\0\0x\n"))
 
 (ert-deftest t--hash-reference ()
   "Tests for `org-w3ctr--hash-reference'."
@@ -1147,10 +1197,14 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ;; Deterministic for the same key and salt.
     ($l (t--hash-reference "headline\0Intro" 0) h0)
     ;; Salting changes the hash.
-    ($nl h0 h1))
+    ($nl h0 h1)
+    ;; Pinned vectors, computed independently (Python `hashlib.sha1'):
+    ;; SHA-1 of KEY (salt 0) or KEY NUL SALT (salt > 0), first 8 hex digits.
+    ;; A published id changes if the algorithm, encoding or salt layout does.
+    ($l h0 "orga1bf80af")
+    ($l h1 "org6075c25c"))
   ;; Non-ASCII keys are UTF-8 encoded without error.
-  ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                      (t--hash-reference "target\0中文目标" 0))))
+  ($l (t--hash-reference "target\0中文目标" 0) "org106b1103"))
 
 (ert-deftest t--get-reference ()
   "Tests for `org-w3ctr--get-reference'."
@@ -1205,6 +1259,7 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       (while (string-match "id=\"\\(org[0-9a-f]\\{8\\}\\)\"" out1 pos)
         (push (match-string 1 out1) ids)
         (setq pos (match-end 0)))
+      ;; 5 headings (A, B, three Notes) plus the target, so at least 6.
       ($s (>= (length ids) 6))
       ($l (length ids) (length (delete-dups (copy-sequence ids)))))))
 
@@ -1229,6 +1284,8 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ($n (t--target-reference (funcall get-target "123")))
     ;; dot in value -> nil
     ($n (t--target-reference (funcall get-target "foo.bar")))
+    ;; non-ASCII value -> nil (the caller falls back to a hash)
+    ($n (t--target-reference (funcall get-target "中文")))
     ;; empty value -> nil
     ($n (t--target-reference '(target (:value ""))))
     ;; non-string :value -> nil
