@@ -19,6 +19,18 @@ functional verification, and eliminating unnecessary abstractions:
   reference IDs, global unique HTML ID enforcement, CSS line numbers,
   and =org-w3ctr-special-block-alist=) for clarity, edge cases, and
   over-abstraction.
+- Register backend-emitted template, footnote, and coderef HTML IDs
+  through =org-w3ctr--register-id= as each section is walked
+  (=Greater elements=: =references=; =Lesser elements=: coderef IDs;
+  =Objects=: footnote =fn-*=/=fnr-*=; =Template=: =title=,
+  =w3c-state=, =navbar=, =toc=).  Use emission-time registration (with
+  sentinel symbols or Org elements as datum) instead of a static
+  reserved-ID blacklist: single source of truth, no false conflicts
+  when a construct is omitted (e.g. no TOC or =body-only=), and covers
+  dynamic IDs uniformly.  Leave user-overridable =defcustom= raw-HTML
+  templates (e.g. =back-to-top=, =MathJax-script=) outside backend ID
+  registration.  Close with an end-to-end check that exported HTML
+  contains no duplicate =id="..."= attributes.
 - Re-run corpus regression (=ox-w3ctr-verify=) against real drafts to
   verify that strict =NAME= validation, duplicate-ID enforcement, and
   other post-=0.3.0= changes behave as intended end to end.

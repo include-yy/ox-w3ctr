@@ -892,7 +892,9 @@ decoding returns the input."
                (((a . b)) "Invalid attribute entry: (a . b)")
                ((nil) "Invalid HTML attribute name: nil")
                ((123) "Invalid HTML attribute name: 123")
+               ((:open) "Invalid HTML attribute name: :open")
                (((nil 1)) "Invalid HTML attribute name: nil")
+               (((:id foo)) "Invalid HTML attribute name: :id")
                ((("<x>" v)) "Invalid HTML attribute name: \"<x>\"")
                (([a nil b]) "Invalid class token: nil")
                (([[]]) "Invalid class token: []")
@@ -958,7 +960,15 @@ decoding returns the input."
         '(org-w3ctr-error "Invalid attribute #+attr__: (a 1)) (b 2)"))
   ($e!l (t--parse-element-attrs
          (t-get-element "#+attr__: a . b\np" 'paragraph))
-        '(org-w3ctr-error "Invalid attribute #+attr__: a . b")))
+        '(org-w3ctr-error "Invalid attribute #+attr__: a . b"))
+  ;; Inline `;' comments are rejected (the reader consumes the closing `)').
+  ($e!l (t--parse-element-attrs
+         (t-get-element "#+attr__: [a] ; comment\np" 'paragraph))
+        '(org-w3ctr-error "Invalid attribute #+attr__: [a] ; comment"))
+  ;; Keyword keys are rejected in #+attr__: (unlike plist #+attr_html:).
+  ($e!l (t--parse-element-attrs
+         (t-get-element "#+attr__: (:id foo)\np" 'paragraph))
+        '(org-w3ctr-error "Invalid HTML attribute name: :id")))
 
 (ert-deftest t--format-attrs ()
   "Tests for `org-w3ctr--format-attrs'."
@@ -1261,6 +1271,8 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
          (out1 (org-export-string-as src 'w3ctr t))
          (out2 (org-export-string-as src 'w3ctr t)))
     ($l out1 out2)
+    ;; The non-ASCII target uses its pinned SHA-1 fallback id.
+    ($s (string-search "id=\"org106b1103\"" out1))
     ;; All three "Notes" headings got distinct orgXXXXXXXX ids.
     (let ((ids nil)
           (pos 0))
@@ -1337,9 +1349,8 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   ;; A target's value is the reference when identifier-shaped, and
   ;; falls back to a deterministic hash otherwise.
   ($l (t--reference (t-get-element "<<foo>>" 'target) (list :foo 1)) "foo")
-  ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'"
-                      (t--reference (t-get-element "<<123>>" 'target)
-                                    (list :foo 1))))
+  ($l (t--reference (t-get-element "<<123>>" 'target) (list :foo 1))
+      (t--hash-reference "target\000123" 0))
   ;; NAME is used verbatim as the HTML id.
   (let ((para (t-get-element "#+name: my-name\nhello" 'paragraph)))
     ($l (t--reference para (list :foo 1)) "my-name")
@@ -1639,31 +1650,41 @@ must be classified here so the exclusion list cannot drift silently."
 (ert-deftest t--jrpc-ensure ()
   "Tests for `org-w3ctr--jrpc-ensure'."
   ;; a live connection is reused, nothing is started
-  (let ((client (t--jrpc-make "test" '("true"))) connected)
+  (let ((client (t--jrpc-make "test" '("true")))
+        (connects 0))
     (setf (t--jrpc--conn client) 'live)
     (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) t))
               ((symbol-function 't--jrpc-connect)
-               (lambda (&rest _) (setq connected t) 'fresh)))
+               (lambda (&rest _) (setq connects (1+ connects)) 'fresh)))
       ($q (t--jrpc-ensure client) 'live)
-      ($n connected)))
-  ;; a dead one is shut down and replaced
-  (let ((client (t--jrpc-make "test" '("true"))) shut)
+      ($l connects 0)))
+  ;; a dead one is shut down and replaced once
+  (let ((client (t--jrpc-make "test" '("true")))
+        (connects 0)
+        shut)
     (setf (t--jrpc--conn client) 'dead)
     (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) nil))
               ((symbol-function 'jsonrpc-shutdown)
                (lambda (_conn &rest _) (setq shut t)))
               ((symbol-function 't--jrpc-connect)
-               (lambda (name command) (list name command))))
+               (lambda (name command)
+                 (setq connects (1+ connects))
+                 (list name command))))
       ($l (t--jrpc-ensure client) '("test" ("true")))
       ($s shut)
+      ($l connects 1)
       ($l (t--jrpc--conn client) '("test" ("true")))))
-  ;; an absent connection is built, without consulting its liveness
-  (let ((client (t--jrpc-make "test" '("true"))))
+  ;; an absent connection is built once, without consulting its liveness
+  (let ((client (t--jrpc-make "test" '("true")))
+        (connects 0))
     (cl-letf (((symbol-function 'jsonrpc-running-p)
                (lambda (&rest _) (error "should not run")))
               ((symbol-function 't--jrpc-connect)
-               (lambda (name command) (list name command))))
+               (lambda (name command)
+                 (setq connects (1+ connects))
+                 (list name command))))
       ($l (t--jrpc-ensure client) '("test" ("true")))
+      ($l connects 1)
       ($l (t--jrpc--conn client) '("test" ("true"))))))
 
 (ert-deftest t--jcall ()
@@ -1711,7 +1732,17 @@ must be classified here so the exclusion list cannot drift silently."
                  (setq sent (list conn method params args))
                  "RESULT")))
       ($l (t--jcall client 'tex2mml '(:fragment "x")) "RESULT")
-      ($l sent '(fresh tex2mml (:fragment "x") (:timeout 10.0))))))
+      ($l sent '(fresh tex2mml (:fragment "x") (:timeout 10.0)))))
+  ;; remote errors and timeouts propagate as `jsonrpc-error' unchanged
+  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))))
+    (setf (t--jrpc--conn client) 'conn)
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) t))
+              ((symbol-function 'jsonrpc-request)
+               (lambda (&rest _)
+                 (signal 'jsonrpc-error
+                         '("timeout" (jsonrpc-error-code . -32000))))))
+      ($e!l (t--jcall client 'tex2mml '(:fragment "x"))
+            '(jsonrpc-error "timeout" (jsonrpc-error-code . -32000))))))
 
 (ert-deftest t--jstools-methods-drift ()
   "Static check: exposed jstools methods match jstools/index.js.
@@ -1779,6 +1810,11 @@ versa (excluding the test-only `echo' and `add' methods)."
           ($n (t--jstools-available-p "mathjax"))
           (make-directory (file-name-concat tmp "node_modules" "mathjax") t)
           ($q (t--jstools-available-p "mathjax") t)
+          ;; A dead connection falls through to the disk checks and succeeds.
+          (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) 'dead-conn))
+                    ((symbol-function 'jsonrpc-running-p) (lambda (_) nil)))
+            ($q (t--jstools-available-p) t)
+            ($q (t--jstools-available-p "mathjax") t))
           ;; Everything on disk is present, but the executable is missing.
           (cl-letf (((symbol-function 'executable-find) (lambda (&rest _) nil)))
             ($n (t--jstools-available-p))
