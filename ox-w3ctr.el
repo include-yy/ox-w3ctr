@@ -2143,10 +2143,14 @@ back to interpreted Org text when `:value' is absent)."
 (defun t--hash-reference (key salt)
   "Return an \"orgXXXXXXXX\" reference id hashed from KEY and SALT.
 KEY is a string from `org-w3ctr--reference-key' and SALT is a
-non-negative integer (0 for the initial hash, 1, 2, ... on collision)."
+non-negative integer (0 for the initial hash, 1, 2, ... on collision).
+
+For SALT > 0, prefix KEY with \"\\0SALT\\0\" so salted payloads cannot
+collide with unsalted keys (which always begin with an element type
+name and use \"\\0\" internally as a separator)."
   (declare (ftype (function (string integer) string))
            (pure t) (important-return-value t))
-  (let ((payload (if (zerop salt) key (format "%s\0%d" key salt))))
+  (let ((payload (if (zerop salt) key (format "\0%d\0%s" salt key))))
     (concat "org"
             (substring (secure-hash 'sha1
                                     (encode-coding-string payload 'utf-8))

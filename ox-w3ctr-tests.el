@@ -1199,12 +1199,20 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ;; Salting changes the hash.
     ($nl h0 h1)
     ;; Pinned vectors, computed independently (Python `hashlib.sha1'):
-    ;; SHA-1 of KEY (salt 0) or KEY NUL SALT (salt > 0), first 8 hex digits.
+    ;; SHA-1 of KEY (salt 0) or NUL SALT NUL KEY (salt > 0), first 8 hex digits.
     ;; A published id changes if the algorithm, encoding or salt layout does.
     ($l h0 "orga1bf80af")
-    ($l h1 "org6075c25c"))
+    ($l h1 "orgdd5d642d")
+    ;; Salted key cannot collide with a child headline whose title is the salt.
+    ($nl h1 (t--hash-reference "headline\0Intro\0001" 0)))
   ;; Non-ASCII keys are UTF-8 encoded without error.
-  ($l (t--hash-reference "target\0中文目标" 0) "org106b1103"))
+  ($l (t--hash-reference "target\0中文目标" 0) "org106b1103")
+  ;; End-to-end stability: adding a digit-titled subheading under the first
+  ;; "Intro" must not perturb the second "Intro"'s salted id.
+  (let ((without-sub (org-export-string-as "* Intro\n* Intro\n" 'w3ctr t))
+        (with-sub (org-export-string-as "* Intro\n** 1\n* Intro\n" 'w3ctr t)))
+    ($s (string-search "id=\"orgdd5d642d\"" without-sub))
+    ($s (string-search "id=\"orgdd5d642d\"" with-sub))))
 
 (ert-deftest t--get-reference ()
   "Tests for `org-w3ctr--get-reference'."
