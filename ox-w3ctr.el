@@ -1902,12 +1902,15 @@ FORMS is a proper list of attribute specs:
   skipped.
 - A symbol or string atom becomes a boolean attribute (NAME . t).
 - A proper list (NAME) becomes (NAME . t).
+- A proper list (NAME nil) becomes (NAME . nil), explicitly omitting
+  the attribute (for example suppressing an auto-generated id or default
+  alt).
 - A proper list (NAME VAL1 VAL2 ...) concatenates its values into
   (NAME . \"VAL1VAL2...\").
 
 Return an alist of (NAME . VALUE) pairs with lowercased attribute
-names, where VALUE is a string or t.  Signal `org-w3ctr-error' on
-invalid syntax, invalid names or values, or duplicate attributes."
+names, where VALUE is a string, t, or nil.  Signal `org-w3ctr-error'
+on invalid syntax, invalid names or values, or duplicate attributes."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (unless (proper-list-p forms)
@@ -1930,9 +1933,11 @@ invalid syntax, invalid names or values, or duplicate attributes."
                  (let ((name (t--check-attr-name (car item)))
                        (vals (cdr item)))
                    (cons name
-                         (if (null vals) t
-                           (funcall join vals ""
-                                    (concat "attribute value for " name))))))
+                         (cond
+                          ((null vals) t)
+                          ((equal vals '(nil)) nil)
+                          (t (funcall join vals ""
+                                      (concat "attribute value for " name)))))))
                 (t (t-error "Invalid attribute entry: %S" item)))))
           (when (assoc (car pair) acc)
             (t-error "Duplicate HTML attribute: %s" (car pair)))
@@ -2014,17 +2019,16 @@ space, or \"\" when nothing is emitted."
 ATTRS is an already parsed alist, as from
 `org-w3ctr--parse-element-attrs', possibly a subset such as the
 <figure> half of a split.  Prepend an `id' from `org-w3ctr--reference'
-unless ATTRS already has one, and format with `org-w3ctr--format-attrs'.
-INFO is the export options plist.  NAMED-ONLY is passed to
-`org-w3ctr--reference'.  Return a string with a leading space, or \"\"
-when empty."
+unless ATTRS already has one (an explicit `id' is validated and
+registered via `org-w3ctr--explicit-id'), and format with
+`org-w3ctr--format-attrs'.  INFO is the export options plist.
+NAMED-ONLY is passed to `org-w3ctr--reference'.  Return a string with
+a leading space, or \"\" when empty."
   (declare (ftype (function (list t list &optional boolean) string))
            (important-return-value t))
   (if-let* ((explicit (assoc "id" attrs)))
       (progn
-        (when-let* ((val (and (stringp (cdr explicit))
-                              (t--nw-p (cdr explicit)))))
-          (t--register-id element val info))
+        (t--explicit-id explicit element info)
         (t--format-attrs attrs))
     (let ((ref (t--reference element info named-only)))
       (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs)))))
@@ -2196,7 +2200,7 @@ letter followed by letters, digits, hyphens or underscores."
 (defun t--check-id (id kind)
   "Validate ID as an HTML id string and return it.
 ID is the candidate string and KIND is a label (such as \"CUSTOM_ID\",
-\"NAME\", or \"ID\") for error messages.
+\"NAME\", \"ID\", or \"id\") for error messages.
 
 Signal `org-w3ctr-error' when ID is not a non-empty string, or when it
 contains ASCII whitespace or any of the characters \", ', <, >, or &."
@@ -2245,6 +2249,19 @@ INFO already owns the same id."
       nil)
      (t (t--get-reference datum info)))))
 
+(defun t--explicit-id (entry element info)
+  "Validate and register an explicit `id' attribute ENTRY for ELEMENT.
+ENTRY is the (\"id\" . VALUE) cons from an IR attribute alist, ELEMENT
+is its Org element, and INFO is the info plist.
+
+Return nil when VALUE is nil (explicitly suppressing an automatic id).
+Otherwise validate VALUE with `org-w3ctr--check-id', register it via
+`org-w3ctr--register-id', and return it.  Signal `org-w3ctr-error' if
+VALUE is invalid or already claimed by another element in INFO."
+  (declare (ftype (function (cons t list) (or null string))))
+  (when-let* ((val (cdr entry)))
+    (t--register-id element (t--check-id val "id") info)))
+
 (defun t--element-id (element info &optional named-only)
   "Return the HTML id emitted for ELEMENT, or nil if it has none.
 
@@ -2253,8 +2270,9 @@ info plist, and NAMED-ONLY is passed to `org-w3ctr--reference'.
 
 Unlike `org-w3ctr--reference', this accounts for explicit id
 overrides in `:attr__' or `:attr_html' (sharing
-`org-w3ctr--parse-element-attrs' with `org-w3ctr--element-attrs') and
-returns nil for elements whose transcoders emit no id."
+`org-w3ctr--parse-element-attrs' and `org-w3ctr--explicit-id' with
+`org-w3ctr--element-attrs') and returns nil for elements whose
+transcoders emit no id."
   (declare (ftype (function (t list &optional boolean) (or null string)))
            (important-return-value t))
   (let ((type (org-element-type element)))
@@ -2269,9 +2287,7 @@ returns nil for elements whose transcoders emit no id."
       (t--reference element info named-only))
      (t
       (if-let* ((explicit (assoc "id" (t--parse-element-attrs element))))
-          (when-let* ((val (and (stringp (cdr explicit))
-                                (t--nw-p (cdr explicit)))))
-            (t--register-id element val info))
+          (t--explicit-id explicit element info)
         (t--reference element info named-only))))))
 
 (defun t--block-self-link (id label)

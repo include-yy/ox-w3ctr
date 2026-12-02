@@ -883,6 +883,9 @@ decoding returns the input."
       '(("disabled" . t) ("foo" . t) ("data-a" . "v")))
   ($l (t--parse-attr-sexps '((open "") (test this th&t <=>)))
       '(("open" . "") ("test" . "thisth&t<=>")))
+  ;; Single nil argument explicitly omits the attribute; quoted "nil" is text.
+  ($l (t--parse-attr-sexps '((id nil) (open nil) (foo "nil")))
+      '(("id" . nil) ("open" . nil) ("foo" . "nil")))
   ($l (t--parse-attr-sexps '([1 2])) '(("class" . "1 2")))
   ;; Invalid structure, names, values, and duplicates signal `org-w3ctr-error'.
   ($e! (t--parse-attr-sexps 'not-a-list) 'org-w3ctr-error)
@@ -894,7 +897,8 @@ decoding returns the input."
   ($e! (t--parse-attr-sexps '(("<x>" v))) 'org-w3ctr-error)
   ($e! (t--parse-attr-sexps '([a nil b])) 'org-w3ctr-error)
   ($e! (t--parse-attr-sexps '([[]])) 'org-w3ctr-error)
-  ($e! (t--parse-attr-sexps '((open nil))) 'org-w3ctr-error)
+  ($e! (t--parse-attr-sexps '((open a nil))) 'org-w3ctr-error)
+  ($e! (t--parse-attr-sexps '((open nil nil))) 'org-w3ctr-error)
   ($e! (t--parse-attr-sexps '((foo [bar] baz))) 'org-w3ctr-error)
   ($e! (t--parse-attr-sexps '([a] (class b))) 'org-w3ctr-error)
   ($e! (t--parse-attr-sexps '((id 1) (ID 2))) 'org-w3ctr-error))
@@ -962,6 +966,15 @@ decoding returns the input."
     ($l (t--format-ir-attrs nil named info t) " id=\"1\"")
     ;; An explicit id in ATTRS suppresses the automatic one.
     ($l (t--format-ir-attrs '(("id" . "x")) named info t) " id=\"x\"")
+    ;; `("id" . nil)' suppresses the id cleanly without emitting an attribute.
+    ($l (t--format-ir-attrs '(("id" . nil) ("class" . "a"))
+                            named (list :dummy 1) t)
+        " class=\"a\"")
+    ;; Invalid explicit ids (boolean, empty, whitespace, special chars) signal.
+    (dolist (bad '(t "" "  " "a b" "a&b"))
+      ($e! (t--format-ir-attrs (list (cons "id" bad))
+                               named (list :dummy 1) t)
+           'org-w3ctr-error))
     ;; An unnamed element with NAMED-ONLY t gets no id.
     ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
     ($l (t--format-ir-attrs nil plain info t) "")))
@@ -980,8 +993,8 @@ decoding returns the input."
      ("#+name: auto\n#+attr__: [foo] (id \"custom\")\ntest"
       " class=\"foo\" id=\"custom\"")
      ("#+name: auto\n#+attr__: (ID \"custom\")\ntest" " id=\"custom\"")
-     ;; Bare `id' atom is recognized as explicit: no duplicate auto id.
-     ("#+name: 1\n#+attr__: id\ntest" " id")
+     ;; `(id nil)' explicitly suppresses the auto id in #+attr__:.
+     ("#+name: 1\n#+attr__: (id nil) [data]\ntest" " class=\"data\"")
      ;; #+attr_html: gets id prepended symmetrically with #+attr__:.
      ("#+name: 1\n#+attr_html: :class data\ntest"
       " id=\"1\" class=\"data\"")
@@ -1005,11 +1018,19 @@ decoding returns the input."
          (info (list :dummy 1)))
     ($l (t--element-attrs el info) " id=\"x\"")
     ($l (gethash el (car (t--pget info :html-reference-cache))) "x"))
-  ;; Duplicate attributes signal `org-w3ctr-error'.
+  ;; Duplicate attributes and invalid explicit ids signal `org-w3ctr-error'.
   ($e! (t--element-attrs
         (t-get-element "#+attr_html: :class a :class b\ntest" 'paragraph)
         nil)
-       'org-w3ctr-error))
+       'org-w3ctr-error)
+  (dolist (src '("#+name: 1\n#+attr__: id\ntest"
+                 "#+name: 1\n#+attr__: (id)\ntest"
+                 "#+name: 1\n#+attr__: (id . nil)\ntest"
+                 "#+name: 1\n#+attr__: (id \"\")\ntest"
+                 "#+name: 1\n#+attr__: (id \"foo bar\")\ntest"
+                 "#+name: 1\n#+attr_html: :id \"\"\ntest"))
+    ($e! (t--element-attrs (t-get-element src 'paragraph) (list :dummy 1) t)
+         'org-w3ctr-error)))
 
 ;;;; File
 
@@ -1269,6 +1290,26 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
          'w3ctr t)
         '(org-w3ctr-error "Duplicate HTML id \"dup\"")))
 
+(ert-deftest t--explicit-id ()
+  "Tests for `org-w3ctr--explicit-id'."
+  (let ((el1 (t-get-element "one" 'paragraph))
+        (el2 (t-get-element "two" 'paragraph))
+        (info (list :dummy 1)))
+    ;; nil suppresses an automatic id without registering anything.
+    ($n (t--explicit-id '("id" . nil) el1 info))
+    ($n (t--pget info :html-reference-cache))
+    ;; Valid string is validated, registered, and returned.
+    ($l (t--explicit-id '("id" . "custom") el1 info) "custom")
+    ($l (gethash el1 (car (t--pget info :html-reference-cache))) "custom")
+    ;; Re-registering the same id on the same element succeeds; another signals.
+    ($l (t--explicit-id '("id" . "custom") el1 info) "custom")
+    ($e!l (t--explicit-id '("id" . "custom") el2 info)
+          '(org-w3ctr-error "Duplicate HTML id \"custom\""))
+    ;; Boolean, empty, whitespace, or special-character values signal.
+    (dolist (bad '(t "" "  " "a b" "a&b" "a\"b"))
+      ($e!l (t--explicit-id (cons "id" bad) el2 info)
+            `(org-w3ctr-error ,(format "Invalid id value: %S" bad))))))
+
 (ert-deftest t--element-id ()
   "Tests for `org-w3ctr--element-id'."
   ;; The reference is the name.
@@ -1312,20 +1353,22 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
                       'example-block)
        (list :foo 1))
       "nm")
-  ;; An empty or whitespace-only `(id ...)' in `:attr__' suppresses the id.
+  ;; `(id nil)' in `:attr__' suppresses the id; boolean/empty/invalid ids signal.
   (let ((info (list :foo 1)))
     ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr__: (id)\n"
+         (t-get-element ($c "#+name: nm\n#+attr__: (id nil)\n"
                             "#+begin_example\nx\n#+end_example")
                         'example-block)
          info))
-    ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr__: (id \"  \")\n"
-                            "#+begin_example\nx\n#+end_example")
-                        'example-block)
-         info))
-    ;; An explicit `:id' in `:attr_html' wins over the reference, and a
-    ;; nil or empty `:id' suppresses it.
+    (dolist (attr '("(id)" "id" "(id \"\")" "(id \"  \")" "(id \"a b\")"))
+      ($e! (t--element-id
+            (t-get-element ($c "#+name: nm\n#+attr__: " attr "\n"
+                               "#+begin_example\nx\n#+end_example")
+                           'example-block)
+            info)
+           'org-w3ctr-error))
+    ;; An explicit `:id' in `:attr_html' wins over the reference; nil/`:id'
+    ;; suppresses it, and an empty string signals.
     ($l (t--element-id
          (t-get-element ($c "#+name: nm\n#+attr_html: :id custom\n"
                             "#+begin_example\nx\n#+end_example")
@@ -1338,10 +1381,16 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
                         'example-block)
          info))
     ($n (t--element-id
-         (t-get-element ($c "#+name: nm\n#+attr_html: :id \"\"\n"
+         (t-get-element ($c "#+name: nm\n#+attr_html: :id nil\n"
                             "#+begin_example\nx\n#+end_example")
                         'example-block)
          info))
+    ($e! (t--element-id
+          (t-get-element ($c "#+name: nm\n#+attr_html: :id \"\"\n"
+                             "#+begin_example\nx\n#+end_example")
+                         'example-block)
+          info)
+         'org-w3ctr-error)
     ;; Elements whose transcoders never emit an id return nil.
     ($n (t--element-id
          (t-get-element "#+name: e\n#+begin_export html\nx\n#+end_export"
@@ -6280,11 +6329,16 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
       ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
     (let ((out (org-export-string-as
-                ($c "#+caption: C\n#+attr__: (id \"a&b\")\n"
+                ($c "#+caption: C\n#+attr__: (id custom-src)\n"
                     "#+begin_src text\nx\n#+end_src")
                 'w3ctr t)))
-      ($s (string-match-p "<div id=\"a&amp;b\">" out))
-      ($s (string-match-p "<a class=\"self-link\" href=\"#a&amp;b\"" out)))
+      ($s (string-match-p "<div id=\"custom-src\">" out))
+      ($s (string-match-p "<a class=\"self-link\" href=\"#custom-src\"" out)))
+    ($e! (org-export-string-as
+          ($c "#+caption: C\n#+attr__: (id \"a&b\")\n"
+              "#+begin_src text\nx\n#+end_src")
+          'w3ctr t)
+         'org-w3ctr-error)
     (let ((out (org-export-string-as
                 ($c "#+name: nm\n#+caption: C\n#+attr_html: :class foo\n"
                     "#+begin_src emacs-lisp\nx\n#+end_src")
@@ -7716,13 +7770,19 @@ COUNTER, a cons cell, has its car incremented on every call."
         "<a href=\"#ex\" class=\"coderef\">100% sc</a>")
     ($l (t--link-coderef "sc" "use %s" info)
         "<a href=\"#ex\" class=\"coderef\">use %s</a>"))
-  ;; Special characters in the defining block's id are attribute-escaped.
+  ;; An explicit valid id on the defining block is used as the target.
   (let ((out (org-export-string-as
-              ($c "#+attr__: (id \"a&b\")\n#+begin_example\nx (ref:sc)\n"
+              ($c "#+attr__: (id custom-ex)\n#+begin_example\nx (ref:sc)\n"
                   "#+end_example\n\nSee [[(sc)]].")
               'w3ctr t)))
     ($s (string-match-p
-         "<a href=\"#a&amp;b\" class=\"coderef\">sc</a>" out)))
+         "<a href=\"#custom-ex\" class=\"coderef\">sc</a>" out)))
+  ;; Invalid characters in the defining block's explicit id signal.
+  ($e! (org-export-string-as
+        ($c "#+attr__: (id \"a&b\")\n#+begin_example\nx (ref:sc)\n"
+            "#+end_example\n\nSee [[(sc)]].")
+        'w3ctr t)
+       'org-w3ctr-error)
   ;; A dangling label signals with its name.
   ($e!l (t--link-coderef "nope" nil (list :parse-tree nil))
         '(org-w3ctr-error "No example or source block defines (ref:nope)"))
