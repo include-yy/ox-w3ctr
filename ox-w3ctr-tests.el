@@ -1882,18 +1882,29 @@ versa (excluding the test-only `echo' and `add' methods)."
       "<div>\n<p>hello</p>\n</div>")
      ("#+attr_html:\n#+begin_center\nhello\n#+end_center"
       "<div>\n<p>hello</p>\n</div>")
+     ;; empty contents and user attrs compose: a bare <div>
+     ("#+attr__:\n#+begin_center\n#+end_center"
+      "<div></div>")
+     ;; an explicit id is an attribute too: kept, centering dropped
+     ("#+attr__: (id custom)\n#+begin_center\nhello\n#+end_center"
+      "<div id=\"custom\">\n<p>hello</p>\n</div>")
      ;; captions are dropped
      ("#+caption: A centered block\n#+begin_center\nhello\n#+end_center"
       "<div style=\"text-align:center;\">\n<p>hello</p>\n</div>")))
   ;; #+name: without attr__ keeps centering; with attr__ keeps id and
-  ;; drops centering.
+  ;; drops centering.  This batch exports body-only (the first ran a
+  ;; full export), so both export paths are exercised.
   (t-check-element-values
    #'t-center-block
    '(("#+name: my-block\n#+begin_center\nhello\n#+end_center"
       "<div id=\"my-block\" style=\"text-align:center;\">\n<p>hello</p>\n</div>")
      ("#+name: my-block\n#+attr__: [box]\n#+begin_center\nhello\n#+end_center"
       "<div id=\"my-block\" class=\"box\">\n<p>hello</p>\n</div>"))
-   t))
+   t)
+  ;; Invalid attributes propagate `org-w3ctr-error' out of the export.
+  ($e! (org-export-string-as
+        "#+attr__: (id \"a b\")\n#+begin_center\nx\n#+end_center" 'w3ctr t)
+       'org-w3ctr-error))
 
 ;;;; Drawer
 
