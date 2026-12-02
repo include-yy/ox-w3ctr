@@ -627,26 +627,29 @@ too."
             (with-current-buffer "*ox-w3ctr-oinfo*"
               ;; Check that buffer uses tabulated-list-mode
               ($l major-mode 'tabulated-list-mode)
-              ;; Check entries: should be sorted by count descending
-              (let ((entries tabulated-list-entries))
-                ($l (length entries) 2)
-                ;; First entry: :a with count 2
-                ($l (nth 0 (car entries)) :a)
-                ($l (aref (nth 1 (car entries)) 0) ":a")
-                (let ((count-str (aref (nth 1 (car entries)) 1)))
-                  ($l (get-text-property 0 'count count-str) 2))
-                ;; Second entry: :b with count 1
-                ($l (nth 0 (cadr entries)) :b)
-                ($l (aref (nth 1 (cadr entries)) 0) ":b")
-                (let ((count-str (aref (nth 1 (cadr entries)) 1)))
-                  ($l (get-text-property 0 'count count-str) 1)))))))
+              ($s (functionp tabulated-list-entries))
+              ;; Check rendered rows: sorted by count descending.
+              (goto-char (point-min))
+              ($l (tabulated-list-get-id) :a)
+              ($l (aref (tabulated-list-get-entry) 0) ":a")
+              ($l (get-text-property 0 'count
+                                     (aref (tabulated-list-get-entry) 1))
+                  2)
+              (forward-line 1)
+              ($l (tabulated-list-get-id) :b)
+              ($l (aref (tabulated-list-get-entry) 0) ":b")
+              ($l (get-text-property 0 'count
+                                     (aref (tabulated-list-get-entry) 1))
+                  1)
+              (forward-line 1)
+              ($s (eobp))))))
     (when (get-buffer "*ox-w3ctr-oinfo*")
       (kill-buffer "*ox-w3ctr-oinfo*"))))
 
 (ert-deftest t-collect-oinfo-statistics-revert ()
-  "Tests for the revert handler of `org-w3ctr-collect-oinfo-statistics'."
-  ;; The buffer-local `revert-buffer-function' rebuilds the listing
-  ;; from the live counters; a plain re-print would keep stale numbers.
+  "Tests for refreshing the buffer of `org-w3ctr-collect-oinfo-statistics'."
+  ;; `tabulated-list-entries' is a 0-arg function so `revert-buffer'
+  ;; rebuilds the listing from live counters rather than keeping stale rows.
   (skip-unless t--oinfo-cache-p)
   (unwind-protect
       (save-window-excursion
@@ -654,17 +657,23 @@ too."
           (dlet ((info '(:a 1 :b 2)))
             ($l (eval '(t--pget info :a)) 1)
             (t-collect-oinfo-statistics)
-            ;; more traffic after the listing was built
-            ($l (eval '(t--pget info :a)) 1)
-            ($l (eval '(t--pget info :a)) 1)
+            ;; more traffic after the listing was built: :b overtakes :a
+            ($l (eval '(t--pget info :b)) 2)
+            ($l (eval '(t--pget info :b)) 2)
+            ($l (eval '(t--pget info :b)) 2)
             (with-current-buffer "*ox-w3ctr-oinfo*"
-              (funcall revert-buffer-function)
-              ;; the counts are fresh: :a is 3 now and comes first
-              (let* ((entries tabulated-list-entries)
-                     (count-str (aref (nth 1 (car entries)) 1)))
-                ($l (length entries) 2)
-                ($l (nth 0 (car entries)) :a)
-                ($l (get-text-property 0 'count count-str) 3))))))
+              (revert-buffer)
+              ;; the rendered rows reflect fresh counts: :b (3) ahead of :a (1)
+              (goto-char (point-min))
+              ($l (tabulated-list-get-id) :b)
+              ($l (get-text-property 0 'count
+                                     (aref (tabulated-list-get-entry) 1))
+                  3)
+              (forward-line 1)
+              ($l (tabulated-list-get-id) :a)
+              ($l (get-text-property 0 'count
+                                     (aref (tabulated-list-get-entry) 1))
+                  1)))))
     (when (get-buffer "*ox-w3ctr-oinfo*")
       (kill-buffer "*ox-w3ctr-oinfo*"))))
 
@@ -1070,6 +1079,20 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ;; A different element claiming the same id signals `org-w3ctr-error'.
     ($e!l (t--register-id e2 "dup" info)
           '(org-w3ctr-error "Duplicate HTML id \"dup\""))
+    ;; Re-registering the same element under a new id clears its stale
+    ;; reverse entry so the old id can be claimed without false conflicts.
+    ($l (t--register-id e1 "renamed" info) "renamed")
+    (let ((cache (t--reference-cache info)))
+      ($l (gethash e1 (car cache)) "renamed")
+      ($q (gethash "renamed" (cdr cache)) e1)
+      ($n (gethash "dup" (cdr cache))))
+    ($l (t--register-id e2 "dup" info) "dup")
+    ;; Failed claim does not clobber the claimant's existing mapping.
+    ($e!l (t--register-id e2 "renamed" info)
+          '(org-w3ctr-error "Duplicate HTML id \"renamed\""))
+    (let ((cache (t--reference-cache info)))
+      ($l (gethash e2 (car cache)) "dup")
+      ($q (gethash "dup" (cdr cache)) e2))
     ;; Nil INFO is a no-op.
     ($l (t--register-id e2 "dup" nil) "dup")))
 

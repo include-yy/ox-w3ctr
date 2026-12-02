@@ -1732,33 +1732,28 @@ column.  Press \\[revert-buffer] to refresh the statistics.
 The counts begin when the file is loaded and keep growing across
 exports; `org-w3ctr-clear-oinfo-statistics' zeroes them."
   (interactive)
-  (let ((make-entries
-         (lambda ()
-           (mapcar (lambda (pair)
-                     (let* ((key (car pair))
-                            (sym (cdr pair))
-                            (oclosure (symbol-function sym))
-                            (cnt (t--oinfo--cnt oclosure)))
-                       (list key
-                             (vector (symbol-name key)
-                                     (propertize (format "%6d" cnt)
-                                                 'count cnt)))))
-                   t--oinfo-cache-alist))))
-    (with-current-buffer (get-buffer-create "*ox-w3ctr-oinfo*")
-      (tabulated-list-mode)
-      (setq tabulated-list-format
-            [("Property" 40 t) ("Count" 10 t--oinfo-compare-count
-                                :right-align t)]
-            tabulated-list-entries (funcall make-entries)
-            tabulated-list-sort-key (cons "Count" t))
-      (setq-local revert-buffer-function
-                  (lambda (&rest _)
-                    (setq tabulated-list-entries (funcall make-entries))
-                    (tabulated-list-print t)))
-      (tabulated-list-init-header)
-      (tabulated-list-print)
-      (goto-char (point-min))
-      (switch-to-buffer-other-window (current-buffer)))))
+  (with-current-buffer (get-buffer-create "*ox-w3ctr-oinfo*")
+    (tabulated-list-mode)
+    (setq tabulated-list-format
+          [("Property" 40 t) ("Count" 10 t--oinfo-compare-count
+                              :right-align t)]
+          tabulated-list-entries
+          (lambda ()
+            (mapcar (lambda (pair)
+                      (let* ((key (car pair))
+                             (sym (cdr pair))
+                             (oclosure (symbol-function sym))
+                             (cnt (t--oinfo--cnt oclosure)))
+                        (list key
+                              (vector (symbol-name key)
+                                      (propertize (format "%6d" cnt)
+                                                  'count cnt)))))
+                    t--oinfo-cache-alist))
+          tabulated-list-sort-key (cons "Count" t))
+    (tabulated-list-init-header)
+    (tabulated-list-print)
+    (goto-char (point-min))
+    (switch-to-buffer-other-window (current-buffer))))
 
 (defun t--oinfo-compare-count (a b)
   "Return t if OINFO statistic entry A has a smaller count than B.
@@ -2086,6 +2081,8 @@ Return nil when INFO is nil."
 (defun t--register-id (datum id info)
   "Record ID as belonging to DATUM in INFO and return ID.
 Signal `org-w3ctr-error' if a different element in INFO already owns ID.
+When DATUM was previously registered under a different id, remove that
+stale reverse entry so the two maps stay consistent.
 Do nothing and return ID when INFO is nil."
   (declare (ftype (function (t string list) string))
            (important-return-value t))
@@ -2095,6 +2092,8 @@ Do nothing and return ID when INFO is nil."
            (owner (gethash id by-id)))
       (cond
        ((not owner)
+        (when-let* ((prev (gethash datum by-datum)))
+          (remhash prev by-id))
         (puthash id datum by-id)
         (puthash datum id by-datum))
        ((not (eq owner datum))
