@@ -1953,7 +1953,10 @@ int a = 1;</code></p>\n</details>")
   (t-check-element-values
    #'t-dynamic-block
    '(("#+begin: hello\n123\n#+end:" "<p>123</p>\n")
-     ("#+begin: nothing\n#+end:" ""))))
+     ("#+begin: nothing\n#+end:" "")
+     ;; Pass-through: user attributes and names are ignored alike.
+     ("#+attr__: [foo]\n#+begin: hello\n123\n#+end:" "<p>123</p>\n")
+     ("#+name: nm\n#+begin: hello\n123\n#+end:" "<p>123</p>\n"))))
 
 ;;;; Footnote
 
