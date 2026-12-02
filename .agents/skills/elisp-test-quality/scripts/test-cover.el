@@ -157,12 +157,13 @@ MIN/MAX filter by line.  Each mark is (LINE KIND FUNCTION TEXT)."
   (tc--patch-debug-specs)
   ;; `testcover-start' re-evaluates SOURCE with `eval-buffer' while this
   ;; script is itself being `load'ed, so `load-in-progress' is t and
-  ;; `load-file-name' names the script: a `(defconst DIR (if
-  ;; load-in-progress (file-name-directory load-file-name) ...))' in the
-  ;; source would then compute the script's directory.  Make the source's
-  ;; own directory the answer.
+  ;; `load-file-name' names the script: a source computing its own
+  ;; directory from them (directly, or via `default-directory') would
+  ;; then get the script's directory.  Make the source's own file and
+  ;; directory the answer.
   (let* ((abs (expand-file-name source))
          (load-in-progress nil)
+         (load-file-name abs)
          (default-directory (file-name-directory abs)))
     (testcover-start abs))
   ;; The instrumented buffer is the one the definition markers point at;

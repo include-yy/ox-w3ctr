@@ -103,9 +103,8 @@
 
 ;; Transcoders share the non-empty INFO plist by identity and call
 ;; `plist-put' (via `org-w3ctr--pput') for side effect, discarding its
-;; return value.  Since `plist-put' does not document in-place mutation,
-;; verify at load time that it mutates a non-empty plist without
-;; changing its head cell.
+;; return value.  `plist-put' documents the side effect, but not that a
+;; non-empty plist keeps its head cell; verify that at load time.
 (unless (let ((p (list :probe nil)))
           (and (eq p (plist-put p :probe t))   ; existing key, in place
                (eq p (plist-put p :probe-2 t)) ; missing key, in place
@@ -2319,7 +2318,7 @@ NAME - the client and connection name.
 CONN - the live `jsonrpc-process-connection', or nil before first use.
 TIMEOUT - the default per-request timeout, in seconds.
 COMMAND - the argv used to (re)start the server.
-METHODS - the method names this side exposes; nil disables the check."
+METHODS - the method names this client may call; nil disables the check."
   (name :type string)
   (conn :mutable t)
   (timeout :type number)
@@ -2331,8 +2330,8 @@ METHODS - the method names this side exposes; nil disables the check."
 
 NAME is the client and connection name.  COMMAND is the argv of the
 server process.  TIMEOUT is the default per-request timeout in seconds,
-10.0 when nil.  METHODS is the list of method names the client accepts,
-or nil to accept any.  Once connected, the client takes arguments
+10.0 when nil.  METHODS is the list of method names the client may
+call, or nil to allow any.  Once connected, the client takes arguments
 METHOD, PARAMS, and optional TIMEOUT; use `org-w3ctr--jcall' to start
 or restart the connection on demand."
   (declare (ftype (function (string list &optional (or null number) list)
@@ -8204,9 +8203,9 @@ to convert it."
 (defun t--file-extension (plist)
   "Return the HTML file extension for PLIST, with a leading dot.
 
-PLIST is the caller's override plist (the export ext-plist or a
-publish project plist), not the export INFO; its `:html-extension'
-wins over `org-w3ctr-extension', and \"html\" is the last resort.
+PLIST is the caller's override ext-plist, not the export INFO; its
+`:html-extension' wins over `org-w3ctr-extension', and \"html\" is
+the last resort.
 Return the empty string (no dot) when the resolved extension is
 empty."
   (declare (ftype (function (list) string))

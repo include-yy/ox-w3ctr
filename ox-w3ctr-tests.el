@@ -1318,6 +1318,11 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   ($l (t--check-id "my-id" "CUSTOM_ID") "my-id")
   ($l (t--check-id "1" "CUSTOM_ID") "1")
   ($l (t--check-id "sec:1.2" "CUSTOM_ID") "sec:1.2")
+  ;; Only ASCII whitespace and the five markup characters are rejected:
+  ;; non-ASCII whitespace (NBSP) and URL-sensitive characters are legal
+  ;; HTML ids and must pass through unchanged.
+  ($l (t--check-id "a\u00a0b" "id") "a\u00a0b")
+  ($l (t--check-id "a=b#c%d?e" "id") "a=b#c%d?e")
   ($e!l (t--check-id "a b" "CUSTOM_ID")
         '(org-w3ctr-error "Invalid CUSTOM_ID value: \"a b\""))
   (dolist (bad '("" "a b" "a\tb" "a\nb" "a\fb" "a\rb"
