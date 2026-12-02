@@ -1805,18 +1805,12 @@ returns nil."
     ((pred numberp) (number-to-string s))
     (_ nil)))
 
-(defsubst t--trim (s &optional keep-lead)
-  "Remove whitespace from the beginning and end of string S.
-
-This is a local, inlined copy of `org-trim'.
-
-When the optional argument KEEP-LEAD is non-nil, removing blank
-lines from the beginning of S will not affect the leading
-indentation of the first line of content."
-  (declare (ftype (function (string &optional boolean) string))
+(defsubst t--trim (s)
+  "Remove whitespace from the beginning and end of string S."
+  (declare (ftype (function (string) string))
            (pure t) (important-return-value t))
   (replace-regexp-in-string
-   (if keep-lead "\\`\\([ \t]*\n\\)+" "\\`[ \t\n\r]+") ""
+   "\\`[ \t\n\r]+" ""
    (replace-regexp-in-string "[ \t\n\r]+\\'" "" s)))
 
 (defsubst t--nw-trim (s)
@@ -1890,7 +1884,7 @@ attribute name.  Return the lowercased name string, or signal
   (let ((str (cond ((stringp name) (downcase name))
                    ((and name (symbolp name)) (downcase (symbol-name name))))))
     (unless (and str
-                 (string-match-p "\\`[a-zA-Z_:][a-zA-Z0-9_.:-]*\\'" str))
+                 (string-match-p "\\`[a-z_][a-z0-9_.:-]*\\'" str))
       (t-error "Invalid HTML attribute name: %S" name))
     str))
 

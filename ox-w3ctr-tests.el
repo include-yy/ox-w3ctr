@@ -735,9 +735,7 @@ too."
 (ert-deftest t--trim ()
   "Tests for `org-w3ctr--trim'."
   ($l (t--trim "") "")
-  ($l (t--trim "" t) "")
   ($l (t--trim "   ") "")
-  ($l (t--trim "   " t) "")
   ($l (t--trim "123") "123")
   ($l (t--trim " 123") "123")
   ($l (t--trim " 123 ") "123")
@@ -745,21 +743,7 @@ too."
   ($l (t--trim "\t123\t") "123")
   ;; \r is whitespace as well, not content
   ($l (t--trim " \r\n123 \r\n") "123")
-  ($l (t--trim "  123\n 456\n") "123\n 456")
-  ($l (t--trim "\n 123" t) " 123")
-  ($l (t--trim "\n\n  123\n" t) "  123")
-  ;; KEEP-LEAD strips blank lines containing spaces/tabs while keeping
-  ;; the indentation of the first non-blank line
-  ($l (t--trim " \t\n  \n\t 123\t" t) "\t 123")
-  ;; KEEP-LEAD with no leading blank line: the indentation stays
-  ($l (t--trim "  123" t) "  123")
-  ;; all blank: nothing is content
-  ($l (t--trim "\n\n" t) "")
-  ;; A CRLF blank line is not removed in KEEP-LEAD mode: unlike the
-  ;; plain head class [ \t\n\r]+, the KEEP-LEAD one is \`\([ \t]*\n\)+
-  ;; and has no \r.  Current behavior, pinned as is -- flip this
-  ;; expectation if the head class ever gains \r.
-  ($l (t--trim "\r\n  123" t) "\r\n  123"))
+  ($l (t--trim "  123\n 456\n") "123\n 456"))
 
 (ert-deftest t--nw-trim ()
   "Tests for `org-w3ctr--nw-trim'."
@@ -870,7 +854,7 @@ decoding returns the input."
   ($l (t--check-attr-name "aria-label") "aria-label")
   ($l (t--check-attr-name "xml:lang") "xml:lang")
   ($l (t--check-attr-name "_x.1") "_x.1")
-  (dolist (bad '(nil "" "  " 123 "1abc" "<x>" "a b" "a=b" [x] (a)))
+  (dolist (bad '(nil "" "  " 123 "1abc" :id ":foo" "<x>" "a b" "a=b" [x] (a)))
     ($e! (t--check-attr-name bad) 'org-w3ctr-error)))
 
 (ert-deftest t--parse-attr-sexps ()
