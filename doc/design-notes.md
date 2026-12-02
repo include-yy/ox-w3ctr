@@ -178,7 +178,8 @@ The `jstools` connection is a callable `org-w3ctr--jrpc` oclosure over a
   `initialize-instance` (buffer, filter, sentinel, coding and stderr are
   all installed there), and `jsonrpc-shutdown` only tears down.  To
   restart, discard the connection and build a fresh one
-  (`org-w3ctr--jrpc-ensure` / `-restart`).  Never `setf` `jsonrpc--process`.
+  (`org-w3ctr--jrpc-ensure` / `org-w3ctr-launch-jstools`).  Never `setf`
+  `jsonrpc--process`.
 - **`:process` must be a function, and it must pass `:stderr`.**  The
   `:process` initarg is called from `initialize-instance` *after* a
   `*NAME stderr*` buffer is created, so the factory has to hand that buffer

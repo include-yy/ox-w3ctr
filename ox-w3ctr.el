@@ -1550,6 +1550,12 @@ This option overrides `org-export-use-babel'."
 ;; (`org-w3ctr--oinfo-cleanup'), or at the start via the optional hook
 ;; `org-w3ctr-oinfo-cleanup-before-export'.  See `org-w3ctr-oinfo-enabled'
 ;; for the build-time switch used to benchmark against the plain path.
+;;
+;; IDEA: An alternative runtime layout is a fixed-size vector (parallel
+;; pids/vals/cnts vectors or a flat stride-3 vector) addressed by
+;; compile-time integer indices from `org-w3ctr--pget' / `org-w3ctr--pput'.
+;; That keeps the compile-time dispatch while giving better cache locality,
+;; C-level `fillarray' cleanup, and zero `fset' symbols in `obarray'.
 
 (eval-and-compile
   (defvar t-oinfo-enabled t
@@ -1787,7 +1793,7 @@ Like `org-w3ctr--oinfo-cleanup', and additionally zero the
 Otherwise, return nil."
   (declare (ftype (function (t) (or null string)))
            (pure t) (important-return-value t))
-  ;; See `string-blank-p'
+  ;; See `string-blank-p'.
   (and (stringp s) (string-match-p "[^ \r\t\n]" s) s))
 
 (defsubst t--2str (s)
@@ -1871,6 +1877,16 @@ The result is safe to use inside an HTML attribute value."
 
 ;;;; HTML attributes
 
+;; Both `#+attr__:' and `#+attr_html:' parse into a shared attribute IR
+;; (intermediate representation): an alist of (NAME . VALUE) pairs where
+;; NAME is a validated lowercase string and VALUE is a string, t (boolean),
+;; or nil (explicitly omitted).
+
+;; Stricter than the WHATWG HTML5 lexical rule (which permits almost any
+;; non-whitespace character): accept the ASCII XML-Name subset without a
+;; leading colon (`[a-z_][a-z0-9_.:-]*').  This covers standard HTML,
+;; `data-*', `aria-*', and `xml:lang', while catching accidental plist
+;; keywords such as `#+attr__: (:id foo)'.
 (defun t--check-attr-name (name)
   "Validate and normalize HTML attribute NAME.
 
@@ -1907,33 +1923,32 @@ on invalid syntax, invalid names or values, or duplicate attributes."
            (important-return-value t))
   (unless (proper-list-p forms)
     (t-error "Invalid attribute list: %S" forms))
-  (let ((join (lambda (seq sep what)
-                (mapconcat (lambda (x)
-                             (or (t--2str x)
-                                 (t-error "Invalid %s: %S" what x)))
-                           seq sep)))
-        acc)
-    (dolist (item forms (nreverse acc))
-      (unless (equal item [])
-        (let ((pair
-               (cond
-                ((vectorp item)
-                 (cons "class" (funcall join item " " "class token")))
-                ((atom item)
-                 (cons (t--check-attr-name item) t))
-                ((proper-list-p item)
-                 (let ((name (t--check-attr-name (car item)))
-                       (vals (cdr item)))
-                   (cons name
-                         (cond
-                          ((null vals) t)
-                          ((equal vals '(nil)) nil)
-                          (t (funcall join vals ""
-                                      (concat "attribute value for " name)))))))
-                (t (t-error "Invalid attribute entry: %S" item)))))
-          (when (assoc (car pair) acc)
-            (t-error "Duplicate HTML attribute: %s" (car pair)))
-          (push pair acc))))))
+  (let* ((join (lambda (seq sep what)
+                 (mapconcat (lambda (x)
+                              (or (t--2str x)
+                                  (t-error "Invalid %s: %S" what x)))
+                            seq sep)))
+         (parse (lambda (item)
+                  (pcase item
+                    ('[] nil)
+                    ((pred vectorp)
+                     (cons "class" (funcall join item " " "class token")))
+                    ((or (and (pred atom) k) `(,k))
+                     (cons (t--check-attr-name k) t))
+                    (`(,k nil)
+                     (cons (t--check-attr-name k) nil))
+                    ((and `(,k . ,vals) (guard (proper-list-p vals)))
+                     (let ((name (t--check-attr-name k)))
+                       (cons name
+                             (funcall join vals ""
+                                      (concat "attribute value for " name)))))
+                    (_ (t-error "Invalid attribute entry: %S" item)))))
+         (pairs (delq nil (mapcar parse forms)))
+         seen)
+    (dolist (pair pairs pairs)
+      (when (member (car pair) seen)
+        (t-error "Duplicate HTML attribute: %s" (car pair)))
+      (push (car pair) seen))))
 
 (defun t--parse-attr-plist (plist)
   "Parse `:attr_html' PLIST into an IR alist of (NAME . VALUE) pairs.
@@ -1954,10 +1969,12 @@ non-string values, or duplicate attributes."
         (t-error "Odd-length attribute plist: %S" plist))
       (let* ((key (car rest))
              (val (cadr rest))
-             (raw (cond ((keywordp key) (substring (symbol-name key) 1))
-                        ((and key (symbolp key)) (symbol-name key))
-                        (t (t-error "Invalid HTML attribute name: %S" key))))
-             (name (t--check-attr-name raw)))
+             (name (condition-case nil
+                       (t--check-attr-name
+                        (cond ((keywordp key) (substring (symbol-name key) 1))
+                              ((and key (symbolp key)) (symbol-name key))))
+                     (org-w3ctr-error
+                      (t-error "Invalid HTML attribute name: %S" key)))))
         (setq rest (cddr rest))
         (unless (string-or-null-p val)
           (t-error "Invalid attribute value for %s: %S" name val))
@@ -1976,8 +1993,6 @@ S-expressions via `org-w3ctr--parse-attr-sexps' and ignore
 pairs, or nil when empty.  Signal `org-w3ctr-error' on invalid input."
   (declare (ftype (function (t) list))
            (important-return-value t))
-  ;; `#+attr__:' takes priority even when empty -- its presence alone
-  ;; means "use ox-w3ctr syntax", so `#+attr_html:' is ignored.
   (if-let* ((raw (org-element-property :attr__ element)))
       (when-let* ((str (t--nw-p (mapconcat #'identity raw " "))))
         (let* ((sstr (concat "(" str ")"))
@@ -1990,7 +2005,7 @@ pairs, or nil when empty.  Signal `org-w3ctr-error' on invalid input."
     (t--parse-attr-plist (org-export-read-attribute :attr_html element))))
 
 (defun t--format-attrs (attrs)
-  "Format IR attribute alist ATTRS into an HTML attribute string.
+  "Format parsed attribute alist ATTRS into an HTML attribute string.
 
 Each entry in ATTRS is (NAME . VALUE), where VALUE is nil to omit the
 attribute, t for a boolean attribute (\" name\"), or a string
@@ -2006,16 +2021,11 @@ space, or \"\" when nothing is emitted."
    attrs))
 
 (defun t--format-ir-attrs (attrs element info &optional named-only)
-  "Format IR attribute alist ATTRS for ELEMENT as an HTML string.
+  "Format parsed attribute alist ATTRS for ELEMENT as an HTML string.
 
-ATTRS is an already parsed alist, as from
-`org-w3ctr--parse-element-attrs', possibly a subset such as the
-<figure> half of a split.  Prepend an `id' from `org-w3ctr--reference'
-unless ATTRS already has one (an explicit `id' is validated and
-registered via `org-w3ctr--explicit-id'), and format with
-`org-w3ctr--format-attrs'.  INFO is the export options plist.
-NAMED-ONLY is passed to `org-w3ctr--reference'.  Return a string with
-a leading space, or \"\" when empty."
+Validate and register an explicit `id' in ATTRS, or prepend one from
+`org-w3ctr--reference' using INFO and NAMED-ONLY.  Return a string
+with a leading space, or \"\" when empty."
   (declare (ftype (function (list t list &optional boolean) string))
            (important-return-value t))
   (if-let* ((explicit (assoc "id" attrs)))
@@ -2028,15 +2038,8 @@ a leading space, or \"\" when empty."
 (defun t--element-attrs (element info &optional named-only)
   "Return the formatted HTML attributes string for ELEMENT.
 
-INFO is the export options plist.  When NAMED-ONLY is non-nil, only
-named elements receive an auto-generated id (see
-`org-w3ctr--reference').
-
-Parse ELEMENT's attributes via `org-w3ctr--parse-element-attrs' and
-format them with `org-w3ctr--format-ir-attrs', which prepends an `id'
-from `org-w3ctr--reference' unless an explicit `id' attribute is
-already present.  Return a string with a leading space, or \"\" when
-empty."
+Parse ELEMENT's attributes and format them via
+`org-w3ctr--format-ir-attrs' with INFO and NAMED-ONLY."
   (declare (ftype (function (t list &optional boolean) string))
            (important-return-value t))
   (t--format-ir-attrs
@@ -2071,8 +2074,11 @@ surrounding content."
 
 (defun t--reference-cache (info)
   "Return the `(BY-DATUM . BY-ID)' reference hash tables for INFO.
-Initialize and store them in `:html-reference-cache' on first use.
-Return nil when INFO is nil."
+BY-DATUM (an `eq' table, datum -> id) caches each element's assigned
+id for repeat lookups; BY-ID (an `equal' table, id -> datum) checks
+for hash collisions and duplicate explicit ids.  Initialize and store
+the pair in `:html-reference-cache' on first use; return nil when
+INFO is nil."
   (declare (ftype (function (list) (or null cons)))
            (important-return-value t))
   (when info
@@ -2110,9 +2116,8 @@ DATUM is an element or target/radio-target object.
 For a headline, use the `:raw-value' chain from its outermost ancestor
 headline down to DATUM so identical subheadings in different sections
 produce distinct keys.  For a target or radio-target, use its `:value'.
-For any other element, combine its type, `:name', `:ID', caption, and
-`:value' (falling back to interpreted Org text only when `:value',
-`:name', and `:ID' are all absent)."
+For any other element, combine its type, caption, and `:value' (falling
+back to interpreted Org text when `:value' is absent)."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let ((type (org-element-type datum)))
@@ -2128,17 +2133,12 @@ For any other element, combine its type, `:name', `:ID', caption, and
       ((or `target `radio-target)
        (format "%s\0%s" type (or (org-element-property :value datum) "")))
       (_
-       (let* ((name (or (org-element-property :name datum) ""))
-              (id (or (org-element-property :ID datum) ""))
-              (cap (when-let* ((c (org-element-property :caption datum)))
-                     (org-element-interpret-data (caar c))))
-              (body (or (org-element-property :value datum)
-                        (and (string-empty-p name)
-                             (string-empty-p id)
-                             (org-element-interpret-data datum))
-                        "")))
-         (format "%s\0%s\0%s\0%s\0%s"
-                 type name id (or cap "") body))))))
+       (let ((cap (when-let* ((c (org-element-property :caption datum)))
+                    (org-element-interpret-data (caar c))))
+             (body (or (org-element-property :value datum)
+                       (org-element-interpret-data datum)
+                       "")))
+         (format "%s\0%s\0%s" type (or cap "") body))))))
 
 (defun t--hash-reference (key salt)
   "Return an \"orgXXXXXXXX\" reference id hashed from KEY and SALT.
@@ -2382,12 +2382,12 @@ shut down and rebuilt from CLIENT's `command', and the result is stored
 back in CLIENT's `conn' slot."
   (declare (ftype (function (t) t)))
   (let ((conn (t--jrpc--conn client)))
-    (unless (and conn (jsonrpc-running-p conn))
+    (if (and conn (jsonrpc-running-p conn))
+        conn
       (t--jrpc-shutdown client)
       (setf (t--jrpc--conn client)
             (t--jrpc-connect (t--jrpc--name client)
-                             (t--jrpc--command client))))
-    (t--jrpc--conn client)))
+                             (t--jrpc--command client))))))
 
 (defun t--jcall (client method params &optional timeout)
   "Call METHOD on CLIENT, restarting its connection if needed.
@@ -2449,7 +2449,7 @@ script is readable, and `node_modules' exists next to the entry script
   (pop-to-buffer (jsonrpc-events-buffer (t--jrpc-ensure t--jstools))))
 
 (defun t-launch-jstools ()
-  "Restart the jstools helper process."
+  "Start or restart the jstools helper process."
   (interactive)
   (t--jrpc-shutdown t--jstools)
   (t--jrpc-ensure t--jstools))
