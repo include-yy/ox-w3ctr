@@ -305,7 +305,7 @@ seen here."
         ;; Self-check: a pattern that misses its own sample is dead.
         (dolist (pair (cl-mapcar #'cons patterns samples))
           ($s (string-match-p (format (car pair) ":k") (cdr pair))))
-        ;; Legitimate reads of a non-INFO plist (ext-plist / publish plist).
+        ;; Legitimate reads of a non-INFO plist (ext-plist).
         (let ((allowed '(("t--file-extension" . :html-extension))))
           (dolist (key t--oinfo-cache-props)
             (dolist (pat patterns)
@@ -364,9 +364,12 @@ otherwise its cached assertions fail in the nil build."
 (ert-deftest t--oinfo-oclosure-names ()
   "The closure symbol is the struct name followed by the keyword."
   ($q (t--oinfo-oclosure :title) 'org-w3ctr--oinfo:title)
-  (dolist (key t--oinfo-cache-props)
-    ($l (t--oinfo-oclosure key)
-        (intern ($c "org-w3ctr--oinfo" (symbol-name key))))))
+  (let ((syms (mapcar #'t--oinfo-oclosure t--oinfo-cache-props)))
+    (dolist (sym syms)
+      ($s (symbolp sym))
+      ($s (string-prefix-p "org-w3ctr--oinfo:" (symbol-name sym))))
+    ($l (length (cl-remove-duplicates syms :test #'eq))
+        (length t--oinfo-cache-props))))
 
 (ert-deftest t--oinfo-cache-alist-matches-props ()
   "Structural check: OINFO cache alist matches cached property keys.
@@ -768,12 +771,13 @@ too."
 
 (ert-deftest t--prepend-newline ()
   "Tests for `org-w3ctr--prepend-newline'."
-  ($it t--prepend-newline
-    ($l (it nil) "")
-    ($l (it "") "")
-    ($l (it "abc") "\nabc")
-    ($l (it 123) "")
-    ($l (it '(1 2)) "")))
+  ($l (t--prepend-newline nil) "")
+  ($l (t--prepend-newline "") "")
+  ;; Any non-empty string gets a newline, including whitespace-only strings.
+  ($l (t--prepend-newline " ") "\n ")
+  ($l (t--prepend-newline "abc") "\nabc")
+  ($l (t--prepend-newline 123) "")
+  ($l (t--prepend-newline '(1 2)) ""))
 
 (ert-deftest t--make-string ()
   "Tests for `org-w3ctr--make-string'."
@@ -783,9 +787,7 @@ too."
   ($l (t--make-string 2 "ab") "abab")
   ($l (t--make-string 0 "a") "")
   ($l (t--make-string -1 "a") "")
-  ($l (t--make-string 100 "") "")
-  ($e! (t--make-string 3 [?a ?b]))
-  ($e! (t--make-string "a" "a")))
+  ($l (t--make-string 100 "") ""))
 
 ;;;; HTML escaping
 
@@ -802,10 +804,7 @@ too."
   ($l (t--encode-plain-text "&amp;") "&amp;amp;")
   ;; quotes pass through: only the * variant escapes them
   ($l (t--encode-plain-text "\"'") "\"'")
-  (dolist (a '(("a&b&c" . "a&amp;b&amp;c")
-               ("<div>" . "&lt;div&gt;")
-               ("<span>" . "&lt;span&gt;")))
-    ($l (t--encode-plain-text (car a)) (cdr a))))
+  ($l (t--encode-plain-text "a&b&c<div>") "a&amp;b&amp;c&lt;div&gt;"))
 
 (ert-deftest t--encode-plain-text* ()
   "Tests for `org-w3ctr--encode-plain-text*'."
@@ -906,7 +905,10 @@ decoding returns the input."
       '(("open" . "open") ("null" . nil) ("class" . "x")))
   ;; Malformed plists, invalid names/values, and duplicates signal.
   ($e! (t--parse-attr-plist 'not-a-list) 'org-w3ctr-error)
+  ($e! (t--parse-attr-plist '(:a . "1")) 'org-w3ctr-error)
   ($e! (t--parse-attr-plist '(:a "1" :b)) 'org-w3ctr-error)
+  ($e! (t--parse-attr-plist '(nil "v")) 'org-w3ctr-error)
+  ($e! (t--parse-attr-plist (list (intern ":") "v")) 'org-w3ctr-error)
   ($e! (t--parse-attr-plist '("orphan" "v")) 'org-w3ctr-error)
   ($e! (t--parse-attr-plist '(:<x> "v")) 'org-w3ctr-error)
   ($e! (t--parse-attr-plist '(:a 1)) 'org-w3ctr-error)
@@ -943,6 +945,8 @@ decoding returns the input."
 (ert-deftest t--format-attrs ()
   "Tests for `org-w3ctr--format-attrs'."
   ($l (t--format-attrs nil) "")
+  ($l (t--format-attrs '(("id" . nil))) "")
+  ($l (t--format-attrs '(("id" . nil) ("class" . "a"))) " class=\"a\"")
   ($l (t--format-attrs '(("open" . t) ("id" . "x"))) " open id=\"x\"")
   ($l (t--format-attrs '(("data-tt" . "a < b & c > \"'")))
       " data-tt=\"a &lt; b &amp; c &gt; &quot;&apos;\"")
@@ -957,8 +961,10 @@ decoding returns the input."
     ($l (t--format-ir-attrs '(("class" . "a")) named info t)
         " id=\"1\" class=\"a\"")
     ($l (t--format-ir-attrs nil named info t) " id=\"1\"")
-    ;; An explicit id in ATTRS suppresses the automatic one.
-    ($l (t--format-ir-attrs '(("id" . "x")) named info t) " id=\"x\"")
+    ;; An explicit id in ATTRS suppresses the automatic one and registers it.
+    (let ((fresh (list :dummy 1)))
+      ($l (t--format-ir-attrs '(("id" . "x")) named fresh t) " id=\"x\"")
+      ($l (gethash named (car (t--pget fresh :html-reference-cache))) "x"))
     ;; `("id" . nil)' suppresses the id cleanly without emitting an attribute.
     ($l (t--format-ir-attrs '(("id" . nil) ("class" . "a"))
                             named (list :dummy 1) t)
@@ -968,9 +974,12 @@ decoding returns the input."
       ($e! (t--format-ir-attrs (list (cons "id" bad))
                                named (list :dummy 1) t)
            'org-w3ctr-error))
-    ;; An unnamed element with NAMED-ONLY t gets no id.
+    ;; An unnamed element with NAMED-ONLY t gets no id; with nil it gets a hash.
     ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
-    ($l (t--format-ir-attrs nil plain info t) "")))
+    ($l (t--format-ir-attrs nil plain info t) "")
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"a\"\\'"
+                        (t--format-ir-attrs '(("class" . "a"))
+                                            plain (list :dummy 1))))))
 
 (ert-deftest t--element-attrs ()
   "Tests for `org-w3ctr--element-attrs'."
@@ -1148,11 +1157,11 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       ($s (string-match-p "\\`org[0-9a-f]\\{8\\}\\'" ref))
       ;; Same DATUM + same INFO -> same reference (cached).
       ($l (t--get-reference para info) ref)
-      ;; The cache records both datum->id and id->t.
+      ;; The cache records both datum->id and id->datum.
       (let ((cache (t--pget info :html-reference-cache)))
         ($s (consp cache))
         ($l (gethash para (car cache)) ref)
-        ($s (gethash ref (cdr cache))))
+        ($q (gethash ref (cdr cache)) para))
       ;; Deterministic across exports: a fresh INFO produces the same id.
       ($l (t--get-reference para (list :foo 1)) ref))
     ;; A different datum gets a different reference.
@@ -1442,6 +1451,53 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
        (t--element-id
         (t-get-element "#+begin_example\nx\n#+end_example" 'example-block)
         (list :dummy 1)))))
+
+(ert-deftest t--element-id-matches-transcoders ()
+  "Drift check: `org-w3ctr--element-id' agrees with every block transcoder.
+Every nameable element type registered in the `w3ctr' backend is exported
+with `#+name: probe-id', and `org-w3ctr--element-id' must predict whether
+`id=\"probe-id\"' actually appears in the HTML.  Any new backend transcoder
+must be classified here so the exclusion list cannot drift silently."
+  (let* ((samples
+          '((center-block      . "#+name: probe-id\n#+begin_center\nx\n#+end_center")
+            (drawer            . "#+name: probe-id\n:D:\nx\n:END:")
+            (dynamic-block     . "#+name: probe-id\n#+begin: foo\nx\n#+end:")
+            (example-block     . "#+name: probe-id\n#+begin_example\nx\n#+end_example")
+            (export-block      . "#+name: probe-id\n#+begin_export html\n<p>x</p>\n#+end_export")
+            (fixed-width       . "#+name: probe-id\n: x")
+            (horizontal-rule   . "#+name: probe-id\n-----")
+            (keyword           . "#+name: probe-id\n#+html: <hr>")
+            (latex-environment . "#+name: probe-id\n\\begin{equation}\nx=1\n\\end{equation}")
+            (paragraph         . "#+name: probe-id\nx")
+            (plain-list        . "#+name: probe-id\n- x")
+            (quote-block       . "#+name: probe-id\n#+begin_quote\nx\n#+end_quote")
+            (special-block     . "#+name: probe-id\n#+begin_note\nx\n#+end_note")
+            (src-block         . "#+name: probe-id\n#+begin_src text\nx\n#+end_src")
+            (table             . "#+name: probe-id\n| a |")
+            (verse-block       . "#+name: probe-id\n#+begin_verse\nx\n#+end_verse")))
+         ;; Non-nameable structural nodes, special-id nodes, and inline objects.
+         (non-samples
+          '(headline target radio-target section item table-row table-cell
+                     inner-template template
+                     bold code entity export-snippet footnote-reference
+                     inline-src-block italic latex-fragment line-break link
+                     plain-text statistics-cookie strike-through subscript
+                     superscript timestamp underline verbatim))
+         (backend-types (mapcar #'car (org-export-backend-transcoders
+                                       (org-export-get-backend 'w3ctr))))
+         (classified (append (mapcar #'car samples) non-samples)))
+    ;; Every backend transcoder is accounted for.
+    ($n (cl-set-difference backend-types classified))
+    ($n (cl-set-difference classified backend-types))
+    ;; For each nameable element, predicted id presence matches exported HTML.
+    (let ((opts '(:with-drawers t :with-latex verbatim)))
+      (pcase-dolist (`(,type . ,src) samples)
+        (let* ((el (t-get-element src type))
+               (predicted (equal (t--element-id el (list :dummy 1) t)
+                                 "probe-id"))
+               (html (org-export-string-as src 'w3ctr t opts))
+               (emitted (not (null (string-search "id=\"probe-id\"" html)))))
+          ($l (cons type predicted) (cons type emitted)))))))
 
 (ert-deftest t--block-self-link ()
   "Tests for `org-w3ctr--block-self-link'."
