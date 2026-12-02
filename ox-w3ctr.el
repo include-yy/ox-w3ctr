@@ -2431,21 +2431,21 @@ methods `echo' and `add'; they stay unexposed.")
 
 If the helper process is already running, return non-nil.  Otherwise
 check that its executable is on the variable `exec-path', its entry
-script is readable, and jstools/node_modules exists (plus PACKAGE
-beneath it, when PACKAGE is non-nil)."
+script is readable, and `node_modules' exists next to the entry script
+\(plus PACKAGE beneath it, when PACKAGE is non-nil)."
   (declare (ftype (function (&optional (or null string)) boolean))
            (important-return-value t))
-  (let ((conn (t--jrpc--conn t--jstools))
-        (cmd (t--jrpc--command t--jstools)))
-    (or (and conn (jsonrpc-running-p conn))
-        (and (executable-find (car cmd))
-             (file-readable-p (cadr cmd))
-             (file-directory-p
-              (file-name-concat t--dir "jstools" "node_modules"))
-             (or (null package)
-                 (file-directory-p
-                  (file-name-concat t--dir "jstools" "node_modules"
-                                    package)))))))
+  (or (when-let* ((conn (t--jrpc--conn t--jstools)))
+        (jsonrpc-running-p conn))
+      (when-let* ((cmd (t--jrpc--command t--jstools))
+                  (_ (executable-find (car cmd)))
+                  (script (cadr cmd))
+                  (_ (file-readable-p script))
+                  (dir (file-name-directory script))
+                  (modules (file-name-concat dir "node_modules"))
+                  (_ (file-directory-p modules)))
+        (or (null package)
+            (file-directory-p (file-name-concat modules package))))))
 
 (defun t-show-jstools-events ()
   "Show the JSON-RPC event log for the jstools connection."

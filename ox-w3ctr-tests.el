@@ -1678,34 +1678,44 @@ versa (excluding the test-only `echo' and `add' methods)."
 
 (ert-deftest t--jstools-available-p ()
   "Tests for `org-w3ctr--jstools-available-p'."
-  ($s (booleanp (t--jstools-available-p)))
-  ;; A live connection short-circuits without checking exec-path or disk.
-  (let ((exec-path nil)
-        (t--dir "/no-such-dir"))
-    (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) 'fake-conn))
-              ((symbol-function 'jsonrpc-running-p) (lambda (_) t)))
+  ;; A live connection short-circuits without checking exec-path or disk;
+  ;; a dead connection falls through to the checks.
+  (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) 'fake-conn))
+            ((symbol-function 't--jrpc--command)
+             (lambda (_) '("node" "/no-such-dir/index.js")))
+            ((symbol-function 'executable-find) (lambda (&rest _) nil)))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) t)))
       ($q (t--jstools-available-p "shiki") t))
-    (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) nil)))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) nil)))
       ($n (t--jstools-available-p))))
   ;; Without a live process, executable, script, node_modules, and PACKAGE
-  ;; are checked in turn.
-  (let ((t--dir (make-temp-file "ox-w3ctr-jstools" t)))
+  ;; are each checked independently against the script's directory.
+  (let* ((tmp (make-temp-file "ox-w3ctr-jstools" t))
+         (script (file-name-concat tmp "index.js")))
     (unwind-protect
         (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) nil))
+                  ((symbol-function 't--jrpc--command)
+                   (lambda (_) (list "node" script)))
                   ((symbol-function 'executable-find)
                    (lambda (name &rest _) (and (equal name "node") "node"))))
+          (write-region "" nil script nil 'silent)
+          ;; Script exists, but node_modules is missing.
           ($n (t--jstools-available-p))
-          (make-directory
-           (file-name-concat t--dir "jstools" "node_modules") t)
+          (make-directory (file-name-concat tmp "node_modules") t)
           ($q (t--jstools-available-p) t)
+          ;; node_modules exists, but PACKAGE is missing.
           ($n (t--jstools-available-p "mathjax"))
-          (make-directory
-           (file-name-concat t--dir "jstools" "node_modules" "mathjax") t)
+          (make-directory (file-name-concat tmp "node_modules" "mathjax") t)
           ($q (t--jstools-available-p "mathjax") t)
-          (cl-letf (((symbol-function 't--jrpc--command)
-                     (lambda (_) (list "node" (file-name-concat t--dir "no.js")))))
-            ($n (t--jstools-available-p "mathjax"))))
-      (delete-directory t--dir t))))
+          ;; Everything on disk is present, but the executable is missing.
+          (cl-letf (((symbol-function 'executable-find) (lambda (&rest _) nil)))
+            ($n (t--jstools-available-p))
+            ($n (t--jstools-available-p "mathjax")))
+          ;; Everything else is present, but the entry script is missing.
+          (delete-file script)
+          ($n (t--jstools-available-p))
+          ($n (t--jstools-available-p "mathjax")))
+      (delete-directory tmp t))))
 
 (ert-deftest t-show-jstools-events ()
   "Tests for `org-w3ctr-show-jstools-events'."
@@ -5415,21 +5425,24 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--shiki-available-p ()
   "Tests for `org-w3ctr--shiki-available-p'."
-  ($s (booleanp (t--shiki-available-p nil)))
   ;; Without node on `exec-path' (and no live helper) it is unavailable.
   (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) nil)))
     (let ((exec-path nil))
       ($n (t--shiki-available-p nil)))
-    ;; With node, it still needs Shiki under jstools/node_modules.
-    (let ((t--dir (make-temp-file "ox-w3ctr-shiki" t)))
+    ;; With node and entry script, it still needs `shiki' under node_modules.
+    (let* ((tmp (make-temp-file "ox-w3ctr-shiki" t))
+           (script (file-name-concat tmp "index.js")))
       (unwind-protect
-          (cl-letf (((symbol-function 'executable-find)
+          (cl-letf (((symbol-function 't--jrpc--command)
+                     (lambda (_) (list "node" script)))
+                    ((symbol-function 'executable-find)
                      (lambda (name &rest _) (and (equal name "node") "node"))))
+            (write-region "" nil script nil 'silent)
             ($n (t--shiki-available-p nil))
             (make-directory
-             (file-name-concat t--dir "jstools" "node_modules" "shiki") t)
+             (file-name-concat tmp "node_modules" "shiki") t)
             ($q (t--shiki-available-p nil) t))
-        (delete-directory t--dir t)))))
+        (delete-directory tmp t)))))
 
 (ert-deftest t--shiki-lang ()
   "Tests for `org-w3ctr--shiki-lang'."
