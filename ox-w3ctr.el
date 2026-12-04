@@ -3698,7 +3698,7 @@ command) is kept as is with KIND nil."
     (`(,tex . nil)     tex)))
 
 (defun t--latex-reference-p (frag)
-  "Return non-nil when FRAG is a standalone TeX equation reference."
+  "Return non-nil if FRAG consists entirely of \\ref{LABEL} or \\eqref{LABEL}."
   (declare (ftype (function (string) t))
            (pure t) (important-return-value t))
   (let ((case-fold-search nil))
@@ -3722,8 +3722,9 @@ treats other non-blank, delimiter-less input as a display environment."
         (and default-display 'display))))
 
 (defun t--latex-document-entry (tex kind node)
-  "Describe TEX of renderable KIND for MathJax.
-When NODE has a source position, include its line for diagnostics."
+  "Return a MathJax entry for TEX of renderable KIND at NODE.
+The plist holds `:tex', the JSON flags `:display' and `:reference',
+and `:line', the source line number or nil when unavailable."
   (declare (ftype (function (string symbol t) list)) (important-return-value t))
   (let ((beg (and node (org-element-property :begin node))))
     (list :tex tex
@@ -3753,24 +3754,27 @@ When NODE has a source position, include its line for diagnostics."
       (org-element-map root 'keyword
         (lambda (keyword)
           (when (equal (org-element-property :key keyword) "TOC")
-            (when-let* ((type (t--toc-list-type (org-element-property :value keyword))))
+            (when-let* ((type (t--toc-list-type
+                               (org-element-property :value keyword))))
               (push type types))))
         info nil '(footnote-definition footnote-reference)))
     (dolist (type (delete-dups types))
-      (dolist (node (if (eq type 'table) (org-export-collect-tables info)
+      (dolist (node (if (eq type 'table)
+                        (org-export-collect-tables info)
                       (org-export-collect-listings info)))
         (puthash node t listed)))
     listed))
 
 (defun t--latex-captions (node info listed)
-  "Return captions of NODE used in INFO, including short ones for LISTED nodes."
+  "Return the Org contents of NODE's exported captions under INFO.
+The full caption comes first.  Append the short caption when NODE is
+in the LISTED hash table."
   (declare (ftype (function (t list hash-table) list))
            (important-return-value t))
   (when (and (org-element-property :caption node)
              (or (not (org-element-type-p node 'paragraph))
                  (t-standalone-image-p node info)))
     (let ((caption (org-export-get-caption node)))
-      ;; Lists of tables and listings can also use the short caption.
       (if (gethash node listed)
           (append caption (org-export-get-caption node t))
         caption))))
@@ -4033,6 +4037,9 @@ standalone images."
 (defun t--coderef-regexp (element)
   "Return the regexp matching ELEMENT's code-reference labels.
 
+Group 1 matches the line-end marker with surrounding spaces and tabs.
+Group 3 captures the label name used in the code-reference index.
+
 The format is ELEMENT's own `-l' switch when it has one, and
 `org-coderef-label-format' otherwise.  It must be a string containing
 exactly one literal `%s' placeholder; signal `org-w3ctr-error'
@@ -4064,8 +4071,6 @@ format is ELEMENT's own (see `org-w3ctr--coderef-regexp')."
                  (org-remove-indentation value)))
          (regexp (t--coderef-regexp element))
          (case-fold-search nil))
-    ;; As in `org-export-unravel-code': drop the final newline and the
-    ;; last cell of each matching line, the label with its white space.
     (replace-regexp-in-string
      "\n\\'" ""
      (mapconcat (lambda (line)
@@ -4143,14 +4148,16 @@ block defines LABEL.  INFO is the info plist."
   "Transcode an EXAMPLE-BLOCK element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
-Return a <div><pre>...</pre></div> string with common indentation
-\(unless `-i' is set) and code-reference labels removed, and `<', `>',
-and `&' HTML-escaped; a missing `:value' defaults to \"\".  Without
-`#+attr__:' or `#+attr_html:', the <div> gets class=\"example\"; only
-named blocks or blocks defining code references get an automatic id.
-A block with a user-supplied id (`#+name:' or explicit `:id') prepends
-a self-link when its class list contains \"example\".  A
-non-blank caption becomes an unstyled <span> before <pre>."
+Return a <div> containing the HTML-escaped code in a <pre> element.
+Strip code-reference labels and remove common indentation unless the
+block preserves it (for example, with `-i').  A missing `:value' gives
+an empty body.  For numbered blocks, wrap each code line in a <span>.
+
+The <div> defaults to class=\"example\" unless the block supplies HTML
+attributes.  Named blocks and blocks defining code references qualify
+for an automatic id.  A self-link requires both the \"example\" class and
+an id from `#+name:' or an explicit id attribute.  A non-blank caption
+appears in an unstyled <span> before <pre>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((attrs (if (or (org-element-property :attr__ example-block)
