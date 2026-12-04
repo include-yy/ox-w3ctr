@@ -3066,13 +3066,13 @@ int a = 1;</code></p>\n</details>")
   (cl-flet ((specs (doc)
               (t--table-column-specs (t-get-element doc 'table) nil)))
     ;; a table without markers is one group spanning every column
-    ($l (specs "| a | b |") "\n<colgroup span=\"2\">")
+    ($l (specs "| a | b |") "\n<colgroup span=\"2\"></colgroup>")
     ;; a `/' row marks the group boundaries
     ($l (specs "| / | < | > | < | > |\n|   | a | b | c | d |")
-        "\n<colgroup span=\"2\">\n<colgroup span=\"2\">")
+        "\n<colgroup span=\"2\"></colgroup>\n<colgroup span=\"2\"></colgroup>")
     ;; `<>' marks a single-column group
     ($l (specs "| / | <> | < | > |\n|   | a | b | c |")
-        "\n<colgroup span=\"1\">\n<colgroup span=\"2\">")
+        "\n<colgroup span=\"1\"></colgroup>\n<colgroup span=\"2\"></colgroup>")
     ;; a rule-only table emits no <colgroup>
     ($l (specs "|---|") "")))
 
@@ -3156,12 +3156,12 @@ int a = 1;</code></p>\n</details>")
    #'t-table
    `(;; no caption, one column group
      ("| a | b |"
-      ,($c "<table>\n<colgroup span=\"2\">"
+      ,($c "<table>\n<colgroup span=\"2\"></colgroup>"
            "\n<tbody>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</tbody>"
            "\n</table>"))
      ;; a rule makes the first row a header
      ("| a | b |\n|---+---|\n| 1 | 2 |"
-      ,($c "<table>\n<colgroup span=\"2\">"
+      ,($c "<table>\n<colgroup span=\"2\"></colgroup>"
            "\n<thead>\n<tr>"
            "\n<th scope=\"col\">a</th>\n<th scope=\"col\">b</th>"
            "\n</tr>\n</thead>"
@@ -3169,7 +3169,7 @@ int a = 1;</code></p>\n</details>")
            "\n</table>"))
      ;; Both rows before the rule belong to a single header group.
      ("| Group |\n| Column |\n|--------|\n| Data |"
-      ,($c "<table>\n<colgroup span=\"1\">\n<thead>"
+      ,($c "<table>\n<colgroup span=\"1\"></colgroup>\n<thead>"
            "\n<tr>\n<th scope=\"col\">Group</th>\n</tr>"
            "\n<tr>\n<th scope=\"col\">Column</th>\n</tr>"
            "\n</thead>\n<tbody>\n<tr>\n<td>Data</td>\n</tr>"
@@ -3177,35 +3177,35 @@ int a = 1;</code></p>\n</details>")
      ;; a name becomes the id; the caption comes first (markup exported)
      ("#+name: t\n#+caption: *Bold* and /italic/\n| a |"
       ,($c "<table id=\"t\">\n<caption><b>Bold</b> and <i>italic</i></caption>"
-           "\n<colgroup span=\"1\">"
+           "\n<colgroup span=\"1\"></colgroup>"
            "\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>"
            "\n</table>"))
      ;; alignment cookies style the data cells
      ("| <l> | <r> |\n| a | b |"
-      ,($c "<table>\n<colgroup span=\"2\">"
+      ,($c "<table>\n<colgroup span=\"2\"></colgroup>"
            "\n<tbody>\n<tr>"
            "\n<td style=\"text-align:left\">a</td>"
            "\n<td style=\"text-align:right\">b</td>"
            "\n</tr>\n</tbody>\n</table>"))
      ;; attr_html and attr__ are honoured
      ("#+attr_html: :class data\n| a |"
-      ,($c "<table class=\"data\">\n<colgroup span=\"1\">"
+      ,($c "<table class=\"data\">\n<colgroup span=\"1\"></colgroup>"
            "\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>"
            "\n</table>"))
      ("#+attr__: [data]\n| a |"
-      ,($c "<table class=\"data\">\n<colgroup span=\"1\">"
+      ,($c "<table class=\"data\">\n<colgroup span=\"1\"></colgroup>"
            "\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>"
            "\n</table>"))
      ;; Both column groups extend over the table even when the first row is short.
      ("| / | < | > | < | > |\n|   | a | b |\n|   | x | y | z | w |"
-      ,($c "<table>\n<colgroup span=\"2\">\n<colgroup span=\"2\">"
+      ,($c "<table>\n<colgroup span=\"2\"></colgroup>\n<colgroup span=\"2\"></colgroup>"
            "\n<tbody>\n<tr>"
            "\n<td>a</td>\n<td>b</td>\n</tr>\n<tr>"
            "\n<td>x</td>\n<td>y</td>\n<td>z</td>\n<td>w</td>"
            "\n</tr>\n</tbody>\n</table>"))
      ;; multi-row tbody has no blank lines between rows
      ("| a |\n| b |\n| c |"
-      ,($c "<table>\n<colgroup span=\"1\">"
+      ,($c "<table>\n<colgroup span=\"1\"></colgroup>"
            "\n<tbody>"
            "\n<tr>\n<td>a</td>\n</tr>"
            "\n<tr>\n<td>b</td>\n</tr>"
@@ -3213,7 +3213,7 @@ int a = 1;</code></p>\n</details>")
            "\n</tbody>\n</table>"))))
   ;; Direct nil CONTENTS (ox itself sends "" here) emits no rows.
   ($l (t-table (t-get-element "| a |" 'table) nil nil)
-      "<table>\n<colgroup span=\"1\"></table>"))
+      "<table>\n<colgroup span=\"1\"></colgroup></table>"))
 
 ;;; Lesser elements
 

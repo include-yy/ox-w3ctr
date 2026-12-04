@@ -3214,7 +3214,7 @@ and no other per-column attribute is expressible in Org."
     (dolist (cell (t--table-widest-row-data-cells table info))
       (setq n (1+ n))
       (when (org-export-table-cell-ends-colgroup-p cell info)
-        (push (format "\n<colgroup span=\"%d\">" n) out)
+        (push (format "\n<colgroup span=\"%d\"></colgroup>" n) out)
         (setq n 0)))
     (mapconcat #'identity (nreverse out) "")))
 
