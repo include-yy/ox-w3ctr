@@ -1258,9 +1258,12 @@ this option is empty or blank, the `UP' anchor falls back to
   :type 'string
   :safe #'stringp)
 
-(defcustom t-home/up-format
+(defconst t--default-home/up-format
   "<nav id=\"navbar\">\n <a href=\"%s\"> UP </a>
  <a href=\"%s\"> HOME </a>\n</nav>"
+  "Built-in HTML format for the legacy Home/Up navigation bar.")
+
+(defcustom t-home/up-format t--default-home/up-format
   "Format string for the legacy home/up navigation bar.
 
 The default bar shares id \"navbar\" with the navbar of
@@ -2092,8 +2095,7 @@ Signal `org-w3ctr-error' if a different element in INFO already owns ID.
 When DATUM was previously registered under a different id, remove that
 stale reverse entry so the two maps stay consistent.
 Do nothing and return ID when INFO is nil."
-  (declare (ftype (function (t string list) string))
-           (important-return-value t))
+  (declare (ftype (function (t string list) string)))
   (when-let* ((cache (t--reference-cache info)))
     (let* ((by-datum (car cache))
            (by-id (cdr cache))
@@ -2595,7 +2597,7 @@ wrapped by `:html-footnote-wrapper' and the body trimmed."
            (important-return-value t))
   (pcase-let ((`(,n ,label ,def) definition))
     (format "<dt id=\"%s\">%s</dt>\n<dd>\n%s\n</dd>"
-            (t--footnote-id label n)
+            (t--register-id definition (t--footnote-id label n) info)
             (t--footnote-wrap (t--footnote-key label n) info)
             (t--trim (org-export-data def info)))))
 
@@ -2612,7 +2614,8 @@ footnotes."
            (important-return-value t))
   (when-let* ((definitions (org-export-collect-footnote-definitions info)))
     (concat
-     "<section id=\"references\">\n"
+     (format "<section id=\"%s\">\n"
+             (t--register-id 'references "references" info))
      (format "<h2>%s</h2>\n"
              (or (t--pget info :html-footnote-section-title)
                  t-footnote-section-title))
@@ -7137,10 +7140,13 @@ newline, or nil when both links are missing or blank."
   (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
         (link-home (t--nw-trim (t--pget info :html-link-home))))
     (when (or link-up link-home)
-      (org-element-normalize-string
-       (t--format-home/up (t--pget info :html-home/up-format)
-                          (or link-up link-home)
-                          (or link-home link-up))))))
+      (let ((fmt (t--pget info :html-home/up-format)))
+        (prog1
+            (org-element-normalize-string
+             (t--format-home/up fmt (or link-up link-home)
+                                (or link-home link-up)))
+          (when (equal fmt t--default-home/up-format)
+            (t--register-id 'navbar "navbar" info)))))))
 
 (defun t--wrap-navbar (links)
   "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
@@ -7200,7 +7206,9 @@ types or malformed vector entries."
                 ((pred proper-list-p) (t--format-navbar-list links info))
                 (other (t-error "Invalid navbar type: %S" other)))))
     ;; Empty result, whatever the reason: the legacy home/up bar.
-    (if (string-empty-p nav) (or (t--format-legacy-navbar info) "") nav)))
+    (if (string-empty-p nav)
+        (or (t--format-legacy-navbar info) "")
+      (prog1 nav (t--register-id 'navbar "navbar" info)))))
 
 ;;;; CC license badges
 
@@ -7797,7 +7805,8 @@ table at all, distinct from the unlimited depth
       (unless (and (integerp top-level) (<= 2 top-level 6))
         (t-error "Invalid HTML top level: %S" top-level))
       (concat
-       "<nav id=\"toc\">\n"
+       (format "<nav id=\"%s\">\n"
+               (t--register-id 'toc "toc" info))
        (format "<h%d>%s</h%d>"
                top-level (or (t--pget info :html-toc-title) t-toc-title)
                top-level)
@@ -8038,7 +8047,7 @@ invisible, but it keeps the heading anchor alive."
     (let ((title (t--pget info :title))
           (subtitle (t--pget info :subtitle)))
       (concat
-       "<h1 id=\"title\">"
+       (format "<h1 id=\"%s\">" (t--register-id 'title "title" info))
        (let ((tit (org-export-data title info)))
          (or (t--nw-p tit) "&lrm;"))
        "</h1>\n"
@@ -8046,7 +8055,9 @@ invisible, but it keeps the heading anchor alive."
        ;; real TR idiom, styled by the stylesheet's #w3c-state rule.
        (let ((sub (org-export-data subtitle info)))
          (when (t--nw-p sub)
-           (format "<p id=\"w3c-state\">%s</p>\n" sub)))))))
+           (format "<p id=\"%s\">%s</p>\n"
+                   (t--register-id 'w3c-state "w3c-state" info)
+                   sub)))))))
 
 (defvar t--fixup-js-cache nil
   "Cached fixup JavaScript loaded from `assets/fixup.js'.
@@ -8111,7 +8122,9 @@ the title, subtitle, or navbar increments `:html-math-count' before
                                                 :html-logo-format-function)))
                         (funcall fun info))
                       "")
-                  (or (t--build-title info) "<h1 id=\"title\">&lrm;</h1>\n")
+                  (or (t--build-title info)
+                      (format "<h1 id=\"%s\">&lrm;</h1>\n"
+                              (t--register-id 'title "title" info)))
                   (t--build-pre/postamble 'preamble info))
           contents
           ;; Postamble.

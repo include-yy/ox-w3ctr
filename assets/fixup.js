@@ -10,7 +10,7 @@
   const STORAGE_KEY = "ox-w3ctr-theme";
   const sidebarMedia = window.matchMedia("screen and (min-width: 78em)");
   const root = document.documentElement;
-  const toc = document.getElementById("toc");
+  const toc = document.querySelector("nav#toc > ul.toc")?.parentElement;
 
   /* ------------------------------------------------------------------ */
   /* Theme state (light / dark / auto)                                  */

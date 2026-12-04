@@ -2,6 +2,7 @@
 
 (require 'ert)
 (require 'cl-lib)
+(require 'dom)
 (require 'ox-w3ctr)
 
 ;; Org's error messages quote with `...'; keep it as backticks so the
@@ -2050,11 +2051,13 @@ int a = 1;</code></p>\n</details>")
             ($c "<dt id=\"fn-3\">[3]</dt>\n"
                 "<dd>\n<p>Text.</p>\n</dd>"))
         ;; Inline definition (no paragraph wrapper, just string)
-        ($l (t--footnote-definition (list 1 "name" "text") info)
+        ($l (t--footnote-definition (list 1 "name" "text")
+                                    (copy-sequence info))
             ($c "<dt id=\"fn-name\">[name]</dt>\n"
                 "<dd>\ntext\n</dd>"))
         ;; Whitespace trimming on string
-        ($l (t--footnote-definition (list 1 nil "\n  text  \n") info)
+        ($l (t--footnote-definition (list 1 nil "\n  text  \n")
+                                    (copy-sequence info))
             ($c "<dt id=\"fn-1\">[1]</dt>\n"
                 "<dd>\ntext\n</dd>"))
         ;; Custom footnote wrapper
@@ -10195,6 +10198,81 @@ that changes them fails here instead of corrupting a TOC silently."
                (lambda () (setq cleaned t))))
       ($e! (t-template "X" nil) 'org-w3ctr-error)
       (if t--oinfo-cache-p ($s cleaned) ($n cleaned)))))
+
+(ert-deftest t-template-id-collisions ()
+  "Reject conflicts only for anchors the export actually generates."
+  (dolist (case '(("title" "" "" nil t)
+                  ("title" "#+OPTIONS: title:nil\n" "" nil t)
+                  ("w3c-state" "#+SUBTITLE: Draft\n" "" nil nil)
+                  ("navbar" "#+HTML_LINK_NAVBAR: [[https://example.org/]]\n"
+                   "" nil nil)
+                  ("navbar" "#+HTML_LINK_HOME: https://example.org/\n"
+                   "" nil nil)
+                  ("toc" "" "" t t)
+                  ("references" "" "See [fn:note:Footnote].\n" t t)
+                  ("fn-note" "" "See [fn:note:Footnote].\n" t t)))
+    (pcase-let* ((`(,id ,options ,body ,body-only ,without-body-only)
+                  case)
+                 (heading (format "* A\n:PROPERTIES:\n:CUSTOM_ID: %s\n:END:\n"
+                                  id))
+                 (without-options (if (equal id "toc") "#+OPTIONS: toc:nil\n"
+                                    "")))
+      ($e!l (org-export-string-as (concat options heading body)
+                                  'w3ctr body-only)
+            (list 'org-w3ctr-error (format "Duplicate HTML id %S" id)))
+      ($s (string-match-p (format "id=\"%s\"" id)
+                          (org-export-string-as
+                           (concat without-options heading)
+                           'w3ctr without-body-only)))))
+  ;; The built-in legacy navbar owns its ID.  An author-supplied format
+  ;; can emit a different navigation element.
+  ($s (string-match-p
+       "<nav>https://example.org/ https://example.org/</nav>"
+       (org-export-string-as
+        (concat "#+HTML_LINK_HOME: https://example.org/\n"
+                "#+HTML_HOME/UP_FORMAT: <nav>%s %s</nav>\n"
+                "* A\n:PROPERTIES:\n:CUSTOM_ID: navbar\n:END:\n")
+        'w3ctr)))
+  ;; While rendering the second definition, a target still cannot claim
+  ;; the ID of the first definition.
+  ($e!l (org-export-string-as
+         (concat "See [fn:first] and [fn:second].\n\n"
+                 "[fn:first] First.\n\n[fn:second] <<fn-first>> Second.\n")
+         'w3ctr t)
+        '(org-w3ctr-error "Duplicate HTML id \"fn-first\"")))
+
+(ert-deftest t-template-id-integrity ()
+  "Check IDs and footnote and code links in a parsed full export."
+  (skip-unless (libxml-available-p))
+  (let* ((html (org-export-string-as
+                (concat "#+TITLE: Example\n#+SUBTITLE: Draft\n"
+                        "#+HTML_LINK_HOME: https://example.org/\n"
+                        "* A\nSee [fn:first], [fn:second], [fn:first]"
+                        " and [[(line)]].\n\n"
+                        "#+NAME: code\n#+BEGIN_EXAMPLE\nx (ref:line)\n"
+                        "#+END_EXAMPLE\n\n"
+                        "[fn:first] First.\n\n[fn:second] Second.\n")
+                'w3ctr))
+         (tree (with-temp-buffer
+                 (insert html)
+                 (libxml-parse-html-region (point-min) (point-max))))
+         (ids (mapcar (lambda (node) (dom-attr node 'id))
+                      (dom-by-id tree ".")))
+         (links (mapcar (lambda (node) (dom-attr node 'href))
+                        (dom-by-tag tree 'a))))
+    ($l (length ids) (length (delete-dups (copy-sequence ids))))
+    (dolist (id '("title" "w3c-state" "navbar" "toc" "references"
+                  "fn-first" "fn-second" "code"))
+      ($s (member id ids)))
+    (let ((toc (car (dom-by-id tree "^toc$"))))
+      ($q (dom-tag toc) 'nav)
+      ($s (cl-some (lambda (child)
+                     (and (consp child) (eq (dom-tag child) 'ul)
+                          (equal (dom-attr child 'class) "toc")))
+                   (dom-children toc))))
+    ($l (cl-count "#fn-first" links :test #'equal) 2)
+    (dolist (href '("#fn-second" "#code"))
+      ($s (member href links)))))
 
 ;;;; Filter Functions
 
