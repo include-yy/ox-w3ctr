@@ -12,7 +12,7 @@
   </defs>
 
   <!-- Neo-grotesque geometric "OX" wordmark -->
-  <g class="ox-wordmark" transform="translate(8, 4.5)">
+  <g class="ox-wordmark" transform="translate(4, 4.5)">
     <path fill-rule="evenodd"
           d="M 35 53.5
              C 50 53.5, 57.5 63, 57.5 79
@@ -52,7 +52,7 @@
   </g>
 
   <!-- Exact assets/style.css semantic border colors: issue / example / note / def -->
-  <g clip-path="url(#ox-w3ctr-icon-rainbow)">
+  <g transform="translate(-4, 0)" clip-path="url(#ox-w3ctr-icon-rainbow)">
     <rect x="21" y="116" width="26" height="7" fill="#e05252"/>
     <rect x="47" y="116" width="25" height="7" fill="#e0cb52"/>
     <rect x="72" y="116" width="25" height="7" fill="#52e052"/>

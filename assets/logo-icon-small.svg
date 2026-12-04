@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="ox-w3ctr">
+  <style>
+    .ox-wordmark { fill: #005a9c; }
+    @media (prefers-color-scheme: dark) {
+      .ox-wordmark { fill: #8af; }
+    }
+  </style>
+
+  <path class="ox-wordmark" fill-rule="evenodd"
+        d="M16 10 C23 10 27 14 27 20.5 S23 31 16 31 5 27 5 20.5 9 10 16 10 Z
+           M16 15 C12.5 15 11 17 11 20.5 S12.5 26 16 26 21 24 21 20.5 19.5 15 16 15 Z"/>
+
+  <g stroke="#262830" stroke-width="1.5" stroke-linejoin="round">
+    <path fill="#fff" d="M13 7 Q16 1 25 1 Q22 6 16 8 Z"/>
+    <path fill="#fff" d="M3 14 C1 11 3.5 7 8 5.5 C15 3 22 4.5 25 9
+                         Q26 10.5 25 12 Q13 12 3 16 Z"/>
+    <path fill="#eb7369" d="M3 13 Q13 7.5 25 9.5 L25 13 Q14 12 4 17 Z"/>
+  </g>
+</svg>
