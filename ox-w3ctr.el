@@ -2698,30 +2698,16 @@ the first paragraph; otherwise concatenate CHECKBOX and CONTENTS."
                   (substring body (match-end 0)))
         (concat checkbox body)))))
 
-(defun t--format-ordered-item (contents checkbox info cnt)
-  "Format an ordered list item into HTML.
-CONTENTS is nil or a string.  CHECKBOX and INFO are passed to
-`org-w3ctr--format-checkbox'.  CNT is an integer counter or nil.
-
-Return an <li> element as a string, adding a value attribute when
-CNT is non-nil."
-  (declare (ftype (function ((or null string) t list (or null integer)) string))
-           (important-return-value t))
-  (let ((checkbox (t--format-checkbox checkbox info))
-        (counter (if (not cnt) "" (format " value=\"%d\"" cnt))))
-    (format "<li%s>%s</li>" counter
-            (t--splice-checkbox checkbox (t--nw-trim contents)))))
-
-(defun t--format-unordered-item (contents checkbox info)
-  "Format an unordered list item into HTML.
-CONTENTS is nil or a string.  CHECKBOX and INFO are passed to
-`org-w3ctr--format-checkbox'.
-
-Return an <li> element as a string."
-  (declare (ftype (function ((or null string) t list) string))
+(defun t--format-list-item (contents checkbox info &optional counter)
+  "Format CONTENTS as an HTML list item with CHECKBOX.
+CONTENTS is nil or a string.  INFO supplies the checkbox style.
+When COUNTER is an integer, use it as the value attribute of the item."
+  (declare (ftype (function ((or null string) t list &optional (or null integer))
+                            string))
            (important-return-value t))
   (let ((checkbox (t--format-checkbox checkbox info)))
-    (format "<li>%s</li>"
+    (format "<li%s>%s</li>"
+            (if counter (format " value=\"%d\"" counter) "")
             (t--splice-checkbox checkbox (t--nw-trim contents)))))
 
 (defun t--format-descriptive-item (contents checkbox info term)
@@ -2757,10 +2743,10 @@ type (`ordered', `unordered', or `descriptive').  Signal
          (checkbox (org-element-property :checkbox item)))
     (pcase type
       ('ordered
-       (let ((counter (org-element-property :counter item)))
-         (t--format-ordered-item contents checkbox info counter)))
+       (t--format-list-item contents checkbox info
+                            (org-element-property :counter item)))
       ('unordered
-       (t--format-unordered-item contents checkbox info))
+       (t--format-list-item contents checkbox info))
       ('descriptive
        (let ((term (when-let* ((a (org-element-property :tag item)))
                      (org-export-data a info))))
