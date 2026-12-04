@@ -2688,9 +2688,16 @@ the first paragraph; otherwise concatenate CHECKBOX and CONTENTS."
         (case-fold-search nil))
     (save-match-data
       (if (and (not (string-empty-p checkbox))
-               (string-match "\\`\\(<p\\(?: [^>]*\\)?>\\)" body))
-          (concat (match-string 1 body) checkbox
-                  (substring body (match-end 1)))
+               (string-match
+                (rx string-start "<p"
+                    (optional " "
+                              (* (or (not (any ">\"'"))
+                                     (seq "\"" (* (not (any "\""))) "\"")
+                                     (seq "'" (* (not (any "'"))) "'"))))
+                    ">")
+                body))
+          (concat (match-string 0 body) checkbox
+                  (substring body (match-end 0)))
         (concat checkbox body)))))
 
 (defun t--format-ordered-item (contents checkbox info cnt)
