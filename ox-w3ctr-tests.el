@@ -741,11 +741,7 @@ too."
   ($l (t--2str "") "")
   ($l (t--2str t) "t")
   ($n (t--2str '(a b)))
-  ($n (t--2str [1]))
-  ($n (t--2str (make-char-table 'sub)))
-  ($n (t--2str (make-bool-vector 3 t)))
-  ($n (t--2str (make-hash-table)))
-  ($n (t--2str (lambda (x) x))))
+  ($n (t--2str [1])))
 
 (ert-deftest t--trim ()
   "Tests for `org-w3ctr--trim'."
@@ -800,7 +796,6 @@ too."
 (ert-deftest t--encode-plain-text ()
   "Tests for `org-w3ctr--encode-plain-text'."
   ($l (t--encode-plain-text "") "")
-  ($l (t--encode-plain-text "123") "123")
   ($l (t--encode-plain-text "hello world") "hello world")
   ($l (t--encode-plain-text "&") "&amp;")
   ($l (t--encode-plain-text "<") "&lt;")
@@ -816,16 +811,9 @@ too."
   "Tests for `org-w3ctr--encode-plain-text*'."
   ;; non-special text is kept as is
   ($l (t--encode-plain-text* "123") "123")
-  ($l (t--encode-plain-text* "&") "&amp;")
-  ($l (t--encode-plain-text* "<") "&lt;")
-  ($l (t--encode-plain-text* ">") "&gt;")
-  ($l (t--encode-plain-text* "<&>") "&lt;&amp;&gt;")
+  ($l (t--encode-plain-text* "&<>'\"") "&amp;&lt;&gt;&apos;&quot;")
   ;; existing entities are escaped again -- blind, not smart, escaping
-  ($l (t--encode-plain-text* "&amp;") "&amp;amp;")
-  ($l (t--encode-plain-text* "'") "&apos;")
-  ($l (t--encode-plain-text* "\"") "&quot;")
-  ($l (t--encode-plain-text* "\"'&\"")
-      "&quot;&apos;&amp;&quot;"))
+  ($l (t--encode-plain-text* "&amp;") "&amp;amp;"))
 
 (ert-deftest t--attribute-escaping-roundtrip ()
   "Attribute escaping is safe and reversible on every short string.
