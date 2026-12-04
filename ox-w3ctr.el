@@ -3951,52 +3951,38 @@ tag.  Return the formatted <figure> element as a string."
 
 (defun t-paragraph (paragraph contents info)
   "Transcode a PARAGRAPH element from Org to HTML.
-CONTENTS is the paragraph text (nil when pruned, as under `tex:nil').
-INFO is the info plist.
+CONTENTS is the rendered paragraph body or nil.  INFO supplies the
+export settings and reference registry.
 
-Return the formatted HTML string, or \"\" for an empty paragraph.  A
-standalone image becomes <figure> (carrying any caption in
-<figcaption>); its image attributes go to the <img> that
-`org-w3ctr-link' renders (see `org-w3ctr--link-img-attrs').  Captions
-on other paragraphs are dropped.  The first
-paragraph in a list item omits <p> (wrapping in <span> if it has
-attributes) when it is alone or followed at most by a sub-list.
-Other paragraphs become <p>.  Accept `#+attr__:' and `#+attr_html:'
-for custom attributes; only named paragraphs get an automatic id."
+A standalone image gets a <figure> with its caption and figure
+attributes.  A compact list item's first paragraph omits <p> when
+alone or followed only by a sub-list; its attributes go on a <span>.
+Other non-empty paragraphs use <p>.  An empty paragraph with an id
+emits an empty <span> as its link target; other empty paragraphs
+yield \"\".  Accept attributes from `#+attr__:' and `#+attr_html:'.
+Only named paragraphs get an automatic id.  Captions apply only to
+standalone images."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  ;; Org hands us nil, not an empty string, when everything inside the
-  ;; paragraph was pruned.
-  (let ((contents (or contents "")))
-    (cond
-     ;; Standalone image.
-     ((t-standalone-image-p paragraph info)
+  (if (t-standalone-image-p paragraph info)
       (let* ((caption (org-export-get-caption paragraph))
              (cap (if caption (org-export-data caption info) ""))
-             ;; The <img> half went to t-link; only the <figure> half
-             ;; is left for the figure.
              (figure-attrs (cdr (t--standalone-img-attrs paragraph))))
-        (t--wrap-image contents cap
-                       (t--format-ir-attrs figure-attrs paragraph info t))))
-     ;; First paragraph in a list item, alone or followed at most by a
-     ;; sub-list (matches ox-html; multi-block items keep <p> so
-     ;; `li > p:first-child' / `dd > p:first-child' spacing works).
-     ((and (eq (org-element-type (org-element-parent paragraph)) 'item)
-           (not (org-export-get-previous-element paragraph info))
-           (let ((followers (org-export-get-next-element paragraph info 2)))
-             (and (not (cdr followers))
-                  (org-element-type-p (car followers) '(nil plain-list)))))
-      (let ((c (t--trim contents)))
-        (if (string-empty-p c) ""
-          (let ((attrs (t--element-attrs paragraph info t)))
-            (if (string-empty-p attrs) c
-              (format "<span%s>%s</span>" attrs c))))))
-     ;; Regular paragraph.
-     (t
-      (let ((c (t--trim contents)))
-        (if (string-empty-p c) ""
-          (format "<p%s>%s</p>"
-                  (t--element-attrs paragraph info t) c)))))))
+        (t--wrap-image (or contents "") cap
+                       (t--format-ir-attrs figure-attrs paragraph info t)))
+    (if-let* ((body (t--nw-trim contents)))
+        (let ((attrs (t--element-attrs paragraph info t)))
+          (if (and (org-element-type-p (org-element-parent paragraph) 'item)
+                   (not (org-export-get-previous-element paragraph info))
+                   (let ((next (org-export-get-next-element paragraph info 2)))
+                     (and (not (cdr next))
+                          (org-element-type-p (car next) '(nil plain-list)))))
+              (if (string-empty-p attrs) body
+                (format "<span%s>%s</span>" attrs body))
+            (format "<p%s>%s</p>" attrs body)))
+      (if-let* ((id (t--element-id paragraph info t)))
+          (format "<span id=\"%s\"></span>" (t--encode-plain-text* id))
+        ""))))
 
 ;;;; Code references
 

@@ -4233,44 +4233,30 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      ("#+attr__: [x]\n$x^2$" ""))
    t '(:with-latex nil)))
 
+(ert-deftest t-paragraph-empty-anchor ()
+  "Keep named and explicitly identified paragraphs addressable after pruning."
+  (let ((html (org-export-string-as
+               ($c "[[p][go]]\n\n#+name: p\n$x$\n\n"
+                   "-\n  #+name: item\n  #+attr__: (id custom)\n  @@latex:x@@")
+               'w3ctr t '(:with-latex nil))))
+    ($s (string-search "<a href=\"#p\">go</a>" html))
+    ($s (string-search "<span id=\"p\"></span>" html))
+    ($s (string-search "<li><span id=\"custom\"></span></li>" html)))
+  (t-check-element-values
+   #'t-paragraph '(("#+name: p\n#+attr__: (id nil)\n@@latex:x@@" "")) t))
+
 (ert-deftest t-paragraph-figure-attrs ()
-  "Static check: a standalone image's <figure> gets only the figure half.
-The <img> half goes to `org-w3ctr-link', so `org-w3ctr-paragraph' must
-not hand the whole attribute list to `org-w3ctr--wrap-image' again."
-  ;; Reads the `t-paragraph' form from the source without shorthands,
-  ;; so symbols are compared by their `t-' spelling.  Skipped when the
-  ;; source file is not next to the loaded build.
-  (let* ((build (symbol-file 't--pget 'defun))
-         (source (and build ($c (file-name-sans-extension build) ".el"))))
-    (skip-unless (and source (file-readable-p source)))
-    (let* ((form (with-temp-buffer
-                   (insert-file-contents source)
-                   (goto-char (point-min))
-                   (re-search-forward "^(defun t-paragraph ")
-                   (goto-char (match-beginning 0))
-                   (read (current-buffer))))
-           (wrap (intern "t--wrap-image"))
-           (fig (intern "figure-attrs"))
-           (stack (list form))
-           calls bindings)
-      (while stack
-        (let ((x (pop stack)))
-          (when (consp x)
-            (when (eq (car x) wrap) (push x calls))
-            ;; A `let' binding (figure-attrs VALUE).
-            (when (and (eq (car x) fig) (consp (cdr x)) (null (cddr x)))
-              (push x bindings))
-            (while (consp x)
-              (push (car x) stack)
-              (setq x (cdr x))))))
-      ;; One call, and its ATTRS argument formats the figure half only.
-      ($l (length calls) 1)
-      ($l (nth 3 (car calls))
-          (car (read-from-string
-                "(t--format-ir-attrs figure-attrs paragraph info t)")))
-      ($l bindings
-          (list (car (read-from-string
-                      "(figure-attrs (cdr (t--standalone-img-attrs paragraph)))")))))))
+  "Resolve a link to the figure's explicit id and split its image attributes."
+  (let ((html (org-export-string-as
+               ($c "[[pic][go]]\n\n#+name: pic\n#+caption: *Title*\n"
+                   "#+attr__: (id shown) [sidefigure] (alt \"A&B\")\n[[file:img.png]]")
+               'w3ctr t)))
+    ($s (string-search "<a href=\"#shown\">go</a>" html))
+    ($s (string-search
+         ($c "<figure id=\"shown\" class=\"sidefigure\">\n"
+             "<img src=\"img.png\" alt=\"A&amp;B\">\n"
+             "<figcaption><b>Title</b></figcaption>\n</figure>")
+         html))))
 
 ;;;; Code references
 
