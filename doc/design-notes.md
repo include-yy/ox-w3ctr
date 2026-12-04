@@ -109,17 +109,28 @@ defined by the W3C CSS, i.e. dead; do not add more of those.)
 
 ## Math pipeline
 
-LaTeX fragments reach the `jstools` Node helper as `\(...\)`/`\[...\]`
-(`t--normalize-latex`); the helper does all the MathJax work — extract the
-TeX, convert with the promise API, clean up the result — and returns
-ready-to-embed markup.  `mathml-by-mathjax` and `svg-by-mathjax` are
-therefore thin one-line RPC calls on the Emacs side.  The helper loads
-`ui/safe`, without which the auto-loaded `html` TeX extension lets
-`\href{javascript:...}`, `\style` and `\class` through.  For
-`svg-by-mathjax`, the helper stays stateless (`fontCache: 'local'`),
-and `org-w3ctr--hoist-svg-defs` (called from `org-w3ctr-inner-template`
-when math was emitted) deduplicates and hoists MathJax `<defs>` glyph
-paths into a single hidden `<svg>` at document level.
+Repeated `#+LATEX:` keywords form the document's TeX preamble in source
+order. For example, `#+LATEX: \newcommand{\R}{\mathbb{R}}` makes
+`\(x \in \R\)` available throughout the document. Client MathJax
+processes the preamble in a hidden element before the visible body.
+
+In MathML and SVG modes the first formula or bare `\ref` or `\eqref`
+triggers one `renderMathDocument` request containing the preamble and
+the formulas in the visible title and subtitle, the pruned body, and
+referenced footnotes. Preamble and postamble placeholders expand on
+demand. A template can reuse an already rendered title with `%t`;
+using `%t` with `title:nil` does not add the title to the math batch.
+MathJax compiles them in that order and revisits forward references.
+Each batch has a fresh TeX input processor, equation counter and label
+table. Concurrent or nested exports can reuse the Node process.
+The Emacs side stores the completed result directly in the export INFO
+plist under `:html-latex-cache`, keyed by Org node identity. Headings and
+TOC entries can render the same formula without assigning a second number.
+
+The helper loads `ui/safe` to filter attributes produced by TeX macros.
+SVGs use local glyph definitions during rendering. Once the complete
+body is available, repeated glyphs move into one hidden SVG and their
+references point to the shared definitions.
 
 ## Fontify pipeline
 

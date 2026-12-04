@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { stripNoise, escapeAttr, tex2mml, tex2svg } from '../lib/math.js'
+import { stripNoise, escapeAttr, renderMathDocument } from '../lib/math.js'
 
 test('stripNoise and escapeAttr', () => {
     assert.equal(stripNoise('<math xmlns="m" data-latex="x">\n  <mi>x</mi>\n</math>'),
@@ -9,32 +9,68 @@ test('stripNoise and escapeAttr', () => {
     assert.equal(escapeAttr('a<"&'), 'a&lt;&quot;&amp;')
 })
 
-test('tex2mml and tex2svg convert explicit { tex, display }', async () => {
-    assert.match(await tex2mml({ tex: 'x^2', display: false }), /^<math><msup>/)
-    assert.match(await tex2mml({ tex: 'x^2', display: true }),
+async function renderOne(format, tex, display) {
+    const result = await renderMathDocument({ format, entries: [{ tex, display }] })
+    assert.equal(result.length, 1)
+    return result[0]
+}
+
+test('single-entry documents render inline and display math', async () => {
+    assert.match(await renderOne('mathml', 'x^2', false), /^<math><msup>/)
+    assert.match(await renderOne('mathml', 'x^2', true),
                  /^<math display="block"><msup>/)
     // Inner \(...\) inside an environment must not truncate the environment.
     const env = '\\begin{equation}\\text{if \\(x\\) then } y\\end{equation}'
-    const envMml = await tex2mml({ tex: env, display: true })
+    const envMml = await renderOne('mathml', env, true)
     assert.match(envMml, /<math display="block">/)
     assert.match(envMml, /then/)
-    assert.match(await tex2svg({ tex: 'x', display: false }),
+    assert.match(await renderOne('svg', 'x', false),
                  /^<svg aria-label="x" /)
-    const svg = await tex2svg({ tex: 'x', display: true })
+    const svg = await renderOne('svg', 'x', true)
     assert.match(svg, /^<span class="math-display"><svg aria-label="x" /)
+    const dollar = await renderOne('svg', String.raw`\text{\$'}`, false)
+    assert.ok(dollar.startsWith(String.raw`<svg aria-label="\text{\$'}" `))
+    assert.equal(dollar.split('</svg>').length, 2)
 })
 
-test('tex2mml and tex2svg reject invalid TeX without breaking subsequent calls', async () => {
+test('invalid TeX leaves the next document usable', async () => {
     await assert.rejects(
-        () => tex2mml({ tex: '\\undefinedmacro', display: false }),
+        () => renderOne('mathml', '\\undefinedmacro', false),
         /Undefined control sequence \\undefinedmacro/)
     await assert.rejects(
-        () => tex2svg({ tex: '\\frac{1', display: true }),
+        () => renderOne('svg', '\\frac{1', true),
         /Missing close brace/)
     await assert.rejects(
-        () => tex2mml({ tex: 'x^2^3', display: false }),
+        () => renderOne('mathml', 'x^2^3', false),
         /Double exponent/)
     // A valid call right after errors must still succeed.
-    assert.match(await tex2mml({ tex: 'x^2', display: false }), /^<math><msup>/)
-    assert.match(await tex2svg({ tex: 'x^2', display: false }), /^<svg aria-label="x\^2" /)
+    assert.match(await renderOne('mathml', 'x^2', false), /^<math><msup>/)
+    assert.match(await renderOne('svg', 'x^2', false), /^<svg aria-label="x\^2" /)
 })
+
+for (const format of ['mathml', 'svg']) {
+    test(`${format}: per-document macros, AMS rows and forward references`, async () => {
+        const ref = tex => ({ tex, display: false, reference: true })
+        const entries = [
+            ref('\\eqref{last}'),
+            { tex: String.raw`\begin{align}\docmark &= 1\label{first}\\
+                b &= 2\notag\\ c &= 3\tag{A}\label{last}\end{align}`, display: true },
+            ref('\\ref{first}'),
+        ]
+        const render = preamble => renderMathDocument({ format, preamble, entries })
+        for (const symbol of ['A', 'B']) {
+            const [before, equation, after] = await render(`\\newcommand{\\docmark}{${symbol}}`)
+            for (const [anchor, text] of [[before, '(A)'], [after, '1']]) {
+                const match = anchor.match(/^<a href="#([^"]+)">([^<]+)<\/a>$/)
+                assert.ok(match)
+                assert.equal(match[2], text)
+                assert.ok(equation.includes(`id="${decodeURIComponent(match[1])}"`))
+            }
+            if (format === 'mathml') {
+                assert.ok(equation.includes(`<mi>${symbol}</mi>`))
+                assert.equal((equation.match(/<mtr>/g) || []).length, 3)
+            }
+            await assert.rejects(render(''), /Undefined control sequence \\docmark/)
+        }
+    })
+}

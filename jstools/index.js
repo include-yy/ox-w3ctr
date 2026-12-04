@@ -5,7 +5,7 @@
 // starts this process once and reuses it for a whole export; it exits when
 // stdin closes, or by itself once idle.
 //
-// Methods used by ox-w3ctr: `tex2mml' / `tex2svg' (lib/math.js) and
+// Methods used by ox-w3ctr: `renderMathDocument' and
 // `highlight' / `highlightLanguages' (lib/highlight.js).  `echo' and `add' are
 // for manual testing.  Each library is loaded on its first call.
 
@@ -15,7 +15,7 @@ import { JSONRPCServer } from 'json-rpc-2.0'
 import { Command } from 'commander'
 
 import { frame, createParser } from './lib/rpc.js'
-import { tex2mml, tex2svg } from './lib/math.js'
+import { renderMathDocument } from './lib/math.js'
 import { highlight, highlightLanguages } from './lib/highlight.js'
 
 // ---------------------------------------------------------------------------
@@ -51,19 +51,23 @@ touch()
 // stream and corrupt the protocol.
 const server = new JSONRPCServer({ errorListener: () => {} })
 
-server.addMethod('tex2mml', tex2mml)
-server.addMethod('tex2svg', tex2svg)
+server.addMethod('renderMathDocument', renderMathDocument)
 server.addMethod('highlight', highlight)
 server.addMethod('highlightLanguages', highlightLanguages)
 server.addMethod('echo', ({ text }) => text)
 server.addMethod('add', ([a, b]) => a + b)
 
-const respond = (message) => {
-    touch()
-    server.receiveJSON(message).then((response) => {
+let inFlight = 0
+const respond = async (message) => {
+    inFlight++
+    clearTimeout(idleTimer)
+    try {
+        const response = await server.receiveJSON(message)
         if (!response) return              // a notification gets no reply
         stdout.write(frame(JSON.stringify(response)))
-    })
+    } finally {
+        if (--inFlight === 0) touch()
+    }
 }
 
 stdin.on('data', createParser(respond))

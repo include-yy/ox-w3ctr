@@ -205,6 +205,7 @@
      nil nil t-special-block-head-function)
     ;; LaTeX
     (:with-latex nil "tex" t-with-latex)
+    (:html-latex-preamble "LATEX" nil nil newline)
     (:html-math-custom-format-function nil nil t-math-custom-format-function)
     ;; Fontify: token IR
     (:html-fontify-faces nil nil t-fontify-faces)
@@ -417,7 +418,11 @@ The value specifies the rendering method:
                        t is the legacy alias
 - `mathml-by-mathjax': Convert to MathML via jstools (MathJax)
 - `svg-by-mathjax'   : Convert to inline SVG via jstools (MathJax)
-- `custom'           : Use `org-w3ctr-math-custom-format-function'"
+- `custom'           : Use `org-w3ctr-math-custom-format-function'
+
+In MathJax modes, repeated #+LATEX: keywords supply this document's
+TeX preamble in source order.  The server renders the pruned document's
+math in one batch, including forward references to equation labels."
   :group 'org-export-w3ctr
   :type '(choice
           (const :tag "Drop the math" nil)
@@ -1662,7 +1667,6 @@ byte-compiled code."
       :html-mathjax-config :html-math-head-function
       :html-use-cc-badges :html-license :html-license-format-function
       ;; Internal export state
-      :html-math-count
       :html-special-block-registry-checked :html-table-align-cache
       :html-coderef-cache)
     "List of property keys cached by the OINFO oclosures.
@@ -2422,10 +2426,10 @@ surfaces as `jsonrpc-error'."
   (funcall client method params timeout))
 
 (defconst t--jstools-methods
-  '(tex2mml tex2svg highlight highlightLanguages)
+  '(renderMathDocument highlight highlightLanguages)
   "The RPC methods ox-w3ctr exposes from the jstools helper.
 
-`tex2mml' and `tex2svg' convert math (see `org-w3ctr--latex-rpc'),
+`renderMathDocument' renders one or more formulas in an isolated document;
 `highlight' and `highlightLanguages' fontify code (see
 `org-w3ctr--shiki-tokens').  The Node helper also answers the test
 methods `echo' and `add'; they stay unexposed.")
@@ -2609,6 +2613,18 @@ wrapped by `:html-footnote-wrapper' and the body trimmed."
             (t--footnote-wrap key info)
             (t--trim (org-export-data def info)))))
 
+(defun t--footnote-definitions (info)
+  "Return the referenced footnote definitions for this export INFO.
+Collect them in Org's reference order on first use.  Callers share
+the resulting list of (NUMBER LABEL BODY) entries and must treat it
+as read-only.  Return nil when there are no referenced definitions."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  (when info
+    ;; Wrap the list so an empty collection is also a cache hit.
+    (car (or (t--pget info :html-footnote-definitions)
+             (t--pput info :html-footnote-definitions
+                      (list (org-export-collect-footnote-definitions info)))))))
+
 (defun t--footnote-section (info)
   "Format the footnotes section for INFO.
 INFO is the info plist.
@@ -2620,7 +2636,7 @@ Return a <section id=\"references\"> holding an <h2> heading with
 footnotes."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (when-let* ((definitions (org-export-collect-footnote-definitions info)))
+  (when-let* ((definitions (t--footnote-definitions info)))
     (concat
      (format "<section id=\"%s\">\n"
              (t--register-id 'references "references" info))
@@ -3047,7 +3063,7 @@ document.  Signal `org-w3ctr-error' if the registry is malformed."
            (important-return-value t))
   (when-let* ((registry (t--pget info :html-special-block-alist)))
     (t--special-block-validate-registry registry info)
-    (let ((notes (org-export-collect-footnote-definitions info))
+    (let ((notes (t--footnote-definitions info))
           used)
       (dolist (data (cons (t--pget info :parse-tree) (mapcar #'caddr notes)))
         (org-element-map data 'special-block
@@ -3655,100 +3671,222 @@ command) is kept as is with KIND nil."
       (cons (substring frag 2 -2) 'inline))
      (t (cons frag nil)))))
 
-(defun t--normalize-latex (frag)
-  "Normalize the delimiters of LaTeX FRAG for MathJax.
-
-Inline `$...$' becomes `\\(...\\)' and display `$$...$$' becomes
-`\\[...\\]'.  A FRAG that is not one of those forms is returned
-unchanged, so this never signals and never drops text."
-  (declare (ftype (function (string) string))
+(defun t--normalize-latex (split)
+  "Return client MathJax input for SPLIT from `org-w3ctr--split-latex'."
+  (declare (ftype (function (cons) string))
            (pure t) (important-return-value t))
-  (pcase (t--split-latex frag)
+  (pcase split
     (`(,tex . display) (concat "\\[" tex "\\]"))
     (`(,tex . inline)  (concat "\\(" tex "\\)"))
     (`(,tex . nil)     tex)))
 
-(defun t--latex-rpc (method frag &optional default-display)
-  "Convert LaTeX FRAG through the jstools RPC METHOD.
+(defun t--latex-reference-p (frag)
+  "Return non-nil when FRAG is a standalone TeX equation reference."
+  (declare (ftype (function (string) t))
+           (pure t) (important-return-value t))
+  (let ((case-fold-search nil))
+    (string-match-p
+     (rx string-start
+         "\\" (or "ref" "eqref")
+         "{" (+ (not (any "{}\n"))) "}"
+         string-end)
+     frag)))
 
-METHOD is `tex2mml' or `tex2svg' (see `org-w3ctr--jstools-methods').
-Verify that `mathjax' is available via `org-w3ctr--jstools-available-p',
-split FRAG with `org-w3ctr--split-latex' (using DEFAULT-DISPLAY when
-FRAG has no outer math delimiters), send `(:tex ... :display ...)' to
-the RPC, and return the string result.  Signal `org-w3ctr-error' when
-server-side MathJax is unavailable, when the RPC signals `jsonrpc-error'
-\(such as a TeX error), or when the result is not a string."
-  (declare (ftype (function (symbol string &optional boolean) string))
+(defun t--latex-kind (split default-display)
+  "Classify SPLIT from `org-w3ctr--split-latex' for rendering.
+Return `inline' or `display' for non-blank delimited math, `reference'
+for a bare equation reference, or nil for plain text.  DEFAULT-DISPLAY
+treats other non-blank, delimiter-less input as a display environment."
+  (declare (ftype (function (cons boolean) symbol))
+           (pure t) (important-return-value t))
+  (when (t--nw-p (car split))
+    (or (cdr split)
+        (and (t--latex-reference-p (car split)) 'reference)
+        (and default-display 'display))))
+
+(defun t--latex-document-entry (tex kind node)
+  "Describe TEX of renderable KIND for MathJax.
+When NODE has a source position, include its line for diagnostics."
+  (declare (ftype (function (string symbol t) list)) (important-return-value t))
+  (let ((beg (and node (org-element-property :begin node))))
+    (list :tex tex
+          :display (if (eq kind 'display) t :json-false)
+          :reference (if (eq kind 'reference) t :json-false)
+          :line (and (integerp beg) (<= (point-min) beg (point-max))
+                     (line-number-at-pos beg)))))
+
+(defun t--latex-metadata (info)
+  "Return the visible title and subtitle to scan for math in export INFO."
+  (declare (ftype (function (list) list))
+           (important-return-value t))
+  (when (and (t--pget info :with-title)
+             (not (memq 'body-only (t--pget info :export-options))))
+    (list (t--pget info :title) (t--pget info :subtitle))))
+
+(defun t--latex-captions (node info)
+  "Return the caption contents to scan for math in NODE during export INFO."
+  (declare (ftype (function (t list) list))
+           (important-return-value t))
+  (when (and (org-element-property :caption node)
+             (or (not (org-element-type-p node 'paragraph))
+                 (t-standalone-image-p node info)))
+    (let ((caption (org-export-get-caption node)))
+      ;; Lists of tables and listings can also use the short caption.
+      (if (org-element-type-p node '(table src-block))
+          (append caption (org-export-get-caption node t))
+        caption))))
+
+(defun t--latex-nodes (root info)
+  "Return math nodes in ROOT and its exportable captions, in source order.
+INFO supplies the export context.  Footnote bodies are separate roots."
+  (declare (ftype (function (t list) list)) (important-return-value t))
+  (when (consp root)
+    (let ((math-types '(latex-fragment latex-environment))
+          (caption-types '(table example-block src-block paragraph drawer)))
+      (mapcan
+       #'identity
+       (org-element-map root (append math-types caption-types)
+         (lambda (node)
+           (if (org-element-type-p node math-types)
+               (list node)
+             (org-element-map (t--latex-captions node info)
+                 math-types #'identity info)))
+         info nil '(footnote-definition footnote-reference))))))
+
+(defun t--latex-document-entries (info)
+  "Return (NODE . ENTRY) pairs in logical reading order for export INFO.
+Collect renderable math from metadata, the body and referenced footnotes.
+Include each source node once."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  (let ((roots (append (t--latex-metadata info)
+                       (list (t--pget info :parse-tree))
+                       (mapcar #'caddr (t--footnote-definitions info))))
+        (seen (make-hash-table :test #'eq))
+        entries)
+    (dolist (root roots)
+      (dolist (node (t--latex-nodes root info))
+        (unless (gethash node seen)
+          (puthash node t seen)
+          (let* ((env (org-element-type-p node 'latex-environment))
+                 (raw (or (org-element-property :value node) ""))
+                 (frag (if env (org-remove-indentation raw) raw))
+                 (split (t--split-latex frag)))
+            (when-let* ((kind (t--latex-kind split env))
+                        (entry
+                         (t--latex-document-entry (car split) kind node)))
+              (push (cons node entry) entries))))))
+    (nreverse entries)))
+
+(defun t--render-math-document (entries mode info)
+  "Render the vector ENTRIES in an isolated MathJax document.
+MODE selects MathML or SVG.  The TeX preamble from INFO is processed
+before ENTRIES and contributes no entry to the response.
+Return one HTML string per entry in order.  Signal `org-w3ctr-error'
+when MathJax is unavailable, rendering fails, or the reply is malformed."
+  (declare (ftype (function (vector symbol list) vector))
            (important-return-value t))
   (unless (t--jstools-available-p "mathjax")
-    (t-error (concat "Server-side MathJax is unavailable"
-                     " (need `node' and `npm ci' in jstools/)")))
-  (pcase-let* ((`(,tex . ,kind) (t--split-latex frag))
-               (display (pcase kind
-                          ('display t)
-                          ('inline :json-false)
-                          (_ (if default-display t :json-false))))
-               (out (condition-case err
-                        (t--jcall t--jstools method
-                                  (list :tex tex :display display))
-                      (jsonrpc-error
-                       (t-error "MathJax %s failed for %S: %s"
-                                method frag
-                                (or (alist-get 'jsonrpc-error-message
-                                               (cdr err))
-                                    (error-message-string err)))))))
-    (unless (stringp out)
-      (t-error "RPC method %s returned a non-string: %S" method out))
+    (t-error "Server-side MathJax is unavailable"))
+  (let* ((format (if (eq mode 'svg-by-mathjax) "svg" "mathml"))
+         (preamble (or (t--pget info :html-latex-preamble) ""))
+         (params (list :format format :preamble preamble :entries entries))
+         (count (length entries))
+         (timeout (* (max 1 count) (t--jrpc--timeout t--jstools)))
+         (out
+          (condition-case err
+              (t--jcall t--jstools 'renderMathDocument params timeout)
+            (jsonrpc-error
+             (t-error "MathJax document failed: %s"
+                      (or (alist-get 'jsonrpc-error-message (cdr err))
+                          (error-message-string err)))))))
+    (unless (and (vectorp out)
+                 (= count (length out))
+                 (seq-every-p #'stringp out))
+      (t-error "Invalid MathJax document response: %S" out))
     out))
 
-(defun t--format-latex (frag mode info &optional default-display)
+(defun t--latex-document-cache (info)
+  "Return the rendered math keyed by source node for this export INFO.
+On first use collect metadata, the body, and referenced footnotes in
+reading order and render them in one isolated MathJax document."
+  (declare (ftype (function (list) hash-table)) (important-return-value t))
+  (or (t--pget info :html-latex-cache)
+      (let* ((cache (make-hash-table :test #'eq))
+             (entries (t--latex-document-entries info))
+             (out (t--render-math-document (vconcat (mapcar #'cdr entries))
+                                           (t--pget info :with-latex) info)))
+        (seq-mapn
+         (lambda (pair html)
+           ;; A postamble can repeat a formula from the document title.
+           ;; Mark its equation id so only the first copy keeps the link target.
+           (let ((start 0))
+             (while (string-match " id=\"\\(mjx-eqn:[^\"]+\\)\"" html start)
+               (put-text-property (match-beginning 0) (match-end 0)
+                                  't--latex-target (match-string 1 html) html)
+               (setq start (match-end 0))))
+           (puthash (car pair) html cache))
+         entries out)
+        (t--pput info :html-latex-cache cache))))
+
+(defun t--latex-server-output (split kind mode info node)
+  "Return server-rendered HTML for SPLIT of semantic KIND under MODE.
+Use NODE's cached result in a document export with INFO.  For a direct
+call, render the single entry as its own document."
+  (declare (ftype (function (cons symbol symbol list t) string))
+           (important-return-value t))
+  (if (and node (t--pget info :parse-tree))
+      (or (gethash node (t--latex-document-cache info))
+          (t-error "LaTeX fragment missing from document cache: %s"
+                   (org-element-property :value node)))
+    (let ((entry (t--latex-document-entry (car split) kind node)))
+      (aref (t--render-math-document (vector entry) mode info) 0))))
+
+(defun t--latex-custom-output (frag info)
+  "Render FRAG with the custom LaTeX formatter in INFO.
+Signal `org-w3ctr-error' if the formatter returns anything but a
+string or nil."
+  (declare (ftype (function (string list) (or null string)))
+           (important-return-value t))
+  (let* ((render (or (t--pget info :html-math-custom-format-function)
+                     #'t-math-custom-default-format-function))
+         (out (funcall render frag info)))
+    (unless (string-or-null-p out)
+      (t-error "Custom LaTeX renderer returned a non-string: %S" out))
+    out))
+
+(defun t--format-latex (frag mode info &optional default-display node)
   "Format LaTeX FRAG under MODE, returning an HTML string or nil.
 INFO is the info plist.  Non-nil DEFAULT-DISPLAY treats a
-delimiter-less FRAG (such as an environment) as display math.
+delimiter-less FRAG (such as an environment) as display math.  NODE
+identifies FRAG in the document cache for server-side export.
 
 MODE is `:with-latex' (nil, `verbatim', `mathjax'/t,
 `mathml-by-mathjax', `svg-by-mathjax', or `custom').  Blank bodies
 and delimiter-less fragments with nil DEFAULT-DISPLAY are
-HTML-escaped as plain text without invoking any renderer; emitted
-math increments `:html-math-count' in INFO.  Signal `org-w3ctr-error'
-on an unknown MODE, an invalid RPC result, or a custom result that is
-neither a string nor nil."
-  (declare (ftype (function (string t list &optional boolean)
+HTML-escaped as plain text, except for equation references in MathJax
+modes.  Emitted math increments `:html-math-count' in INFO.
+Signal `org-w3ctr-error' on an unknown MODE, an invalid RPC result,
+or a custom result that is neither a string nor nil."
+  (declare (ftype (function (string t list &optional boolean t)
                             (or null string)))
            (important-return-value t))
-  (cond
-   ;; ox.el owns nil and `verbatim': it prunes math under nil
-   ;; (`org-export--skip-p') and expands it into plain text under
-   ;; `verbatim' (`org-export--remove-uninterpreted-data') before the
-   ;; transcoders run.  Returning nil here is only reachable from a
-   ;; direct call.
-   ((memq mode '(nil verbatim)) nil)
-   ((not (memq mode '(mathjax t mathml-by-mathjax svg-by-mathjax custom)))
-    (t-error "Unknown LaTeX mode: %S" mode))
-   ((pcase-let ((`(,tex . ,kind) (t--split-latex frag)))
-      (not (and (or kind default-display) (t--nw-p tex))))
-    (t--encode-plain-text frag))
-   ((eq mode 'custom)
-    (let ((out (funcall (or (t--pget info :html-math-custom-format-function)
-                            #'t-math-custom-default-format-function)
-                        frag info)))
-      (unless (string-or-null-p out)
-        (t-error "Custom LaTeX renderer returned a non-string: %S" out))
-      (when (and info (t--nw-p out))
-        (t--pput info :html-math-count
-                 (1+ (or (t--pget info :html-math-count) 0))))
-      out))
-   (t
-    (prog1 (pcase mode
-             ((or `mathjax `t)
-              (t--encode-plain-text (t--normalize-latex frag)))
-             (`mathml-by-mathjax
-              (t--latex-rpc 'tex2mml frag default-display))
-             (`svg-by-mathjax
-              (t--latex-rpc 'tex2svg frag default-display)))
-      (when info
-        (t--pput info :html-math-count
-                 (1+ (or (t--pget info :html-math-count) 0))))))))
+  ;; Org handles nil and verbatim before calling the transcoder.
+  (unless (memq mode '(nil verbatim))
+    (unless (memq mode '(mathjax t mathml-by-mathjax svg-by-mathjax custom))
+      (t-error "Unknown LaTeX mode: %S" mode))
+    (if-let* ((split (t--split-latex frag))
+              (kind (t--latex-kind split default-display))
+              (_ (not (and (eq mode 'custom) (eq kind 'reference)))))
+        (let ((out (pcase mode
+                     ('custom (t--latex-custom-output frag info))
+                     ((or 'mathjax 't)
+                      (t--encode-plain-text (t--normalize-latex split)))
+                     (_ (t--latex-server-output split kind mode info node)))))
+          (when (and info (or (not (eq mode 'custom)) (t--nw-p out)))
+            (t--pput info :html-math-count
+                     (1+ (or (t--pget info :html-math-count) 0))))
+          out)
+      (t--encode-plain-text frag))))
 
 (defun t-latex-fragment (latex-fragment _contents info)
   "Transcode a LATEX-FRAGMENT object from Org to HTML.
@@ -3762,7 +3900,7 @@ custom or RPC result."
            (important-return-value t))
   (t--format-latex
    (or (org-element-property :value latex-fragment) "")
-   (t--pget info :with-latex) info nil))
+   (t--pget info :with-latex) info nil latex-fragment))
 
 (defun t-latex-environment (latex-environment _contents info)
   "Transcode a LATEX-ENVIRONMENT element from Org to HTML.
@@ -3778,7 +3916,7 @@ an invalid custom or RPC result."
   (t--format-latex
    (org-remove-indentation
     (or (org-element-property :value latex-environment) ""))
-   (t--pget info :with-latex) info t))
+   (t--pget info :with-latex) info t latex-environment))
 
 ;;;; Paragraph
 
@@ -7474,8 +7612,8 @@ and which receives INFO.  Return its result as a string."
 (defun t--pre/postamble-format-spec (info)
   "Return the `format-spec' alist for preamble and postamble.
 
-INFO is the export options plist.  The entries are precomputed;
-each maps a format character to its replacement string:
+Each format character maps to a function that reads INFO when its
+placeholder appears in the format string:
 
 - %t: the document title.
 - %s: the document subtitle.
@@ -7490,27 +7628,28 @@ each maps a format character to its replacement string:
   (declare (ftype (function (list) list))
            (important-return-value t))
   (let ((fmt (t--pget info :html-metadata-timestamp-format)))
-    `((?t . ,(org-export-data (t--pget info :title) info))
-      (?s . ,(org-export-data (t--pget info :subtitle) info))
-      (?d . ,(org-export-data (org-export-get-date info fmt) info))
-      (?T . ,(format-time-string fmt))
-      (?a . ,(org-export-data (t--pget info :author) info))
-      (?e . ,(if-let* ((email (t--nw-trim (t--pget info :email))))
-                 (mapconcat
-                  (lambda (e)
-                    (format "<a href=\"mailto:%s\">%s</a>"
-                            (t--encode-plain-text* e)
-                            (t--encode-plain-text e)))
-                  (split-string email "[ \t]*,+[ \t]*" t)
-                  ", ")
-               ""))
-      (?c . ,(or (t--pget info :creator) ""))
-      (?C . ,(or (when-let* ((file (t--pget info :input-file))
-                             (attrs (file-attributes file)))
-                   (format-time-string
-                    fmt (file-attribute-modification-time attrs)))
-                 ""))
-      (?v . ,(or (t--pget info :html-validation-link) "")))))
+    `((?t . ,(lambda () (org-export-data (t--pget info :title) info)))
+      (?s . ,(lambda () (org-export-data (t--pget info :subtitle) info)))
+      (?d . ,(lambda () (org-export-data (org-export-get-date info fmt) info)))
+      (?T . ,(lambda () (format-time-string fmt)))
+      (?a . ,(lambda () (org-export-data (t--pget info :author) info)))
+      (?e . ,(lambda ()
+               (if-let* ((email (t--nw-trim (t--pget info :email))))
+                   (mapconcat
+                    (lambda (e)
+                      (format "<a href=\"mailto:%s\">%s</a>"
+                              (t--encode-plain-text* e)
+                              (t--encode-plain-text e)))
+                    (split-string email "[ \t]*,+[ \t]*" t)
+                    ", ")
+                 "")))
+      (?c . ,(lambda () (or (t--pget info :creator) "")))
+      (?C . ,(lambda ()
+               (or (when-let* ((file (t--pget info :input-file))
+                               (attrs (file-attributes file)))
+                     (format-time-string fmt (file-attribute-modification-time attrs)))
+                   "")))
+      (?v . ,(lambda () (or (t--pget info :html-validation-link) ""))))))
 
 ;; Modified preamble/postamble handling compared to ox-html:
 ;; - Remove the `org-html-preamble-format' / `org-html-postamble-format'
@@ -7540,7 +7679,9 @@ usable string value, or when the option value is of any other type."
          (fmt-str
           (lambda (s)
             (condition-case err
-                (format-spec s (t--pre/postamble-format-spec info))
+                (if (string-search "%" s)
+                    (format-spec s (t--pre/postamble-format-spec info))
+                  s)
               (error (t-error "Invalid %s format: %s"
                               type (error-message-string err))))))
          (it (cond
@@ -7751,14 +7892,26 @@ wrapper."
 ;;   * `plist-put' must keep a non-empty plist's head cell (checked at
 ;;     load time at the top of this file), or the swap would change
 ;;     INFO's identity and defeat the zero-flip OINFO cache.
+(defun t--toc-latex-fragment (fragment contents info)
+  "Render FRAGMENT inside a TOC link, with CONTENTS and export INFO.
+For server math, omit equation targets from the heading's copy and
+show the text of a bare reference inside the existing TOC anchor."
+  (declare (ftype (function (t t list) (or null string))) (important-return-value t))
+  (let ((html (t-latex-fragment fragment contents info)))
+    (if (not (and html (memq (t--pget info :with-latex)
+                             '(mathml-by-mathjax svg-by-mathjax))))
+        html
+      (if (t--latex-reference-p (org-element-property :value fragment))
+          (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
+        (replace-regexp-in-string " id=\"mjx-eqn:[^\"]*\"" "" html t t)))))
+
 (defconst t--toc-entry-backend
-  (org-export-toc-entry-backend 'w3ctr)
+  (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))
   "The TOC-entry backend derived from the w3ctr backend.
 
-It inherits every w3ctr transcoder and overrides link, footnote-reference,
-radio-target and target, exactly as `org-export-toc-entry-backend' defines
-them.  Immutable; built once at load time, after the w3ctr backend is
-registered.")
+It adds the math override to the link, footnote-reference, radio-target
+and target overrides supplied by `org-export-toc-entry-backend'.
+Built once at load time, after the w3ctr backend is registered.")
 
 (defconst t--toc-entry-translate-alist
   (org-export-get-all-transcoders t--toc-entry-backend)
@@ -7952,9 +8105,11 @@ holding the shared <defs>.  Leave non-MathJax <defs> untouched, and
 return HTML unchanged when fewer than two MathJax <defs> blocks exist."
   (declare (ftype (function (string) string))
            (important-return-value t))
-  (let ((path-re (concat "[ \t\n]*\\(<path id=\"MJX-[0-9]+-"
-                         "\\([^\"]+\\)\"[^>]*>\\(?:</path>\\)?\\)"))
+  (let ((path-re (concat "[ \t\n]*\\(<path id=\"\\(MJX-[0-9]+-"
+                         "\\([^\"]+\\)\\)\"[^>]*>\\(?:</path>\\)?\\)"))
         (seen (make-hash-table :test #'equal))
+        (aliases (make-hash-table :test #'equal))
+        (case-fold-search nil)
         (count 0)
         glyphs)
     (with-temp-buffer
@@ -7973,25 +8128,28 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
               (while (and (< ppos len)
                           (string-match path-re inner ppos)
                           (= (match-beginning 0) ppos))
-                (push (cons (match-string 2 inner) (match-string 1 inner))
+                (push (list (match-string 2 inner) (match-string 3 inner)
+                            (match-string 1 inner))
                       block-glyphs)
                 (setq ppos (match-end 0)))
               (when (and block-glyphs
                          (not (string-match-p "[^ \t\n]" inner ppos)))
                 (setq count (1+ count))
-                (dolist (pair (nreverse block-glyphs))
-                  (unless (gethash (car pair) seen)
-                    (puthash (car pair) t seen)
+                (pcase-dolist (`(,id ,suffix ,path) (nreverse block-glyphs))
+                  (puthash id (concat "MJX-0-" suffix) aliases)
+                  (unless (gethash suffix seen)
+                    (puthash suffix t seen)
                     (push (replace-regexp-in-string
                            "\\`<path id=\"MJX-[0-9]+-"
-                           "<path id=\"MJX-0-" (cdr pair) t t)
+                           "<path id=\"MJX-0-" path t t)
                           glyphs)))
                 (delete-region beg end))))))
       (if (< count 2)
           html
         (goto-char (point-min))
-        (while (re-search-forward "href=\"#MJX-[0-9]+-" nil t)
-          (replace-match "href=\"#MJX-0-" t t))
+        (while (re-search-forward "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\"" nil t)
+          (when-let* ((alias (gethash (match-string 1) aliases)))
+            (replace-match alias t t nil 1)))
         (goto-char (point-min))
         (insert "<svg aria-hidden=\"true\" width=\"0\" height=\"0\" "
                 "style=\"position:absolute;overflow:hidden\"><defs>")
@@ -8000,6 +8158,37 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
         (insert "</defs></svg>\n")
         (buffer-string)))))
 
+(defun t--latex-unique-targets (body)
+  "Keep a rendered equation's target on its first occurrence in BODY.
+Only examine attributes marked by `org-w3ctr--latex-document-cache'."
+  (declare (ftype (function (string) string)) (important-return-value t))
+  (let ((pos (text-property-not-all 0 (length body) 't--latex-target nil body)))
+    (if (not pos) body
+      (let ((seen (make-hash-table :test #'equal))
+            (start 0) parts)
+        (while pos
+          (let ((id (get-text-property pos 't--latex-target body))
+                (end (next-single-property-change pos 't--latex-target body (length body))))
+            (if (gethash id seen)
+                (progn (push (substring body start pos) parts) (setq start end))
+              (puthash id t seen))
+            (setq pos (text-property-not-all end (length body) 't--latex-target nil body))))
+        (if parts (apply #'concat (nreverse (cons (substring body start) parts))) body)))))
+
+(defun t--latex-finalize-body (body info)
+  "Apply document-wide math setup to the complete HTML BODY using INFO.
+Hoist repeated SVG glyphs, or prepend the TeX setup for client MathJax."
+  (declare (ftype (function (string list) string)) (important-return-value t))
+  (if (not (t--has-math-p info)) body
+    (pcase (t--pget info :with-latex)
+      ('svg-by-mathjax (t--hoist-svg-defs (t--latex-unique-targets body)))
+      ('mathml-by-mathjax (t--latex-unique-targets body))
+      ((or 'mathjax 't)
+       (if-let* ((tex (t--nw-p (t--pget info :html-latex-preamble))))
+           (concat "<div hidden>\\(\n" (t--encode-plain-text tex) "\n\\)</div>\n" body)
+         body))
+      (_ body))))
+
 (defun t-inner-template (contents info)
   "Build the document body from the transcoded CONTENTS and INFO.
 
@@ -8007,9 +8196,8 @@ INFO is the export options plist.  The body is the zeroth section
 \(the content before the first headline, stored by
 `org-w3ctr-section' in the `:zeroth-section-output' key of INFO),
 then the table of contents, the CONTENTS wrapped in a <main>
-element, and the footnote section.  When `:with-latex' is
-`svg-by-mathjax' and math was emitted, hoist duplicate MathJax SVG
-<defs> into a single shared block via `org-w3ctr--hoist-svg-defs'."
+element, and the footnote section.  For body-only exports, finalize
+the math markup here."
   (declare (ftype (function ((or null string) list) string))
            (important-return-value t))
   ;; See also `org-html-inner-template'.
@@ -8020,9 +8208,8 @@ element, and the footnote section.  When `:with-latex' is
                contents
                "</main>\n"
                (t--footnote-section info))))
-    (if (and (eq (t--pget info :with-latex) 'svg-by-mathjax)
-             (t--has-math-p info))
-        (t--hoist-svg-defs body)
+    (if (memq 'body-only (t--pget info :export-options))
+        (t--latex-finalize-body body info)
       body)))
 
 (defun t-logo-default-format-function (info)
@@ -8132,7 +8319,6 @@ the title, subtitle, or navbar increments `:html-math-count' before
            (important-return-value t))
   (let ((body
          (concat
-          "<body>\n"
           ;; A nil `:html-navbar-format-function' suppresses the navbar: the
           ;; option doubles as the switch, unlike the other format hooks,
           ;; which fall back to their defaults.
@@ -8167,7 +8353,8 @@ the title, subtitle, or navbar increments `:html-math-count' before
      (format "<html lang=\"%s\">\n"
              (t--encode-plain-text* (or (t--pget info :language) "")))
      (t--build-head info)
-     body)))
+     "<body>\n"
+     (t--latex-finalize-body body info))))
 
 (defun t-template (contents info)
   "Assemble the complete document for CONTENTS and INFO.

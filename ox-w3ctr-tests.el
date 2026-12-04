@@ -1551,22 +1551,22 @@ must be classified here so the exclusion list cannot drift silently."
 
 (ert-deftest t--jrpc-make ()
   "Tests for `org-w3ctr--jrpc-make'."
-  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))))
+  (let ((client (t--jrpc-make "test" '("true") nil '(test-method))))
     ($s (functionp client))
     ($l (t--jrpc--name client) "test")
     ($n (t--jrpc--conn client))
     ($l (t--jrpc--timeout client) 10.0)
     ($l (t--jrpc--command client) '("true"))
-    ($l (t--jrpc--methods client) '(tex2mml))
+    ($l (t--jrpc--methods client) '(test-method))
     ;; callable directly as documented: (METHOD PARAMS &optional TIMEOUT)
     (let (sent)
       (cl-letf (((symbol-function 'jsonrpc-request)
                  (lambda (&rest args) (setq sent args) "RESULT")))
-        ($l (funcall client 'tex2mml '(:fragment "x")) "RESULT")
+        ($l (funcall client 'test-method '(:fragment "x")) "RESULT")
         ;; the conn slot is forwarded as is
-        ($l sent '(nil tex2mml (:fragment "x") :timeout 10.0))
-        ($l (funcall client 'tex2mml '(:fragment "x") 3) "RESULT")
-        ($l sent '(nil tex2mml (:fragment "x") :timeout 3)))))
+        ($l sent '(nil test-method (:fragment "x") :timeout 10.0))
+        ($l (funcall client 'test-method '(:fragment "x") 3) "RESULT")
+        ($l sent '(nil test-method (:fragment "x") :timeout 3)))))
   ;; the TIMEOUT argument seeds the slot
   ($l (t--jrpc--timeout (t--jrpc-make "x" '("true") 3.5)) 3.5))
 
@@ -1708,7 +1708,7 @@ must be classified here so the exclusion list cannot drift silently."
 
 (ert-deftest t--jcall ()
   "Tests for `org-w3ctr--jcall'."
-  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))) sent)
+  (let ((client (t--jrpc-make "test" '("true") nil '(test-method))) sent)
     (setf (t--jrpc--conn client) 'conn)
     (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) t))
               ((symbol-function 'jsonrpc-request)
@@ -1716,16 +1716,16 @@ must be classified here so the exclusion list cannot drift silently."
                  (setq sent (list conn method params args))
                  "RESULT")))
       ;; a method in the table is forwarded with the default timeout
-      ($l (t--jcall client 'tex2mml '(:fragment "x")) "RESULT")
-      ($l sent '(conn tex2mml (:fragment "x") (:timeout 10.0)))
+      ($l (t--jcall client 'test-method '(:fragment "x")) "RESULT")
+      ($l sent '(conn test-method (:fragment "x") (:timeout 10.0)))
       ;; the TIMEOUT argument overrides the slot
       (setq sent nil)
-      (t--jcall client 'tex2mml '(:fragment "x") 3)
-      ($l sent '(conn tex2mml (:fragment "x") (:timeout 3)))
+      (t--jcall client 'test-method '(:fragment "x") 3)
+      ($l sent '(conn test-method (:fragment "x") (:timeout 3)))
       ;; a method outside the table signals and sends nothing
       (setq sent nil)
-      ($e!l (t--jcall client 'tex2svg '(:fragment "x"))
-            '(org-w3ctr-error "Unknown RPC method for test: tex2svg"))
+      ($e!l (t--jcall client 'other-method '(:fragment "x"))
+            '(org-w3ctr-error "Unknown RPC method for test: other-method"))
       ($n sent)))
   ;; a nil METHODS accepts any method
   (let ((client (t--jrpc-make "test" '("true"))) sent)
@@ -1736,13 +1736,13 @@ must be classified here so the exclusion list cannot drift silently."
       ($l (t--jcall client 'anything '(:x 1)) "RESULT")
       ($l sent '(conn anything (:x 1) :timeout 10.0))))
   ;; an unknown method is rejected before launching a server
-  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))))
+  (let ((client (t--jrpc-make "test" '("true") nil '(test-method))))
     (cl-letf (((symbol-function 't--jrpc-connect)
                (lambda (&rest _) (error "unexpected connect"))))
-      ($e!l (t--jcall client 'tex2svg '(:fragment "x"))
-            '(org-w3ctr-error "Unknown RPC method for test: tex2svg"))))
+      ($e!l (t--jcall client 'other-method '(:fragment "x"))
+            '(org-w3ctr-error "Unknown RPC method for test: other-method"))))
   ;; the connection is built before the call when it is not there
-  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))) sent)
+  (let ((client (t--jrpc-make "test" '("true") nil '(test-method))) sent)
     (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) nil))
               ((symbol-function 'jsonrpc-shutdown) (lambda (&rest _) nil))
               ((symbol-function 't--jrpc-connect) (lambda (_n _c) 'fresh))
@@ -1750,17 +1750,17 @@ must be classified here so the exclusion list cannot drift silently."
                (lambda (conn method params &rest args)
                  (setq sent (list conn method params args))
                  "RESULT")))
-      ($l (t--jcall client 'tex2mml '(:fragment "x")) "RESULT")
-      ($l sent '(fresh tex2mml (:fragment "x") (:timeout 10.0)))))
+      ($l (t--jcall client 'test-method '(:fragment "x")) "RESULT")
+      ($l sent '(fresh test-method (:fragment "x") (:timeout 10.0)))))
   ;; remote errors and timeouts propagate as `jsonrpc-error' unchanged
-  (let ((client (t--jrpc-make "test" '("true") nil '(tex2mml))))
+  (let ((client (t--jrpc-make "test" '("true") nil '(test-method))))
     (setf (t--jrpc--conn client) 'conn)
     (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_conn) t))
               ((symbol-function 'jsonrpc-request)
                (lambda (&rest _)
                  (signal 'jsonrpc-error
                          '("timeout" (jsonrpc-error-code . -32000))))))
-      ($e!l (t--jcall client 'tex2mml '(:fragment "x"))
+      ($e!l (t--jcall client 'test-method '(:fragment "x"))
             '(jsonrpc-error "timeout" (jsonrpc-error-code . -32000))))))
 
 (ert-deftest t--jstools-methods-drift ()
@@ -2080,6 +2080,30 @@ int a = 1;</code></p>\n</details>")
              (list :html-footnote-wrapper '("<sup>" . "</sup>")))
             ($c "<dt id=\"fn-1\"><sup>1</sup></dt>\n"
                 "<dd>\ntext\n</dd>"))))))
+
+(ert-deftest t--footnote-definitions-per-export ()
+  "Math, component assets and the footnote section share one collection."
+  (let ((collect (symbol-function 'org-export-collect-footnote-definitions))
+        (options '( :with-latex mathml-by-mathjax
+                    :html-special-block-alist (("x-note" :css "note.css"))))
+        (calls 0))
+    (cl-letf (((symbol-function 'org-export-collect-footnote-definitions)
+               (lambda (&rest args)
+                 (setq calls (1+ calls))
+                 (apply collect args)))
+              ((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 (make-vector (length entries) "<math></math>"))))
+      (let ((html (org-export-string-as
+                   "Math \\(x\\)[fn:n].\n\n[fn:n] Note.\n\n#+begin_x-note\nN\n#+end_x-note"
+                   'w3ctr nil options)))
+        ($s (string-search "id=\"fn-n\"" html))
+        ($s (string-search "href=\"note.css\"" html))
+        ($l calls 1))
+      (let ((html (org-export-string-as "Math \\(y\\)." 'w3ctr nil options)))
+        ($n (string-search "id=\"references\"" html))
+        ($n (string-search "href=\"note.css\"" html))
+        ($l calls 2)))))
 
 (ert-deftest t--footnote-section ()
   "Tests for `org-w3ctr--footnote-section'."
@@ -3745,70 +3769,129 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 (ert-deftest t--normalize-latex ()
   "Tests for `org-w3ctr--normalize-latex'."
-  ($l (t--normalize-latex "$x$") "\\(x\\)")
-  ($l (t--normalize-latex "$$x$$") "\\[x\\]")
-  ($l (t--normalize-latex "$$$$") "\\[\\]")
-  ($l (t--normalize-latex "$$\na+b\n$$") "\\[\na+b\n\\]")
-  ($l (t--normalize-latex "\\(x\\)") "\\(x\\)")
-  ($l (t--normalize-latex "\\[x\\]") "\\[x\\]")
-  ($l (t--normalize-latex "\\begin{equation}\nx=1\n\\end{equation}")
-      "\\begin{equation}\nx=1\n\\end{equation}")
-  ;; a string that is not exactly one of the two forms is returned
-  ;; unchanged -- never signalled and never truncated (a lone $ is
-  ;; legitimate text)
-  (dolist (s '("" "$" "$$" "$$$" "$x" "$$x" "$$x$" "$x$$" "x$" "x$$"))
-    ($l (t--normalize-latex s) s)))
+  ($l (t--normalize-latex '("x" . inline)) "\\(x\\)")
+  ($l (t--normalize-latex '("\na+b\n" . display)) "\\[\na+b\n\\]")
+  ($l (t--normalize-latex '("\\begin{align}x\\end{align}"))
+      "\\begin{align}x\\end{align}"))
 
-(ert-deftest t--latex-rpc ()
-  "Tests for `org-w3ctr--latex-rpc'."
-  ;; unavailable node/mathjax signals before attempting RPC
-  (let (called)
+(ert-deftest t--latex-kind ()
+  "Tests for `org-w3ctr--latex-kind'."
+  (pcase-dolist (`(,frag ,env ,expected)
+                 '(("$x$" t inline) ("$$x$$" nil display)
+                   ("\\(\\ref{x}\\)" nil inline)
+                   ("\\begin{align}x\\end{align}" t display)
+                   ("\\ref{x}" nil reference) ("\\eqref{x}" nil reference)
+                   ("\\REF{x}" nil nil) ("\\Users" nil nil)
+                   ("\\(\\)" nil nil) ("\\[ \t\\]" t nil) ("" t nil)))
+    ($q (t--latex-kind (t--split-latex frag) env) expected)))
+
+(ert-deftest t--latex-nodes ()
+  "Tests for `org-w3ctr--latex-nodes'."
+  (with-temp-buffer
+    (insert "Before \\(a\\).\n\n"
+            "#+CAPTION[\\(short\\)]: *Table \\(long\\)*\n| \\(cell\\) |\n\n"
+            "#+CAPTION: \\(ignored\\)\nOrdinary paragraph.\n\n"
+            "#+CAPTION: \\(figure\\)\n[[file:image.png]]\n\n"
+            "After \\(b\\).")
+    (org-mode)
+    (let ((info (list :html-inline-images t :html-inline-image-rules t-inline-image-rules)))
+      ($l (mapcar (lambda (node) (org-element-property :value node))
+                  (t--latex-nodes (org-element-parse-buffer) info))
+          '("\\(a\\)" "\\(long\\)" "\\(short\\)" "\\(cell\\)" "\\(figure\\)" "\\(b\\)")))))
+
+(ert-deftest t--render-math-document ()
+  "Tests for `org-w3ctr--render-math-document'."
+  (let ((entries [(:tex "x" :display :json-false)]))
     (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) nil))
-              ((symbol-function 't--jcall)
-               (lambda (&rest _) (setq called t) "<M>")))
-      ($e!l (t--latex-rpc 'tex2mml "$x$")
-            '(org-w3ctr-error
-              "Server-side MathJax is unavailable (need `node' and `npm ci' in jstools/)"))
-      ($n called)))
-  ;; split the delimiters, send explicit :tex and :display, return the result
-  (let (got)
+              ((symbol-function 't--jcall) (lambda (&rest _) (ert-fail "Unexpected RPC"))))
+      ($e!l (t--render-math-document entries 'mathml-by-mathjax nil)
+            '(org-w3ctr-error "Server-side MathJax is unavailable")))
     (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
               ((symbol-function 't--jcall)
-               (lambda (client method params)
-                 (setq got (list client method params))
-                 "<M>")))
-      ($l (t--latex-rpc 'tex2mml "$a < b$") "<M>")
-      ($l got (list t--jstools 'tex2mml '(:tex "a < b" :display :json-false)))
-      ($l (t--latex-rpc 'tex2svg "$$x$$") "<M>")
-      ($l got (list t--jstools 'tex2svg '(:tex "x" :display t)))
-      ($l (t--latex-rpc 'tex2mml "\\foo{bar}") "<M>")
-      ($l got (list t--jstools 'tex2mml
-                    '(:tex "\\foo{bar}" :display :json-false)))
-      ($l (t--latex-rpc 'tex2mml "$x$" t) "<M>")
-      ($l got (list t--jstools 'tex2mml '(:tex "x" :display :json-false)))
-      ($l (t--latex-rpc 'tex2mml "\\begin{equation}\nx=1\n\\end{equation}" t)
-          "<M>")
-      ($l got (list t--jstools 'tex2mml
-                    '(:tex "\\begin{equation}\nx=1\n\\end{equation}"
-                           :display t)))))
-  ;; jsonrpc-error (e.g. TeX error) surfaces as org-w3ctr-error with context
-  (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
-            ((symbol-function 't--jcall)
-             (lambda (&rest _)
-               (signal 'jsonrpc-error
-                       '((jsonrpc-error-code . -32000)
-                         (jsonrpc-error-message . "Undefined control sequence \\bad"))))))
-    ($e!l (t--latex-rpc 'tex2mml "$\\bad$")
-          '(org-w3ctr-error
-            "MathJax tex2mml failed for \"$\\\\bad$\": Undefined control sequence \\bad")))
-  ;; a non-string result (including nil) signals
-  (dolist (bad '(42 nil))
-    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
-              ((symbol-function 't--jcall) (lambda (&rest _) bad)))
-      ($e!l (t--latex-rpc 'tex2svg "$x$")
-            (list 'org-w3ctr-error
-                  (format "RPC method tex2svg returned a non-string: %S"
-                          bad))))))
+               (lambda (&rest _)
+                 (signal 'jsonrpc-error '((jsonrpc-error-message . "Invalid TeX"))))))
+      ($e!l (t--render-math-document entries 'mathml-by-mathjax nil)
+            '(org-w3ctr-error "MathJax document failed: Invalid TeX")))
+    (dolist (bad '(nil 42 [] ["a" "b"] [42]))
+      (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+                ((symbol-function 't--jcall) (lambda (&rest _) bad)))
+        ($e!l (t--render-math-document entries 'svg-by-mathjax nil)
+              (list 'org-w3ctr-error (format "Invalid MathJax document response: %S" bad)))))))
+
+(ert-deftest t--latex-document-cache-nested-export ()
+  "Batch math once per export, including metadata and referenced notes."
+  (let (requests nested)
+    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (&rest _) t))
+              ((symbol-function 't--jcall)
+               (lambda (_client method params &optional _timeout)
+                 ($q method 'renderMathDocument)
+                 (let* ((prefix (plist-get params :preamble))
+                        (inputs (mapcar (lambda (e) (plist-get e :tex))
+                                        (plist-get params :entries))))
+                   (push (cons prefix inputs) requests)
+                   (vconcat (mapcar (lambda (s) (concat "[" prefix ":" s "]"))
+                                    inputs))))))
+      (let ((org-export-filter-latex-fragment-functions
+             (list (lambda (html _backend _info)
+                     (unless nested
+                       (let ((org-export-filter-latex-fragment-functions nil))
+                         (setq nested (org-export-string-as
+                                       "#+LATEX: inner\nText \\(x\\)." 'w3ctr t
+                                       '(:with-latex mathml-by-mathjax)))))
+                     html))))
+        (let ((outer (org-export-string-as
+                      (concat "#+TITLE: Title \\(a\\)\n#+LATEX: outer\n"
+                              "* Heading \\(b\\)\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
+                              "Text \\(x\\)[fn:n].\n\n[fn:n] Used \\(c\\).\n\n"
+                              "[fn:unused] Ignored \\(d\\).")
+                      'w3ctr nil '(:with-latex mathml-by-mathjax))))
+          ($s (string-search "Title [outer:a]" outer))
+          ($s (string-search "Text [outer:x]" outer))
+          ($s (string-search "Used [outer:c]" outer))
+          ($s (string-search "Text [inner:x]" nested))
+          ($l (reverse requests) '(("outer" "a" "b" "x" "c") ("inner" "x")))))
+      (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
+                            '(:with-latex mathml-by-mathjax))
+      (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
+                            '(:with-latex mathml-by-mathjax :html-postamble "%c %%"))
+      ($l (length requests) 2))))
+
+(ert-deftest t-latex-client-document-setup ()
+  "Repeated #+LATEX lines precede even a title-only formula in client mode."
+  (let* ((doc "#+TITLE: \\(\\myR\\)\n#+LATEX: \\newcommand{\\myR}{R}\n#+LATEX: % <&")
+         (html (org-export-string-as doc 'w3ctr nil '(:with-latex mathjax))))
+    ($s (< (string-search "<body>" html)
+           (string-search "<div hidden>\\(\n\\newcommand{\\myR}{R}\n% &lt;&amp;\n\\)</div>" html)
+           (string-search "<h1 id=\"title\">\\(\\myR\\)</h1>" html))))
+  (let ((html (org-export-string-as "#+LATEX: unused\nText." 'w3ctr nil
+                                    '(:with-latex mathjax))))
+    ($n (string-search "MathJax-script" html))
+    ($n (string-search "<div hidden>" html))))
+
+(ert-deftest t--latex-document-cache-live ()
+  "Resolve a forward reference and reuse title math through the live helper."
+  (skip-unless (t--jstools-available-p "mathjax"))
+  (let* ((name "ox-w3ctr-test-math-document")
+         (t--jstools (t--jrpc-make name (t--jrpc--command t--jstools)))
+         (doc (concat "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
+                      "Before \\eqref{energy}.\n"
+                      "#+LATEX: \\newcommand{\\docmark}{X}\n"
+                      "* Heading \\ref{energy}\n:PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
+                      "\\begin{equation}\n\\docmark=1 \\label{energy}\n\\end{equation}")))
+    (unwind-protect
+        (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+          (let ((html (org-export-string-as doc 'w3ctr nil
+                                            (list :with-latex mode :html-postamble "%t"))))
+            ($s (string-search "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
+            ($s (string-search "id=\"mjx-eqn:energy\"" html))
+            (with-temp-buffer
+              (insert html)
+              ($l (count-matches "id=\"mjx-eqn:title-tag\"" (point-min) (point-max)) 1))
+            ($s (string-search "Heading 1</a>" html))))
+      (t--jrpc-shutdown t--jstools)
+      (dolist (pattern '("*%s events*" "*%s stderr*" " *%s stderr*" " *%s output*"))
+        (when-let* ((buffer (get-buffer (format pattern name))))
+          (kill-buffer buffer))))))
 
 (ert-deftest t--format-latex ()
   "Tests for `org-w3ctr--format-latex'."
@@ -3850,24 +3933,25 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let ((info (list :html-math-custom-format-function (lambda (_f _i) 42))))
     ($e!l (t--format-latex "$x$" 'custom info)
           '(org-w3ctr-error "Custom LaTeX renderer returned a non-string: 42")))
-  ;; the RPC modes call the jstools MathJax helpers with explicit :tex
-  ;; and :display (un-escaped TeX)
-  (cl-flet ((rpc (mode frag &optional disp)
-              (let (got)
-                (cl-letf (((symbol-function 't--jstools-available-p)
-                           (lambda (_) t))
+  ;; Without a parse tree, render an independent one-entry document.
+  (cl-flet ((request (mode frag &optional display)
+              (let ((info (list :html-latex-preamble "setup")) got)
+                (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
                           ((symbol-function 't--jcall)
-                           (lambda (client method params)
-                             (setq got (list client method params))
-                             "<M>")))
-                  ($l (t--format-latex frag mode nil disp) "<M>"))
+                           (lambda (client method params _timeout)
+                             ($q client t--jstools)
+                             ($q method 'renderMathDocument)
+                             (setq got params)
+                             ["<M>"])))
+                  ($l (t--format-latex frag mode info display) "<M>"))
                 got)))
-    ($l (rpc 'mathml-by-mathjax "$a < b$")
-        (list t--jstools 'tex2mml (list :tex "a < b" :display :json-false)))
-    ($l (rpc 'svg-by-mathjax "\\begin{equation}\nx=1\n\\end{equation}" t)
-        (list t--jstools 'tex2svg
-              (list :tex "\\begin{equation}\nx=1\n\\end{equation}"
-                    :display t))))
+    ($l (request 'mathml-by-mathjax "$a < b$" t)
+        '(:format "mathml" :preamble "setup"
+                  :entries [(:tex "a < b" :display :json-false :reference :json-false :line nil)]))
+    ($l (request 'svg-by-mathjax "\\begin{equation}\nx=1\n\\end{equation}" t)
+        '(:format "svg" :preamble "setup"
+                  :entries [(:tex "\\begin{equation}\nx=1\n\\end{equation}"
+                                  :display t :reference :json-false :line nil)])))
   ;; any other mode signals org-w3ctr-error
   ($e!l (t--format-latex "$x$" 'bogus nil)
         '(org-w3ctr-error "Unknown LaTeX mode: bogus")))
@@ -3883,7 +3967,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                      (lambda (_f _i) (setq called t) "<C>"))))
     (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
               ((symbol-function 't--jcall)
-               (lambda (&rest _) (setq called t) "<M>")))
+               (lambda (&rest _) (setq called t) ["<M>"])))
+      ($l (t--format-latex "\\eqref{x}" 'custom info) "\\eqref{x}")
       ($l (t--format-latex "\\Users" 'mathjax info) "\\Users")
       ($l (t--format-latex "\\cmd{a < b}" 'mathml-by-mathjax info)
           "\\cmd{a &lt; b}")
@@ -3918,7 +4003,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
               ((symbol-function 't--jcall) (lambda (&rest _) 42)))
       ($e!l (t--format-latex "$x$" 'svg-by-mathjax info)
-            '(org-w3ctr-error "RPC method tex2svg returned a non-string: 42"))
+            '(org-w3ctr-error "Invalid MathJax document response: 42"))
       ($n (t--pget info :html-math-count)))))
 
 (ert-deftest t-latex-fragment ()
@@ -9502,7 +9587,7 @@ COUNTER, a cons cell, has its car incremented on every call."
     (test "" (i "%v" '(:html-validation-link "foo.com")) "foo.com\n")
     ;; No input file, no modification time.
     (test "" (i "%C") "")
-    ;; A missing email yields "" and leaves the eager spec intact.
+    ;; A missing email yields "".
     (let ((user-mail-address nil))
       (test "" (i "%e") "")
       (test "#+TITLE: x" (i "%t") "x\n"))
@@ -9514,9 +9599,9 @@ COUNTER, a cons cell, has its car incremented on every call."
         (unwind-protect
             (progn
               (set-file-times file time)
-              ($l (cdr (assq ?C (t--pre/postamble-format-spec
-                                 (list :input-file file
-                                       :html-metadata-timestamp-format fmt))))
+              ($l (format-spec "%C" (t--pre/postamble-format-spec
+                                     (list :input-file file
+                                           :html-metadata-timestamp-format fmt)))
                   (format-time-string fmt time)))
           (delete-file file))))))
 
@@ -10012,7 +10097,8 @@ that changes them fails here instead of corrupting a TOC silently."
     ($l (t--hoist-svg-defs single) single))
   ;; Two or more MathJax <defs>: deduplicated, normalized, and hoisted;
   ;; non-MathJax <defs> stay untouched.
-  (let* ((user "<svg><defs><clipPath id=\"u\"></clipPath></defs></svg>")
+  (let* ((user (concat "<svg><defs><clipPath id=\"MJX-42-note\"></clipPath></defs>"
+                       "<use href=\"#MJX-42-note\"></use></svg>"))
          (f1 ($c "<svg><defs>"
                  "<path id=\"MJX-1-A\" d=\"M1\"></path>"
                  "<path id=\"MJX-1-B\" d=\"M2\"></path>"
@@ -10074,7 +10160,8 @@ that changes them fails here instead of corrupting a TOC silently."
                    "<use xlink:href=\"#MJX-2-X\"></use></svg>"))
            (out (t-inner-template
                  (concat f1 f2)
-                 '(:with-latex svg-by-mathjax :html-math-count 2))))
+                 '( :with-latex svg-by-mathjax :html-math-count 2
+                    :export-options (body-only)))))
       ($s (string-prefix-p "<svg aria-hidden=\"true\" " out))
       ($s (string-match-p "id=\"MJX-0-X\"" out))
       ($n (string-match-p "MJX-[12]-X" out)))))

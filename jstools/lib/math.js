@@ -7,18 +7,11 @@ import { pathToFileURL } from 'node:url'
 // never pays for its start-up.
 
 let mathjaxPromise = null
-let lastError = null
 let queue = Promise.resolve()
 
 // `ui/safe` filters the HTML attributes that TeX macros can inject.  Without
 // it, the `html` extension (auto-loaded on demand) lets `\href{javascript:...}`
 // and friends through unfiltered.
-// `output/svg` is what creates `tex2svg' / `tex2svgPromise'; `tex2mml' is
-// available regardless of the output jax.
-// Drop `noundefined' so unknown macros reach `formatError' instead of
-// rendering silently as red text.  Record the error and let MathJax finish
-// formatting rather than throwing inside `formatError' -- throwing there
-// poisons MathJax 4's internal startup promise for all subsequent calls.
 // Wrap `loader.require' with `pathToFileURL' for absolute paths: MathJax 4.1
 // passes raw Windows paths (`C:/...') to `import()', which Node ESM rejects.
 const mathjax = () => mathjaxPromise ??= (async () => {
@@ -31,27 +24,14 @@ const mathjax = () => mathjaxPromise ??= (async () => {
         },
         tex: {
             packages: { '[-]': ['noundefined'] },
-            formatError: (texJax, err) => {
-                lastError = err
-                return texJax.formatError(err)
-            },
         },
     })
     return MathJax
 })()
 
-// Serialize conversions so `lastError' always belongs to the active call.
+// Share the lazy MathJax runtime while rendering one document at a time.
 const runSerialized = (fn) => {
-    const next = queue.then(async () => {
-        lastError = null
-        const result = await fn(await mathjax())
-        if (lastError) {
-            const err = lastError
-            lastError = null
-            throw new Error(err.message || String(err))
-        }
-        return result
-    })
+    const next = queue.then(async () => fn(await mathjax()))
     queue = next.catch(() => {})
     return next
 }
@@ -67,16 +47,6 @@ export const stripNoise = (mml) => mml
     .replace(/>\s+</g, '><')
     .trim()
 
-// Use the promise-based conversion: the synchronous `tex2mml` throws
-// "MathJax retry" as soon as the input needs an extension or extra font data,
-// which v4 loads lazily.
-export const tex2mml = ({ tex, display = true }) => runSerialized(async (jax) => {
-    const mml = await jax.tex2mmlPromise(tex, {
-        display: Boolean(display),
-    })
-    return stripNoise(mml)
-})
-
 export const escapeAttr = (s) => s
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
@@ -86,14 +56,89 @@ export const escapeAttr = (s) => s
 // validation, so keep only the <svg>.  Drop the `data-latex` annotations and
 // give the image an accessible name.  Display math gets a phrasing wrapper
 // (`.math-display'), so it stays valid inside a <p>.
-export const tex2svg = ({ tex, display = true }) => runSerialized(async (jax) => {
-    const isDisplay = Boolean(display)
-    const node = await jax.tex2svgPromise(tex, { display: isDisplay })
+function svgMarkup(adaptor, node, tex, isDisplay) {
     const label = escapeAttr(tex.replace(/\s+/g, ' ').trim())
-    const svg = jax.startup.adaptor.outerHTML(node)
+    const svg = adaptor.outerHTML(node)
         .replace(/^<mjx-container\b[^>]*>/, '')
         .replace(/<\/mjx-container>$/, '')
         .replace(/\s+data-latex(?:-item)?="[^"]*"/g, '')
-        .replace(/^<svg /, `<svg aria-label="${label}" `)
+        .replace(/^<svg /, () => `<svg aria-label="${label}" `)
     return isDisplay ? `<span class="math-display">${svg}</span>` : svg
+}
+
+// Browsers implement MathML Core table rows.  Keep the equation target
+// and visible tag in an ordinary end cell instead of MathML 3's mlabeledtr.
+function numberedMathML(root, factory, startup) {
+    root.walkTree(table => {
+        if (table.kind !== 'mtable' ||
+            !table.childNodes.some(row => row.kind === 'mlabeledtr')) return
+        const left = table.attributes.get('side') === 'left'
+        for (const row of [...table.childNodes]) {
+            const labeled = row.kind === 'mlabeledtr'
+            const cells = [...row.childNodes]
+            const label = labeled ? cells.shift() : factory.create('mtd')
+            if (left) cells.unshift(label)
+            else cells.push(label)
+            table.replaceChild(factory.create('mtr', row.attributes.getAllAttributes(), cells), row)
+        }
+    })
+    return stripNoise(startup.toMML(root))
+}
+
+function referenceLink(item, source) {
+    let href
+    let label = ''
+    item.root.walkTree(node => {
+        href ??= node.attributes?.get('href')
+        if (node.isToken) label += node.getText()
+    })
+    if (!href || href === '#') throw new Error(`${source}: unresolved reference ${item.math}`)
+    return `<a href="${escapeAttr(href)}">${escapeAttr(label)}</a>`
+}
+
+// MathDocument compiles in reading order and revisits forward references.
+// Each request owns its input jax (including macros, tags and error state).
+export const renderMathDocument = ({ format, preamble, entries }) => runSerialized(async (jax) => {
+    if (format !== 'svg' && format !== 'mathml') throw new Error('Invalid math format')
+    const { startup } = jax
+    let failure
+    let active
+    const input = new startup.constructors.tex({
+        ...jax.config.tex,
+        tags: 'ams',
+        formatError(texJax, err) {
+            failure ??= new Error(`${active}: ${err.message}`)
+            return texJax.formatError(err)
+        },
+    })
+    const sources = new Map()
+    input.preFilters.add(({ math }) => { active = sources.get(math) })
+    const actions = { find: [], update: [], styles: [] }
+    if (format === 'mathml') Object.assign(actions, { metrics: [], typeset: [] })
+    const doc = startup.mathjax.document('', {
+        ...jax.config.options,
+        InputJax: input,
+        OutputJax: startup.getOutputJax(),
+        renderActions: actions,
+    })
+    const adaptor = startup.adaptor
+    function add(tex, display, source) {
+        const node = adaptor.text(tex)
+        adaptor.append(adaptor.body(doc.document), adaptor.node('p', {}, [node]))
+        const item = new doc.options.MathItem(tex, input, display,
+            { node, n: 0, delim: '' }, { node, n: tex.length, delim: '' })
+        sources.set(item, source)
+        doc.math.push(item)
+        return item
+    }
+    if (preamble) add(preamble, false, '#+LATEX preamble')
+    const items = entries.map(({ tex, display, line }) =>
+        add(tex, display, line ? `formula at line ${line}` : tex))
+    await doc.renderPromise()
+    if (failure) throw failure
+    return items.map((item, index) => {
+        if (entries[index].reference) return referenceLink(item, sources.get(item))
+        return format === 'mathml' ? numberedMathML(item.root, input.mmlFactory, startup)
+            : svgMarkup(adaptor, item.typesetRoot, item.math, item.display)
+    })
 })
