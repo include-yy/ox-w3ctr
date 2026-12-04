@@ -4116,20 +4116,22 @@ and `&' HTML-escaped; a missing `:value' defaults to \"\".  Without
 `#+attr__:' or `#+attr_html:', the <div> gets class=\"example\"; only
 named blocks or blocks defining code references get an automatic id.
 A block with a user-supplied id (`#+name:' or explicit `:id') prepends
-a self-link anchor; an unnamed coderef-only block does not.  A
+a self-link when its class list contains \"example\".  A
 non-blank caption becomes an unstyled <span> before <pre>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (let* ((has-user-attrs (or (org-element-property :attr__ example-block)
-                             (org-element-property :attr_html example-block)))
-         (attrs (t--element-attrs
-                 example-block info
-                 (not (t--coderef-labels example-block))))
-         ;; Only a named block or explicit `:id' gets a self-link; an
-         ;; unnamed coderef-only block gets an id for its target only.
-         (self-link (t--block-self-link
-                     (t--element-id example-block info t)
-                     "example block"))
+  (let* ((attrs (if (or (org-element-property :attr__ example-block)
+                        (org-element-property :attr_html example-block))
+                    (t--parse-element-attrs example-block)
+                  '(("class" . "example"))))
+         (html-attrs (t--format-ir-attrs attrs example-block info
+                                         (not (t--coderef-labels example-block))))
+         (class (cdr (assoc "class" attrs)))
+         (self-link (if (and (stringp class)
+                             (member "example" (split-string class "[ \t\n\f\r]+" t)))
+                        (t--block-self-link (t--element-id example-block info t)
+                                            "example block")
+                      ""))
          ;; `org-w3ctr--code-text' drops the labels and the final newline;
          ;; a non-empty value is wrapped in newlines inside <pre>.
          (value (or (org-element-property :value example-block) ""))
@@ -4150,9 +4152,8 @@ non-blank caption becomes an unstyled <span> before <pre>."
                               "\n"))))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s%s>\n%s%s<pre%s>%s</pre>\n</div>"
-            attrs
-            (if has-user-attrs "" " class=\"example\"")
+    (format "<div%s>\n%s%s<pre%s>%s</pre>\n</div>"
+            html-attrs
             self-link
             (if caption (format "<span>%s</span>\n" caption) "")
             pre-attrs

@@ -4474,11 +4474,12 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        ("#+begin_example\n<b>&\"x\"</b>\n#+end_example"
         ,($c "<div class=\"example\">\n<pre>\n"
              "&lt;b&gt;&amp;\"x\"&lt;/b&gt;\n</pre>\n</div>"))
-       ("#+name: t\n#+attr__: [ex]\n#+BEGIN_EXAMPLE\n123\n#+END_EXAMPLE"
-        ,($c "<div id=\"t\" class=\"ex\">\n" sl "<pre>\n123\n</pre>\n</div>"))
-       ;; explicit `:id' gets a self-link; `:id nil' suppresses both
+       ("#+name: t\n#+attr__: [my-example]\n#+BEGIN_EXAMPLE\n123\n#+END_EXAMPLE"
+        "<div id=\"t\" class=\"my-example\">\n<pre>\n123\n</pre>\n</div>")
        ("#+attr_html: :id t\n#+begin_example\n1\n#+end_example"
-        ,($c "<div id=\"t\">\n" sl "<pre>\n1\n</pre>\n</div>"))
+        "<div id=\"t\">\n<pre>\n1\n</pre>\n</div>")
+       ("#+name: t\n#+attr__: [compact example]\n#+begin_example\n1\n#+end_example"
+        ,($c "<div id=\"t\" class=\"compact example\">\n" sl "<pre>\n1\n</pre>\n</div>"))
        ("#+name: t\n#+attr_html: :id nil\n#+begin_example\n1\n#+end_example"
         "<div>\n<pre>\n1\n</pre>\n</div>")
        ("#+name: t\n#+begin_example\n 1\n 2\n 3\n#+end_example"
@@ -4548,7 +4549,12 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   ;; Without a code reference there is no id.
   (let ((out (org-export-string-as "#+begin_example\nx\n#+end_example"
                                    'w3ctr t)))
-    ($n (string-match-p "<div id=" out))))
+    ($n (string-match-p "<div id=" out)))
+  (let ((out (org-export-string-as
+              "[[(sc)]]\n\n#+attr_html: :id demo\n#+begin_example\nx (ref:sc)\n#+end_example"
+              'w3ctr t)))
+    ($s (string-search "href=\"#demo\" class=\"coderef\"" out))
+    ($s (string-search "<div id=\"demo\">\n<pre>" out))))
 
 (ert-deftest t-example-block-line-numbers ()
   "Example blocks support `-n', `-n N', and `+n' line numbers."
