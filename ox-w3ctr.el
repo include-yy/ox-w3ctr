@@ -331,7 +331,7 @@ installation."
 Possible values are:
 - `unicode': Use Unicode symbols.
 - `ascii'  : Use ASCII characters.
-- `html'   : Use HTML <input> elements.
+- `html'   : Use HTML <input> elements.  Both [-] and [ ] appear unchecked.
 
 See `org-w3ctr-checkbox-types' for details."
   :group 'org-export-w3ctr
@@ -2688,7 +2688,7 @@ the first paragraph; otherwise concatenate PREFIX and CONTENTS."
       (if (and (not (string-empty-p prefix))
                (string-match
                 (rx string-start "<p"
-                    (optional " "
+                    (optional (any " \t\n\f\r")
                               (* (or (not (any ">\"'"))
                                      (seq "\"" (* (not (any "\""))) "\"")
                                      (seq "'" (* (not (any "'"))) "'"))))

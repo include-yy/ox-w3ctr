@@ -2275,6 +2275,8 @@ int a = 1;</code></p>\n</details>")
      ("- [ ] 123" "<li>&#x2610; 123</li>")
      ("- [ ] @@html:<p title=\"a>b\">Text</p>@@"
       "<li><p title=\"a>b\">&#x2610; Text</p></li>")
+     ("- [ ] @@html:<p\tclass='note'>Text</p>@@"
+      "<li><p\tclass='note'>&#x2610; Text</p></li>")
      ("- [X] 123" "<li>&#x2611; 123</li>")
      ("- [ ] 123   \n 234" "<li>&#x2610; 123   \n234</li>")
      ("- [ ] 123 \n\n234" "<li>&#x2610; 123</li>")
