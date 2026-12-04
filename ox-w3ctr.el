@@ -2618,8 +2618,9 @@ footnotes."
      (format "<section id=\"%s\">\n"
              (t--register-id 'references "references" info))
      (format "<h2>%s</h2>\n"
-             (or (t--pget info :html-footnote-section-title)
-                 t-footnote-section-title))
+             (t--encode-plain-text
+              (or (t--pget info :html-footnote-section-title)
+                  t-footnote-section-title)))
      "<dl>\n"
      (mapconcat (lambda (d) (t--footnote-definition d info))
                 definitions "\n")

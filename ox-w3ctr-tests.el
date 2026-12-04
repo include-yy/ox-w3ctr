@@ -2133,20 +2133,23 @@ int a = 1;</code></p>\n</details>")
   (t-check-element-values
    #'t--footnote-section
    `(("A[fn:1].\n\n[fn:1] The definition."
-      ,($c "<section id=\"references\">\n<h2>Footnotes</h2>\n<dl>\n"
+      ,($c "<section id=\"references\">\n"
+           "<h2>Notes on &lt;code&gt; &amp; examples</h2>\n<dl>\n"
            "<dt id=\"fn-1\">[1]</dt>\n"
            "<dd>\n<p>The definition.</p>\n</dd>\n"
            "</dl>\n</section>\n")))
-   nil '(:with-latex verbatim :html-footnote-section-title "Footnotes"))
+   nil '(:with-latex verbatim
+                     :html-footnote-section-title "Notes on <code> & examples"))
   ;; A nil section title falls back to `org-w3ctr-footnote-section-title'
-  (t-check-element-values
-   #'t--footnote-section
-   `(("A[fn:1].\n\n[fn:1] The definition."
-      ,($c "<section id=\"references\">\n<h2>References</h2>\n<dl>\n"
-           "<dt id=\"fn-1\">[1]</dt>\n"
-           "<dd>\n<p>The definition.</p>\n</dd>\n"
-           "</dl>\n</section>\n")))
-   nil '(:with-latex verbatim :html-footnote-section-title nil)))
+  (let ((t-footnote-section-title "Notes & sources"))
+    (t-check-element-values
+     #'t--footnote-section
+     `(("A[fn:1].\n\n[fn:1] The definition."
+        ,($c "<section id=\"references\">\n<h2>Notes &amp; sources</h2>\n<dl>\n"
+             "<dt id=\"fn-1\">[1]</dt>\n"
+             "<dd>\n<p>The definition.</p>\n</dd>\n"
+             "</dl>\n</section>\n")))
+     nil '(:with-latex verbatim :html-footnote-section-title nil))))
 
 ;;;; Item
 
