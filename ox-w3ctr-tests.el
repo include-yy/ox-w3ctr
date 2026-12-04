@@ -6103,7 +6103,10 @@ COUNTER, a cons cell, has its car incremented on every call."
        (t-test-fontify-info :html-fontify-shiki-timeout 0.5)))
   ;; `:safe' predicates on fontify user options admit only their valid values.
   (pcase-dolist (`(,var ,good ,bad)
-                 '((t-fontify-face-fallback (inherit inline none) (bogus nil))
+                 '((t-fontify-method
+                    (nil font-lock shiki client plain my-engine (my-engine plain))
+                    (t (font-lock nil) (font-lock t) (shiki . plain) "shiki" (42)))
+                   (t-fontify-face-fallback (inherit inline none) (bogus nil))
                    (t-fontify-run-mode-hooks (t nil) (yes 1))
                    (t-fontify-reuse-buffer (t nil) (yes 1))
                    (t-fontify-on-error (error warn silent) (loud nil))

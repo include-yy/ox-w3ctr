@@ -413,7 +413,7 @@ is deliberately not a file option."
 
 The value specifies the rendering method:
 - nil                : Drop the math (Org's `tex:nil')
-- `verbatim'         : Keep raw fragment
+- `verbatim'         : Show TeX source as text, including its delimiters
 - `mathjax', t       : Render math using MathJax (client-side); a bare
                        t is the legacy alias
 - `mathml-by-mathjax': Convert to MathML via jstools (MathJax)
@@ -426,7 +426,7 @@ math in one batch, including forward references to equation labels."
   :group 'org-export-w3ctr
   :type '(choice
           (const :tag "Drop the math" nil)
-          (const :tag "Keep raw fragment" verbatim)
+          (const :tag "Show TeX source as text" verbatim)
           (const :tag "Use MathJax to display math" mathjax)
           (const :tag "Use MathJax (legacy alias)" t)
           (const :tag "Use MathJax to render MathML" mathml-by-mathjax)
@@ -633,12 +633,17 @@ font-lock)'), and per block with the `:fontify' header argument, for
 example `#+begin_src python :fontify nil'."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Emacs font-lock" font-lock)
+                 (const :tag "Shiki" shiki)
+                 (const :tag "Browser highlighting" client)
                  (const :tag "No highlighting" nil)
-                 (symbol :tag "Engine")
+                 (symbol :tag "Other engine")
                  (repeat :tag "Engines, in order" symbol))
   :safe (lambda (v)
-          (or (symbolp v)
-              (and (proper-list-p v) (seq-every-p #'symbolp v)))))
+          (if (symbolp v) (not (eq v t))
+            (and (proper-list-p v)
+                 (seq-every-p (lambda (name)
+                                (and (symbolp name) (not (booleanp name))))
+                              v)))))
 
 (defcustom t-fontify-engines
   '((font-lock :fontify t--font-lock-tokens :available always)
@@ -664,28 +669,30 @@ The `plain' engine is the last resort and must stay registered."
   :type '(alist :key-type symbol :value-type plist))
 
 (defcustom t-fontify-on-error 'warn
-  "What to do when a highlighting engine fails on a block.
+  "What to do when a highlighting engine is unavailable or fails.
 
-A failure is the engine signaling an error, or returning tokens
-that do not match the code.  Either way the engine is not used
-again for the rest of the export, and the block goes to the next
-engine of the method (in the end to `plain'), unless the value is:
-- `error': signal `org-w3ctr-error' naming the engine and block.
-- `warn': warn once per engine and export, then carry on.
-- `silent': carry on; `org-w3ctr-show-fontify-report' still counts
-  the failures."
+An unavailable engine, an engine that signals an error, or one that
+returns invalid tokens is disabled for the rest of the export.
+- `error': signal `org-w3ctr-error' naming the engine.
+- `warn': warn once per engine and continue with the next engine.
+- `silent': continue with the next engine without warning.
+
+An engine that declines a language remains available for later blocks."
   :group 'org-export-w3ctr
   :type '(choice (const error) (const warn) (const silent))
   :safe (lambda (v) (memq v '(error warn silent))))
 
 (defcustom t-fontify-unknown-language 'warn
-  "What to do when every engine of the method declines a language.
+  "What to do when the available highlighters all decline a language.
 
-The block is then exported as plain escaped text, unless the value
-is:
+This policy applies when at least one engine tried before `plain'
+declined and every other engine tried either declined or was
+unavailable.  For example, if Shiki is unavailable and font-lock
+declines, `org-w3ctr-fontify-on-error' handles Shiki first.  If export
+continues, this option decides how to handle the language:
 - `error': signal `org-w3ctr-error' naming the language and block.
-- `warn': warn once per language and export, then carry on.
-- `plain': carry on; the report still lists the language.
+- `warn': warn once per language and export, then emit plain text.
+- `plain': emit plain text.  The report still lists the language.
 A block without a language never counts."
   :group 'org-export-w3ctr
   :type '(choice (const error) (const warn) (const plain))
