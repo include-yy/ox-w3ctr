@@ -3134,60 +3134,48 @@ head function returns neither a string nor nil."
 
 ;;;; Table
 
-(defun t--table-column-cookie (table column info)
-  "Return the explicit alignment cookie for COLUMN in TABLE, or nil.
-COLUMN is a 0-based column index.  INFO is the info plist.
-
-Return `left', `center', or `right' from the last special row with an
-<l>, <c>, or <r> cookie for COLUMN, or nil if none is set.  A width
-number in the cookie is ignored; a width-only cookie (for example
-<5>) is not an alignment."
-  (declare (ftype (function (t fixnum list) symbol))
+(defun t--table-column-alignments (table info)
+  "Return a hash table of explicit column alignments for TABLE.
+INFO is the export plist.  Keys are zero-based column indices and
+values are `left', `center', or `right'.  The last alignment cookie
+in each column wins.  Width-only cookies leave the alignment alone."
+  (declare (ftype (function (t list) hash-table))
            (important-return-value t))
-  (let ((case-fold-search nil)
-        align)
+  (let ((alignments (make-hash-table :test #'eql))
+        (case-fold-search nil))
     (save-match-data
-      (dolist (row (org-element-contents table) align)
+      (dolist (row (org-element-contents table) alignments)
         (when (org-export-table-row-is-special-p row info)
-          (when-let* ((cell (nth column (org-element-contents row)))
-                      (value (org-element-contents cell)))
-            (when (and (null (cdr value))
-                       (stringp (car value))
-                       (string-match "\\`<\\([lrc]\\)[0-9]*>\\'" (car value)))
-              (setq align (pcase (match-string 1 (car value))
-                            ("l" 'left) ("c" 'center) ("r" 'right))))))))))
+          (let ((column 0))
+            (dolist (cell (org-element-contents row))
+              (pcase (org-element-contents cell)
+                (`(,(and (pred stringp) value))
+                 (when (string-match "\\`<\\([lrc]\\)[0-9]*>\\'" value)
+                   (puthash column
+                            (pcase (match-string 1 value)
+                              ("l" 'left) ("c" 'center) ("r" 'right))
+                            alignments))))
+              (setq column (1+ column)))))))))
 
 (defun t--table-cell-align (cell info)
-  "Return the explicit alignment for CELL's column, or nil.
-INFO is the info plist.
-
-Return `left', `center', or `right' from the last <l>, <c>, or <r>
-cookie in the column, or nil so CSS decides (Org's number-fraction
-heuristic is not used).  Results are memoized per table in INFO under
-`:html-table-align-cache' (`none' marks a computed column with no
-cookie)."
+  "Return the explicit alignment for CELL's column, or nil so CSS decides.
+Collect the alignments once per table when INFO holds the export state."
   (declare (ftype (function (t list) symbol))
            (important-return-value t))
-  (let* ((row (org-element-parent cell))
-         (table (org-export-get-parent-table cell))
-         (cells (org-element-contents row))
-         (column (- (length cells) (length (memq cell cells))))
-         (cache (or (and info (t--pget info :html-table-align-cache))
-                    (let ((h (make-hash-table :test #'eq)))
-                      (when info (t--pput info :html-table-align-cache h))
-                      h)))
-         (vector (or (gethash table cache)
-                     (puthash table (make-vector (length cells) nil) cache))))
-    (when (>= column (length vector))
-      (setq vector (vconcat vector
-                            (make-list (- (1+ column) (length vector)) nil)))
-      (puthash table vector cache))
-    (let ((cached (aref vector column)))
-      (if cached
-          (if (eq cached 'none) nil cached)
-        (let ((align (t--table-column-cookie table column info)))
-          (aset vector column (or align 'none))
-          align)))))
+  (let* ((table (org-export-get-parent-table cell))
+         (cache (and info
+                     (or (t--pget info :html-table-align-cache)
+                         (t--pput info :html-table-align-cache
+                                  (make-hash-table :test #'eq)))))
+         (alignments (if cache
+                         (or (gethash table cache)
+                             (puthash table (t--table-column-alignments table info)
+                                      cache))
+                       (t--table-column-alignments table info))))
+    (unless (hash-table-empty-p alignments)
+      (let* ((cells (org-element-contents (org-element-parent cell)))
+             (column (- (length cells) (length (memq cell cells)))))
+        (gethash column alignments)))))
 
 (defun t--table-widest-row-data-cells (table info)
   "Return the data cells of TABLE's widest exportable row, or nil.

@@ -3005,113 +3005,47 @@ int a = 1;</code></p>\n</details>")
 
 ;;;; Table
 
-(ert-deftest t--table-column-cookie ()
-  "Tests for `org-w3ctr--table-column-cookie'."
-  (cl-flet ((cookies (doc n)
-              (let ((table (t-get-element doc 'table)))
-                (mapcar (lambda (column)
-                          (t--table-column-cookie table column nil))
-                        (number-sequence 0 (1- n))))))
-    ($l (cookies "| <l> | <c> | <r> |\n| a | b | c |" 3)
-        '(left center right))
-    ;; a width in the cookie is ignored; a width-only one is no alignment
-    ($l (cookies "| <l5> | <r10> | <c3> |\n| a | b | c |" 3)
-        '(left right center))
-    ($l (cookies "| <5> | <10> |\n| a | b |" 2)
-        '(nil nil))
-    ;; the last special row wins
-    ($l (cookies "| <l> | <c> |\n| <r> | <l> |\n| a | b |" 2)
-        '(right left))
-    ($l (cookies "| a | b |" 2) '(nil nil))
-    ;; a column past the first row's width is nil
-    ($l (cookies "| <l> |\n| a |" 3) '(left nil nil))
-    ;; uppercase cookie is ignored (and does not overwrite an earlier one)
-    (let ((case-fold-search t))
-      ($l (cookies "| <r> |\n| <L> |\n| a |" 1) '(right)))
-    ;; preserves caller's match data
-    (let ((table (t-get-element "| <l> |\n| a |" 'table))
-          (s "outer-match"))
-      (string-match "\\(outer\\)-\\(match\\)" s)
-      ($q (t--table-column-cookie table 0 nil) 'left)
-      ($l (match-string 1 s) "outer")
-      ($l (match-string 2 s) "match"))))
+(ert-deftest t--table-column-alignments ()
+  "Tests for `org-w3ctr--table-column-alignments'."
+  (let* ((table (t-get-element
+                 "| <l5> | <c> | <r10> | <5> |\n| <r> | <5> | | |\n| <L> | | | |"
+                 'table))
+         (case-fold-search t)
+         (s "outer-match"))
+    (string-match "\\(outer\\)-\\(match\\)" s)
+    (let ((alignments (t--table-column-alignments table nil)))
+      ($l (mapcar (lambda (column) (gethash column alignments)) '(0 1 2 3))
+          '(right center right nil)))
+    ($l (match-string 1 s) "outer")
+    ($l (match-string 2 s) "match")))
 
 (ert-deftest t--table-cell-align ()
   "Tests for `org-w3ctr--table-cell-align'."
-  (cl-flet ((align (doc)
-              (mapcar (lambda (cell)
-                        (t--table-cell-align
-                         cell (list :html-table-align-cache nil)))
-                      (t-get-parsed-elements doc 'table-cell))))
-    ;; every cell, cookies included, reports its column's alignment
-    ($l (align "| <l> | <r> |\n| a | b |") '(left right left right))
-    ($l (align "| a | b |") '(nil nil)))
-  ;; the per-table cache is installed in INFO
-  (let* ((cell (t-get-element "| <l> |\n| a |" 'table-cell))
-         (info (list :html-table-align-cache nil)))
-    ($q (t--table-cell-align cell info) 'left)
-    ($s (hash-table-p (t--pget info :html-table-align-cache)))))
+  (let ((cells (t-get-parsed-elements "| <l> | <r> |\n| a | b |" 'table-cell)))
+    ($l (mapcar (lambda (cell) (t--table-cell-align cell nil)) cells)
+        '(left right left right))))
 
 (ert-deftest t--table-cell-align-memo ()
-  "Tests for the per-table memoization of `org-w3ctr--table-cell-align'.
-A second lookup must come from the cache,
-`org-w3ctr--table-column-cookie' is consulted once per column, and a
-cookie-less column is remembered as the `none' marker."
-  (let* ((cells (t-get-parsed-elements "| <l> | <r> |\n| a | b |\n| c | d |"
-                                       'table-cell))
-         (info (list :html-table-align-cache nil))
-         (orig (symbol-function 't--table-column-cookie))
-         (calls 0))
-    ;; cells in order: <l>, <r>, a, b, c, d
-    (cl-letf (((symbol-function 't--table-column-cookie)
-               (lambda (table column info)
-                 (setq calls (1+ calls))
-                 (funcall orig table column info))))
-      ;; the first call computes and stores; the second hits the cache
-      ($q (t--table-cell-align (nth 2 cells) info) 'left)
-      ($q (t--table-cell-align (nth 2 cells) info) 'left)
-      ($q (t--table-cell-align (nth 3 cells) info) 'right)
-      ($q (t--table-cell-align (nth 3 cells) info) 'right)
-      ($l calls 2)
-      ;; a later row's cell shares its column's cached value
-      ($q (t--table-cell-align (nth 4 cells) info) 'left)
-      ($q (t--table-cell-align (nth 5 cells) info) 'right)
-      ($l calls 2))
-    ;; divergence check: mutating the AST cookie after caching does not
-    ;; change the cached result
-    (org-element-set-contents (car cells) "<r>")
-    ($q (t--table-cell-align (nth 2 cells) info) 'left))
-  ;; a cookie-less column is remembered as `none' and still returns nil
-  (let* ((cells (t-get-parsed-elements "| a | b |\n| c | d |" 'table-cell))
-         (info (list :html-table-align-cache nil))
-         (orig (symbol-function 't--table-column-cookie))
-         (calls 0))
-    (cl-letf (((symbol-function 't--table-column-cookie)
-               (lambda (table column info)
-                 (setq calls (1+ calls))
-                 (funcall orig table column info))))
-      ($n (t--table-cell-align (car cells) info))
-      ($n (t--table-cell-align (car cells) info))
-      ($l calls 1)
-      (let* ((table (org-export-get-parent-table (car cells)))
-             (vec (gethash table (t--pget info :html-table-align-cache))))
-        ($q (aref vec 0) 'none))))
-  ;; a ragged row reaches a column past the first row's width; the
-  ;; cache vector is extended and earlier entries survive the resize
-  (let* ((cells (t-get-parsed-elements
-                 "| <l> |   |\n| a | b |\n| <l> |   | <r> |\n| c | d | e |"
-                 'table-cell))
-         (info (list :html-table-align-cache nil))
-         (table (org-export-get-parent-table (car cells))))
-    ;; col 0 cached from the 2-column row
-    ($q (t--table-cell-align (nth 2 cells) info) 'left)
-    ($l (length (gethash table (t--pget info :html-table-align-cache))) 2)
-    ;; col 2 on the 3-column row extends the vector and preserves col 0
-    ($q (t--table-cell-align (nth 9 cells) info) 'right)
-    (let ((vec (gethash table (t--pget info :html-table-align-cache))))
-      ($l (length vec) 3)
-      ($q (aref vec 0) 'left)
-      ($q (aref vec 2) 'right))))
+  "Collect alignments once per table, including tables without cookies."
+  (let* ((info (list :html-table-align-cache nil))
+         (plain (t-get-parsed-elements "| a | b |\n| c | d |" 'table-cell))
+         (ragged (t-get-parsed-elements
+                  "| <l> | |\n| a | b |\n| | | <r> |\n| c | d | e |"
+                  'table-cell))
+         (collect (symbol-function 't--table-column-alignments))
+         calls)
+    (cl-letf (((symbol-function 't--table-column-alignments)
+               (lambda (table info)
+                 (push table calls)
+                 (funcall collect table info))))
+      ($q (t--table-cell-align (nth 2 ragged) info) 'left)
+      ($l (mapcar (lambda (cell) (t--table-cell-align cell info)) plain)
+          '(nil nil nil nil))
+      ;; Column 2 was collected even though the first lookup was for column 0.
+      (org-element-set-contents (nth 6 ragged) "<c>")
+      ($q (t--table-cell-align (nth 9 ragged) info) 'right)
+      ($l calls (list (org-export-get-parent-table (car plain))
+                      (org-export-get-parent-table (car ragged)))))))
 
 (ert-deftest t--table-widest-row-data-cells ()
   "Tests for `org-w3ctr--table-widest-row-data-cells'."
