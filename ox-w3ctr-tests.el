@@ -7066,6 +7066,12 @@ COUNTER, a cons cell, has its car incremented on every call."
       "line1<br>\nline2")
   ($l (t-plain-text "line1\\\\  \t\nline2" '(:preserve-breaks t))
       "line1<br>\nline2")
+  (cl-letf (((symbol-function 'org-export-activate-smart-quotes)
+             (lambda (&rest _) (ert-fail "Unexpected smart quote lookup"))))
+    ($l (t-plain-text "a & b" '(:with-smart-quotes t)) "a &amp; b"))
+  (let ((html (org-export-string-as "\"one *two* three\"" 'w3ctr t
+                                    '(:with-smart-quotes t :language "en"))))
+    ($s (string-search "<p>&ldquo;one <b>two</b> three&rdquo;</p>" html)))
   ;; Smart quotes require the full export environment for language and
   ;; parse-tree context; test via `org-w3ctr-check-element-values'.
   (t-check-element-values

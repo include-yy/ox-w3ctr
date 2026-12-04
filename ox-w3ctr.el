@@ -5565,6 +5565,9 @@ Return the formatted text."
   ;; (the regexp layer is gone).  The dash rules need a regexp for
   ;; the `[^-]' lookahead; `---' must run before `--', or a
   ;; three-hyphen run becomes `-&#x2013;'.
+  ;; FIXME: Decide whether dashes before an Org object should convert.
+  ;; In See--[[url][there]], the link ends the preceding text fragment,
+  ;; so its trailing -- stays literal just as it does at paragraph end.
   (string-replace
    "..." "&#x2026;"
    (replace-regexp-in-string
@@ -5584,12 +5587,9 @@ special strings when enabled, and preserve line breaks when enabled.
 Return the transcoded string."
   (declare (ftype (function (string list) string))
            (important-return-value t))
-  (let ((output text))
-    ;; Protect following characters: <, >, &.
-    (setq output (t--encode-plain-text output))
-    ;; Handle smart quotes.  Be sure to provide original
-    ;; string since OUTPUT may have been modified.
-    (when (t--pget info :with-smart-quotes)
+  (let ((output (t--encode-plain-text text)))
+    ;; Org uses the original string to find quote context in the parse tree.
+    (when (and (t--pget info :with-smart-quotes) (string-match-p "['\"]" text))
       (setq output (org-export-activate-smart-quotes
                     output :html info text)))
     ;; Handle special strings.
@@ -5601,7 +5601,6 @@ Return the transcoded string."
             (replace-regexp-in-string
              "\\(\\\\\\\\\\)?[ \t]*\n"
              "<br>\n" output t t)))
-    ;; Return value.
     output))
 
 ;;;; Timestamp
