@@ -2517,12 +2517,10 @@ drawers get an automatic id."
 ;;;; Dynamic Block
 
 ;; See (info "(org)Dynamic Blocks")
-;; Org-internal extension mechanism; exported as-is.
 (defun t-dynamic-block (_dynamic-block contents _info)
-  "Transcode a DYNAMIC-BLOCK element from Org to HTML.
-CONTENTS is the block text (or nil).  INFO is the info plist.
-
-Return CONTENTS as is, or \"\" when nil."
+  "Return the rendered child HTML of DYNAMIC-BLOCK.
+CONTENTS holds that HTML, or nil for an empty block, which yields \"\".
+INFO is unused."
   (declare (ftype (function (t (or null string) list) string))
            (pure t) (important-return-value t))
   (or contents ""))
@@ -2666,13 +2664,11 @@ Choices are:
 (defun t--format-checkbox (checkbox info)
   "Format CHECKBOX into HTML followed by a space, or \"\".
 
-CHECKBOX is nil or one of the symbols `on', `off', or `trans'.
-INFO is the info plist; its `:html-checkbox-type' (the option
-`org-w3ctr-checkbox-type') selects an entry of
-`org-w3ctr-checkbox-types'.  Return \"\" when CHECKBOX does not match
-one of those three.  Signal `org-w3ctr-error' when CHECKBOX is
-non-nil and `:html-checkbox-type' has no entry in
-`org-w3ctr-checkbox-types'."
+Return \"\" when CHECKBOX is nil.  Otherwise look up the checkbox type
+from INFO's `:html-checkbox-type' in `org-w3ctr-checkbox-types'.
+Signal `org-w3ctr-error' for an unknown type.  For a known type,
+return the markup for `on', `off', or `trans' followed by a space,
+or \"\" for an unrecognized state."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (if (not checkbox) ""
@@ -2970,16 +2966,19 @@ REGISTRY is well-formed."
 
 (defun t--special-block-custom (special-block contents info spec)
   "Transcode SPECIAL-BLOCK as the custom element named by its type.
-CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
+CONTENTS is the rendered child HTML (nil becomes \"\").
 SPEC is the validated (NAME . PLIST) entry from
 `:html-special-block-alist'.
 
 Return the formatted custom element string.  When SPEC has a
-`:transform' function, call it as (TRANSFORM CONTENTS PARAMS INFO) to
-preprocess CONTENTS (signaling `org-w3ctr-error' if it does not return
-a string).  When SPEC has a non-blank `:template', insert it verbatim
-before CONTENTS (trusted HTML, meant for a Declarative Shadow DOM
-<template>).  Only named blocks get an automatic id."
+`:transform' function, use its return value as the body.  It receives
+CONTENTS as a string, the parameter text from the opening line (or nil),
+and the export plist INFO.  Signal `org-w3ctr-error' if it returns
+anything other than a string.
+
+A non-blank `:template' supplies trusted HTML (such as a Declarative
+Shadow DOM <template>).  Normalize its ending to a single newline and
+insert it before the body.  Only named blocks get an automatic id."
   (declare (ftype (function (t (or null string) list list) string))
            (important-return-value t))
   (let* ((type (org-element-property :type special-block))
@@ -3005,7 +3004,8 @@ before CONTENTS (trusted HTML, meant for a Declarative Shadow DOM
 
 (defun t-special-block (special-block contents info)
   "Transcode a SPECIAL-BLOCK element from Org to HTML.
-CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
+CONTENTS holds the rendered child HTML, or nil for an empty block.
+INFO supplies the special block registry.
 
 Return the formatted HTML string.  Types registered in
 `:html-special-block-alist' either delegate to their `:handler'
@@ -3057,7 +3057,7 @@ document.  Signal `org-w3ctr-error' if the registry is malformed."
                   registry))))
 
 (defun t--special-block-head-entry (entry seen)
-  "Generate <link>/<style>/<script> markup for one plist ENTRY.
+  "Generate <head> markup for one special block registry ENTRY.
 ENTRY is (NAME . PLIST).  SEEN is a list of `:src' URL strings and
 \(:css . URL) pairs already emitted.  `:css' and `:src' may each be a
 URL string or a list of URL strings.  Return (MARKUP . SEEN) where
@@ -3103,10 +3103,9 @@ SPECS and INFO are as for `org-w3ctr-special-block-head-function'.
 For each entry, `:css' (a URL or list of URLs) becomes
 <link rel=\"stylesheet\" href=...>, `:style' an inline <style>,
 `:src' (a URL or list of URLs) <script type=\"module\" src=...>, and
-`:script' an inline module script.  A `:css' or `:src' URL already
-emitted earlier is skipped, so several blocks can share one stylesheet
-or script.  `:style' and `:script' text is inserted verbatim, so it
-must be trusted.  Return nil when nothing is produced."
+`:script' an inline module script.  Deduplicate stylesheet URLs and
+module URLs separately.  Supply trusted CSS and JavaScript for
+`:style' and `:script'.  Return nil when nothing is produced."
   (declare (ftype (function (list t) (or null string)))
            (pure t) (important-return-value t))
   (let ((seen nil)
@@ -3286,18 +3285,17 @@ boundaries."
 
 (defun t-table (table contents info)
   "Transcode a TABLE element from Org to HTML.
-CONTENTS is the transcoded rows (or nil).  INFO is the info plist.
+For a standard Org table, CONTENTS holds the rendered rows or nil.
+Return a <table> with an optional caption and column groups.  Use
+INFO to export the caption and resolve the id.  Accept attributes from
+`#+attr__:' or `#+attr_html:'.  Only named tables get an automatic id.
 
-Return the formatted HTML table as a string.  A `table.el' table is
-rendered via `table-generate-source'; a standard table emits a
-<table> with optional <caption> and <colgroup> elements.  Accept
-`#+attr__:' and `#+attr_html:' for custom attributes; only named
-tables get an automatic id."
+For a `table.el' table, return the HTML that `table-generate-source'
+produces from the ASCII table in TABLE."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (if (eq (org-element-property :type table) 'table.el)
       (t--table.el-table table info)
-    ;; Standard table.
     (let ((caption (when-let* ((cap (org-export-get-caption table)))
                      (format "\n<caption>%s</caption>"
                              (org-export-data cap info))))
