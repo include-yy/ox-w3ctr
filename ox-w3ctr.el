@@ -617,8 +617,8 @@ process and loads Shiki."
 
 The value is an engine name from `org-w3ctr-fontify-engines', a
 list of them tried in order until one takes the block, or nil for
-no highlighting.  The `plain' engine, which only HTML-escapes the
-code, always ends the list.  The shipped engines are:
+no highlighting.  If omitted, `plain' is appended as a fallback.
+An explicitly listed `plain' keeps its position.  The shipped engines are:
 - `font-lock': colour the code with Emacs font-lock, through the
   language's major mode (see `org-w3ctr--font-lock-tokens').
 - `shiki': colour it with Shiki in the jstools Node helper (see
@@ -4469,16 +4469,15 @@ language leaves this alone.  See `org-w3ctr--fontify-state'.")
 
 INFO is the info plist; it must be non-empty (otherwise signal
 `org-w3ctr-error'), since a new state is stored in it under
-`:html-fontify-state' and a nil plist cannot keep it.  A new state is
-also made `org-w3ctr--fontify-last-state'."
+`:html-fontify-state' and a nil plist cannot keep it.  Record the
+returned state in `org-w3ctr--fontify-last-state'."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
   (unless (consp info)
     (t-error "Fontify state requires a non-empty info plist"))
-  (or (t--pget info :html-fontify-state)
-      (setq t--fontify-last-state
-            (t--pput info :html-fontify-state
-                     (make-hash-table :test #'equal)))))
+  (setq t--fontify-last-state
+        (or (t--pget info :html-fontify-state)
+            (t--pput info :html-fontify-state (make-hash-table :test #'equal)))))
 
 (defun t--fontify-note (state kind key)
   "Count one KIND event about KEY in STATE; return the new count.
@@ -4760,15 +4759,19 @@ would otherwise round it to its terminal palette."
 
 FACES is a list of face symbols and plists, the first winning; a
 symbol's value includes what it inherits, but not the `default'
-face's."
+face's.  An explicit nil value takes precedence over later faces."
   (declare (ftype (function (list symbol) t))
            (important-return-value t))
-  (seq-some (lambda (face)
-              (let ((v (cond ((consp face) (plist-get face attribute))
-                             ((facep face)
-                              (face-attribute face attribute nil t)))))
-                (unless (memq v '(nil unspecified)) v)))
-            faces))
+  (let ((value 'unspecified))
+    (while (and faces (eq value 'unspecified))
+      (let ((face (pop faces)))
+        (cond
+         ((consp face)
+          (when-let* ((entry (plist-member face attribute)))
+            (setq value (cadr entry))))
+         ((facep face)
+          (setq value (face-attribute face attribute nil t))))))
+    (unless (eq value 'unspecified) value)))
 
 (defun t--font-lock-inline-style (faces)
   "Return the CSS declarations for the merged attributes of FACES, or nil.
@@ -5097,7 +5100,7 @@ dispatcher counts them as failures."
 ;;;; Fontify dispatcher
 
 ;; Resolves a block's method (`:fontify' header or
-;; `:html-fontify-method') into an engine chain ending with `plain',
+;; `:html-fontify-method') into an engine chain that includes `plain',
 ;; and tries them in order until one returns tokens.  Unavailable or
 ;; failing engines break for the rest of the export; if all decline,
 ;; `:html-fontify-unknown-language' decides.
@@ -5154,7 +5157,7 @@ or a non-blank string."
       plist)))
 
 (defun t--fontify-chain (method)
-  "Return the engine chain for the fontify METHOD, ending with `plain'.
+  "Return the engine chain for the fontify METHOD.
 
 METHOD is nil (no highlighting, so just `plain'), an engine name, or
 a list of engine names tried in order; `plain' is appended unless

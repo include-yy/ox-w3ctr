@@ -20,8 +20,8 @@ font-lock, through the language's major mode.
 exports as
 
 #+begin_src html
-<pre>
-<code class="src src-emacs-lisp">(<span class="tok-k">defun</span> <span class="tok-f">hello</span> () (message <span class="tok-s">"hi"</span>))</code></pre>
+<div>
+<pre><code class="language-emacs-lisp">(<span class="tok-k">defun</span> <span class="tok-f">hello</span> () (message <span class="tok-s">"hi"</span>))</code></pre></div>
 #+end_src
 
 For languages Emacs cannot highlight (no major mode, or a tree-sitter
@@ -37,12 +37,13 @@ cd jstools && npm ci
 
 * Engines and methods
 
-An /engine/ turns code into coloured runs.  Three are shipped:
+The four built-in engines handle highlighting as follows:
 
 | Engine      | What it uses                                     | Needs                        |
 |-------------+--------------------------------------------------+------------------------------|
 | =font-lock= | Emacs font-lock, through the language's mode     | nothing                      |
 | =shiki=     | Shiki (TextMate grammars, ~350 languages), Node  | =node=, =npm ci= in jstools/ |
+| =client=    | highlight.js in the browser by default           | client scripts enabled       |
 | =plain=     | nothing: the code is only HTML-escaped           | nothing                      |
 
 The /method/ says which engines to try, in order:
@@ -52,7 +53,9 @@ The /method/ says which engines to try, in order:
   that takes the block wins;
 - =nil=: no highlighting.
 
-=plain= always ends the list, so every block is exported.
+If the list omits =plain=, the exporter appends it as a fallback.
+An explicit =plain= keeps its position.  For example, =(plain shiki)=
+uses the built-in =plain= engine for every block and never tries Shiki.
 
 The method is chosen, from the most specific:
 

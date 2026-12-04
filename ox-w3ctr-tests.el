@@ -5309,6 +5309,13 @@ fresh: the code under test may store its state in it."
   ($n (t--font-lock-face-attribute '(bold) :foreground))
   ($n (t--font-lock-face-attribute nil :foreground)))
 
+(ert-deftest t--font-lock-face-attribute-explicit-nil ()
+  "A higher-priority face can explicitly turn off a decoration."
+  (dolist (attribute '(:underline :strike-through))
+    (let ((lower (list attribute t)))
+      ($q (t--font-lock-face-attribute (list '(:weight bold) lower) attribute) t)
+      ($n (t--font-lock-face-attribute (list (list attribute nil) lower) attribute)))))
+
 (ert-deftest t--font-lock-face-attribute-internal ()
   "Inherit is passed as t, never `default', so `default' does not leak."
   (let ((orig (symbol-function 'face-attribute))
@@ -6454,6 +6461,13 @@ COUNTER, a cons cell, has its car incremented on every call."
     ($l (t-fontify-code "" "emacs-lisp") "")
     ($l (t-fontify-code "(a < b)" nil) "(a &lt; b)")
     ($n t--fontify-last-state)
+    (let ((outer (t-test-fontify-info :html-fontify-method 'plain))
+          (inner (t-test-fontify-info :html-fontify-method 'plain)))
+      (dolist (info (list outer inner outer))
+        (ignore (t-fontify-code "x" "text" info)))
+      ($q t--fontify-last-state (t--pget outer :html-fontify-state))
+      ($l (gethash '(engine . plain) t--fontify-last-state) 2)
+      ($l (gethash '(engine . plain) (t--pget inner :html-fontify-state)) 1))
     ;; Without INFO the options decide.
     (let ((out (t-fontify-code "(defun foo () 1)" "emacs-lisp")))
       ($s (string-match-p "tok-k" out))
