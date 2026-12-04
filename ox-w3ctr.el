@@ -3189,19 +3189,22 @@ cookie)."
           (aset vector column (or align 'none))
           align)))))
 
-(defun t--table-first-row-data-cells (table info)
-  "Return the cells of TABLE's first non-rule row, or nil.
-When TABLE has a special column, its first cell is dropped.  INFO is
-the info plist."
+(defun t--table-widest-row-data-cells (table info)
+  "Return the data cells of TABLE's widest exportable row, or nil.
+INFO is the info plist.  Skip rule rows, special rows and the
+special marker column.  Prefer the first row when widths are equal."
   (declare (ftype (function (t list) list))
            (important-return-value t))
-  (let ((row (org-element-map table 'table-row
-               (lambda (r)
-                 (unless (eq (org-element-property :type r) 'rule) r))
-               info 'first-match)))
-    (if (not (org-export-table-has-special-column-p table))
-        (org-element-contents row)
-      (cdr (org-element-contents row)))))
+  (let ((width 0) widest)
+    (org-element-map table 'table-row
+      (lambda (row)
+        (let* ((cells (org-element-contents row))
+               (n (length cells)))
+          (when (and (> n width) (not (org-export-table-row-is-special-p row info)))
+            (setq widest cells width n)))
+        nil)
+      info nil 'table-row)
+    (if (org-export-table-has-special-column-p table) (cdr widest) widest)))
 
 (defun t--table-column-specs (table info)
   "Return the <colgroup> markup describing TABLE's column groups.
@@ -3213,7 +3216,7 @@ and no other per-column attribute is expressible in Org."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let ((n 0) out)
-    (dolist (cell (t--table-first-row-data-cells table info))
+    (dolist (cell (t--table-widest-row-data-cells table info))
       (setq n (1+ n))
       (when (org-export-table-cell-ends-colgroup-p cell info)
         (push (format "\n<colgroup span=\"%d\">" n) out)
@@ -3279,12 +3282,11 @@ boundaries."
            (start (org-export-table-row-starts-rowgroup-p table-row info))
            (end (org-export-table-row-ends-rowgroup-p table-row info))
            (group-tags
-            (cond
-             ((not (eql 1 group)) '("<tbody>\n" . "\n</tbody>"))
-             ((org-export-table-has-header-p
-               (org-export-get-parent-table table-row) info)
-              '("<thead>\n" . "\n</thead>"))
-             (t '("<tbody>\n" . "\n</tbody>")))))
+            (if (and (eql 1 group)
+                     (org-export-table-has-header-p
+                      (org-export-get-parent-table table-row) info))
+                '("<thead>\n" . "\n</thead>")
+              '("<tbody>\n" . "\n</tbody>"))))
       (concat (and start (car group-tags))
               "<tr>" contents "\n</tr>"
               (and end (cdr group-tags))))))

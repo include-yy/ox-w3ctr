@@ -3113,17 +3113,17 @@ cookie-less column is remembered as the `none' marker."
       ($q (aref vec 0) 'left)
       ($q (aref vec 2) 'right))))
 
-(ert-deftest t--table-first-row-data-cells ()
-  "Tests for `org-w3ctr--table-first-row-data-cells'."
+(ert-deftest t--table-widest-row-data-cells ()
+  "Tests for `org-w3ctr--table-widest-row-data-cells'."
   (cl-flet ((cells (doc)
               (mapcar #'org-element-contents
-                      (t--table-first-row-data-cells
+                      (t--table-widest-row-data-cells
                        (t-get-element doc 'table) nil))))
     ($l (cells "| a | b |\n|---+---|\n| 1 | 2 |") '(("a") ("b")))
     ;; a leading rule row is skipped
     ($l (cells "|---+---|\n| a | b |") '(("a") ("b")))
     ;; a special column is dropped
-    ($l (cells "| ! | a | b |\n|   | 1 | 2 |") '(("a") ("b")))
+    ($l (cells "| ! | a | b | c |\n|   | 1 | 2 |") '(("1") ("2")))
     ;; a rule-only table has no data cells
     ($n (cells "|---|"))))
 
@@ -3244,11 +3244,12 @@ cookie-less column is remembered as the `none' marker."
       ,($c "<table class=\"data\">\n<colgroup span=\"1\">"
            "\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>"
            "\n</table>"))
-     ;; a `/' row makes two column groups
-     ("| / | < | > | < | > |\n|   | a | b | c | d |"
+     ;; Both column groups extend over the table even when the first row is short.
+     ("| / | < | > | < | > |\n|   | a | b |\n|   | x | y | z | w |"
       ,($c "<table>\n<colgroup span=\"2\">\n<colgroup span=\"2\">"
            "\n<tbody>\n<tr>"
-           "\n<td>a</td>\n<td>b</td>\n<td>c</td>\n<td>d</td>"
+           "\n<td>a</td>\n<td>b</td>\n</tr>\n<tr>"
+           "\n<td>x</td>\n<td>y</td>\n<td>z</td>\n<td>w</td>"
            "\n</tr>\n</tbody>\n</table>"))
      ;; multi-row tbody has no blank lines between rows
      ("| a |\n| b |\n| c |"
