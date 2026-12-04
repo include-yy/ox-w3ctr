@@ -2026,10 +2026,10 @@ int a = 1;</code></p>\n</details>")
      ;; Non-consecutive footnotes get no separator.
      ("A[fn:1] B[fn:2].\n\n[fn:1] one.\n\n[fn:2] two."
       "[<a href=\"#fn-2\">2</a>]" "[<a href=\"#fn-1\">1</a>]")
-     ;; Two footnotes in a row are separated (values are in reverse
+     ;; No separator by default (values are in reverse
      ;; call order, as in the other `org-w3ctr-check-element-values' tests).
      ("A[fn:1][fn:2].\n\n[fn:1] one.\n\n[fn:2] two."
-      ", [<a href=\"#fn-2\">2</a>]" "[<a href=\"#fn-1\">1</a>]")
+      "[<a href=\"#fn-2\">2</a>]" "[<a href=\"#fn-1\">1</a>]")
      ;; Repeated reference reuses the same number and anchor.
      ("A[fn:1] B[fn:1].\n\n[fn:1] one."
       "[<a href=\"#fn-1\">1</a>]" "[<a href=\"#fn-1\">1</a>]")
@@ -2043,12 +2043,14 @@ int a = 1;</code></p>\n</details>")
    '(("A[fn:1].\n\n[fn:1] one."
       "<sup><a href=\"#fn-1\">1</a></sup>"))
    t '(:with-latex verbatim :html-footnote-wrapper ("<sup>" . "</sup>")))
-  ;; a custom separator is read from INFO
-  (t-check-element-values
-   #'t-footnote-reference
-   '(("A[fn:1][fn:2].\n\n[fn:1] one.\n\n[fn:2] two."
-      " | [<a href=\"#fn-2\">2</a>]" "[<a href=\"#fn-1\">1</a>]"))
-   t '(:with-latex verbatim :html-footnote-separator " | ")))
+  ;; Org appends source whitespace after transcoding each reference.
+  (let ((html (org-export-string-as
+               "A[fn::one][fn::two] [fn::three], [fn::four]." 'w3ctr t
+               '(:html-footnote-separator " | "))))
+    ($s (string-search
+         ($c "<p>A[<a href=\"#fn-1\">1</a>] | [<a href=\"#fn-2\">2</a>] "
+             "[<a href=\"#fn-3\">3</a>], [<a href=\"#fn-4\">4</a>].</p>")
+         html))))
 
 (ert-deftest t--footnote-definition ()
   "Tests for `org-w3ctr--footnote-definition'."

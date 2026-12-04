@@ -307,8 +307,8 @@ footnotes section."
   :safe (lambda (v)
           (and (consp v) (stringp (car v)) (stringp (cdr v)))))
 
-(defcustom t-footnote-separator ", "
-  "Text used to separate consecutive footnote references."
+(defcustom t-footnote-separator ""
+  "Text inserted between footnote references adjacent in the Org source."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -2569,7 +2569,7 @@ TEXT is a string or integer.  Signal `org-w3ctr-error' when
 CONTENTS is nil.  INFO is the info plist.
 
 Return the formatted link string pointing to the matching definition
-in the footnotes section.  Consecutive footnote references are
+in the footnotes section.  Footnote references adjacent in the source are
 separated by `:html-footnote-separator'; wrapping uses
 `:html-footnote-wrapper'."
   (declare (ftype (function (t t list) string))
@@ -2577,7 +2577,8 @@ separated by `:html-footnote-separator'; wrapping uses
   (concat
    ;; Insert separator between two footnotes in a row.
    (let ((prev (org-export-get-previous-element footnote-reference info)))
-     (when (org-element-type-p prev 'footnote-reference)
+     (when (and (org-element-type-p prev 'footnote-reference)
+                (zerop (org-element-property :post-blank prev)))
        (t--pget info :html-footnote-separator)))
    (let* ((label (org-element-property :label footnote-reference))
           (n (org-export-get-footnote-number footnote-reference info)))
