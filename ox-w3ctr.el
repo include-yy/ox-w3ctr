@@ -1652,7 +1652,7 @@ byte-compiled code."
       ;; Internal export state
       :html-math-count
       :html-special-block-registry-checked :html-table-align-cache
-      :html-coderef-cache :html-reference-cache)
+      :html-coderef-cache)
     "List of property keys cached by the OINFO oclosures.
 
 Access these keys only through `org-w3ctr--pget' and `org-w3ctr--pput',
@@ -2071,8 +2071,9 @@ surrounding content."
 ;; Deterministic reference generation: derive a stable key from the
 ;; element's structure and hash it with SHA-1 to an "orgXXXXXXXX" id,
 ;; re-hashing with an incrementing salt on collision.  Cached per
-;; export under `:html-reference-cache' in OINFO, which also tracks
-;; explicit ids to reject duplicates across distinct elements.
+;; export under `:html-reference-cache' directly in INFO so nested exports
+;; preserve the outer registry.  It also tracks explicit ids to reject
+;; duplicates across distinct elements.
 
 (defun t--reference-cache (info)
   "Return the `(BY-DATUM . BY-ID)' reference hash tables for INFO.
@@ -2204,12 +2205,12 @@ ID is the candidate string and KIND is a label (such as \"CUSTOM_ID\",
 \"NAME\", \"ID\", or \"id\") for error messages.
 
 Signal `org-w3ctr-error' when ID is not a non-empty string, or when it
-contains ASCII whitespace or any of the characters \", ', <, >, or &."
+contains NUL, ASCII whitespace, or any of the characters \", ', <, >, or &."
   (declare (ftype (function (t string) string))
            (important-return-value t))
   (unless (and (stringp id)
                (not (string-empty-p id))
-               (not (string-match-p "[ \t\n\f\r\"'<>&]" id)))
+               (not (string-match-p "[\0 \t\n\f\r\"'<>&]" id)))
     (t-error "Invalid %s value: %S" kind id))
   id)
 

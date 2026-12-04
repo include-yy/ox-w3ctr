@@ -1124,6 +1124,20 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ;; Repeated calls return the exact same cons.
     ($q (t--reference-cache info) cache)))
 
+(ert-deftest t--reference-cache-nested-export ()
+  "A nested export keeps its own ids and preserves the outer registry."
+  (let* ((inner nil)
+         (org-export-filter-paragraph-functions
+          (list (lambda (text _backend _info)
+                  (let ((org-export-filter-paragraph-functions nil))
+                    (setq inner (org-export-string-as
+                                 "#+name: shared\nInner" 'w3ctr t)))
+                  text))))
+    ($e!l (org-export-string-as
+           "#+name: shared\nFirst\n\n#+name: shared\nSecond" 'w3ctr t)
+          '(org-w3ctr-error "Duplicate HTML id \"shared\""))
+    ($s (string-search "<p id=\"shared\">Inner</p>" inner))))
+
 (ert-deftest t--register-id ()
   "Tests for `org-w3ctr--register-id'."
   (let ((e1 (t-get-element "a" 'paragraph))
@@ -1328,14 +1342,13 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   ($l (t--check-id "my-id" "CUSTOM_ID") "my-id")
   ($l (t--check-id "1" "CUSTOM_ID") "1")
   ($l (t--check-id "sec:1.2" "CUSTOM_ID") "sec:1.2")
-  ;; Only ASCII whitespace and the five markup characters are rejected:
-  ;; non-ASCII whitespace (NBSP) and URL-sensitive characters are legal
-  ;; HTML ids and must pass through unchanged.
+  ;; HTML parsing replaces NUL with U+FFFD.  U+FFFD itself is a valid id character.
+  ($l (t--check-id "a\ufffdb" "id") "a\ufffdb")
   ($l (t--check-id "a\u00a0b" "id") "a\u00a0b")
   ($l (t--check-id "a=b#c%d?e" "id") "a=b#c%d?e")
   ($e!l (t--check-id "a b" "CUSTOM_ID")
         '(org-w3ctr-error "Invalid CUSTOM_ID value: \"a b\""))
-  (dolist (bad '("" "a b" "a\tb" "a\nb" "a\fb" "a\rb"
+  (dolist (bad '("" "a\0b" "a b" "a\tb" "a\nb" "a\fb" "a\rb"
                  "a\"b" "a'b" "a<b" "a>b" "a&b" nil 123))
     ($e! (t--check-id bad "CUSTOM_ID") 'org-w3ctr-error)))
 
@@ -2061,12 +2074,12 @@ int a = 1;</code></p>\n</details>")
                 "<dd>\n<p>Text.</p>\n</dd>"))
         ;; Inline definition (no paragraph wrapper, just string)
         ($l (t--footnote-definition (list 1 "name" "text")
-                                    (copy-sequence info))
+                                    (list :html-footnote-wrapper '("[" . "]")))
             ($c "<dt id=\"fn-name\">[name]</dt>\n"
                 "<dd>\ntext\n</dd>"))
         ;; Whitespace trimming on string
         ($l (t--footnote-definition (list 1 nil "\n  text  \n")
-                                    (copy-sequence info))
+                                    (list :html-footnote-wrapper '("[" . "]")))
             ($c "<dt id=\"fn-1\">[1]</dt>\n"
                 "<dd>\ntext\n</dd>"))
         ;; Custom footnote wrapper
