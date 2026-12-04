@@ -3533,6 +3533,9 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        ;; Otherwise
        ("@@wtf::hello@@" ""))
      t)
+    (let ((html (org-export-string-as
+                 "A@@d:(em nil \"x & y\")@@, @@e:(+ 1 2)@@." 'w3ctr t)))
+      ($s (string-search "<p>A<em>x &amp; y</em>, 3.</p>" html)))
     ;; A synthetic snippet with nil/non-string `:back-end' or nil `:value'
     ;; falls back to "".
     ($l (t-export-snippet '(export-snippet (:value "x")) nil nil) "")

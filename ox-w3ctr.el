@@ -3472,9 +3472,9 @@ disabled or fails, or when an S-expression is malformed."
 ;;;; Export Snippet
 
 ;; See (info "(org)Quoting HTML tags")
-;; Only @@html: is standard Org syntax; @@h: (shorthand for @@html:),
-;; @@e:, and @@d: are ox-w3ctr extensions mirroring the #+H:, #+E:, and
-;; #+D: keywords.
+;; Org parses @@BACKEND:VALUE@@.  This exporter matches BACKEND directly,
+;; independently of `org-export-snippet-translation-alist'.  Its h, e,
+;; and d names mirror the #+H:, #+E:, and #+D: keywords.
 
 (defun t-export-snippet (export-snippet _contents _info)
   "Transcode an EXPORT-SNIPPET object from Org to HTML.
