@@ -3916,7 +3916,9 @@ MODE is `:with-latex' (nil, `verbatim', `mathjax'/t,
 `mathml-by-mathjax', `svg-by-mathjax', or `custom').  Blank bodies
 and delimiter-less fragments with nil DEFAULT-DISPLAY are
 HTML-escaped as plain text, except for equation references in MathJax
-modes.  Emitted math increments `:html-math-count' in INFO.
+modes.  In `custom' mode, bare equation references bypass the custom
+formatter and are HTML-escaped as plain text.  Emitted math increments
+`:html-math-count' in INFO.
 Signal `org-w3ctr-error' on an unknown MODE, an invalid RPC result,
 or a custom result that is neither a string nor nil."
   (declare (ftype (function (string t list &optional boolean t)
