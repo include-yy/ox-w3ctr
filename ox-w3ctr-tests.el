@@ -2473,9 +2473,26 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t--self-link-special-blocks ()
   "Tests for `org-w3ctr--self-link-special-blocks'."
-  ;; Drift check: must match the `.TYPE > a.self-link' rules in
-  ;; `assets/style.css' (excluding `.heading' and `.example').
-  ($l t--self-link-special-blocks '("note" "issue")))
+  (let ((css (file-name-concat t--dir "assets" "style.css"))
+        (case-fold-search nil)
+        classes)
+    (skip-unless (file-readable-p css))
+    (with-temp-buffer
+      (insert (replace-regexp-in-string
+               (rx "/*" (*? anything) "*/") "" (t--load-file css)))
+      (goto-char (point-min))
+      ;; Match a whole selector, including members of comma-separated lists.
+      (while (re-search-forward
+              (rx (or buffer-start (any "{},"))
+                  (* space) "." (group (+ (any "a-zA-Z0-9_-")))
+                  (* space) ">" (* space) "a.self-link" (* space))
+              nil t)
+        (when (looking-at-p (rx (any ",{")))
+          (push (match-string-no-properties 1) classes))))
+    ;; Headings and examples have their own transcoders.
+    (setq classes (seq-difference classes '("heading" "example") #'equal))
+    ($l (sort (delete-dups classes) #'string<)
+        (sort (copy-sequence t--self-link-special-blocks) #'string<))))
 
 (ert-deftest t--special-block-builtin ()
   "Tests for `org-w3ctr--special-block-builtin'."
@@ -3225,6 +3242,13 @@ cookie-less column is remembered as the `none' marker."
            "\n</tr>\n</thead>"
            "\n<tbody>\n<tr>\n<td>1</td>\n<td>2</td>\n</tr>\n</tbody>"
            "\n</table>"))
+     ;; Both rows before the rule belong to a single header group.
+     ("| Group |\n| Column |\n|--------|\n| Data |"
+      ,($c "<table>\n<colgroup span=\"1\">\n<thead>"
+           "\n<tr>\n<th scope=\"col\">Group</th>\n</tr>"
+           "\n<tr>\n<th scope=\"col\">Column</th>\n</tr>"
+           "\n</thead>\n<tbody>\n<tr>\n<td>Data</td>\n</tr>"
+           "\n</tbody>\n</table>"))
      ;; a name becomes the id; the caption comes first (markup exported)
      ("#+name: t\n#+caption: *Bold* and /italic/\n| a |"
       ,($c "<table id=\"t\">\n<caption><b>Bold</b> and <i>italic</i></caption>"
