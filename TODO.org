@@ -91,6 +91,13 @@ since development runs on Emacs 32 and a newer Org checkout:
 - Verify =require= completeness so no external call relies on
   incidental autoloads or transitive requires.
 
+*** Nested export use cases and effects                            :review:
+
+Identify when a handler, filter, or other caller needs to start a second
+export while the first is running.  Trace which parts of the outer
+export can be affected when it resumes, including per-export state and
+OINFO cache entries.
+
 ** Tier 2: Documentation
 
 Self-contained user-facing documentation; zero API risk.

@@ -364,6 +364,12 @@ valid WHATWG custom element name and the block exports as
 - `:css', `:src'    URL string or list of URL strings for <head>.
 - `:style', `:script'  inline CSS or module JS string for <head>.
 
+ATTRS is a formatted HTML attribute string with a leading space when
+non-empty.  Insert it in the opening tag of the element that should
+carry the block's id so cross-references can reach it, for example
+  (format \"<aside%s>%s</aside>\" attrs contents).
+
+Each key may occur only once per entry.
 Other keys are left to `org-w3ctr-special-block-head-function'.
 Malformed, invalid, or duplicate entries signal `org-w3ctr-error'."
   :group 'org-export-w3ctr
@@ -2895,7 +2901,7 @@ rule and rejects the eight reserved SVG/MathML names."
   "Signal `org-w3ctr-error' if REGISTRY is malformed.
 REGISTRY is the value of `:html-special-block-alist': a proper list of
 unique (NAME . PLIST) conses where NAME is a non-empty string and
-PLIST is a property list:
+PLIST is a property list with unique keys:
 - if `:handler' is non-nil, it must be a function and cannot be
   combined with `:template' or `:transform';
 - otherwise NAME must pass `org-w3ctr--custom-element-name-p' and any
@@ -2922,6 +2928,11 @@ REGISTRY is well-formed."
         (let* ((name (car entry))
                (val (cdr entry))
                (handler (plist-get val :handler)))
+          (let ((tail val))
+            (while tail
+              (when (plist-member (cddr tail) (car tail))
+                (t-error "Duplicate key %S for special block %s" (car tail) name))
+              (setq tail (cddr tail))))
           (when (and handler (not (functionp handler)))
             (t-error "Invalid :handler for %s: %S" name handler))
           (if handler

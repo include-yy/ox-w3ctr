@@ -49,6 +49,12 @@ tree before the scan runs.  The INFO argument the scan passes to
 special blocks): dropping it survives every test -- an equivalent mutant,
 kept annotated in the local mutation harness.
 
+Asset selection follows special blocks in the exported Org tree, including
+referenced footnote definitions.  For example, if an outer handler discards
+its contents, a nested `#+begin_x-demo` still contributes its registered
+assets to `<head>`.  If a handler generates `<x-demo>` directly, declare
+the component's CSS and module URLs on the handler's own registry entry.
+
 ## Table column groups
 
 Org's `/`-row (`<`/`>`/`<>`) only marks group boundaries; it cannot carry

@@ -2586,6 +2586,13 @@ int a = 1;</code></p>\n</details>")
         '(org-w3ctr-error "Invalid :css for a-b: (\"a.css\" 2)"))
   ($e!l (t--special-block-validate-registry '(("a-b" :src ("a.js" . "b.js"))))
         '(org-w3ctr-error "Invalid :src for a-b: (\"a.js\" . \"b.js\")"))
+  ($e!l (t--special-block-validate-registry
+         '(("a-b" :src "one.js" :style nil :src "two.js")))
+        '(org-w3ctr-error "Duplicate key :src for special block a-b"))
+  ($e!l (t--special-block-validate-registry
+         '(("a-b" :custom 1 :custom nil)))
+        '(org-w3ctr-error "Duplicate key :custom for special block a-b"))
+  ($n (t--special-block-validate-registry '(("a-b" :custom 1) ("x-y" :custom 2))))
   ;; Duplicate names signal (even across custom element and handler).
   ($e!l (t--special-block-validate-registry
          '(("a-b" :src "1.js") ("a-b" :src "2.js")))
