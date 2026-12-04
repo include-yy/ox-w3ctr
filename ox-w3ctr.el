@@ -440,8 +440,9 @@ math in one batch, including forward references to equation labels."
   #'t-math-custom-default-format-function
   "Function formatting a LaTeX fragment or environment for `custom' mode.
 
-It is called with FRAG, a LaTeX string, and INFO, the info plist,
-and must return the HTML/MathML/SVG string, or nil to emit nothing."
+It is called with FRAG, the unescaped LaTeX string, and INFO, the
+info plist.  Return HTML, MathML or SVG to insert verbatim, or nil
+to emit nothing.  The default displays FRAG as HTML-escaped text."
   :group 'org-export-w3ctr
   :type 'function)
 
@@ -3649,13 +3650,11 @@ named blocks get an automatic id.  Captions are dropped."
 ;;   (`org-w3ctr-math-custom-format-function')
 
 (defun t-math-custom-default-format-function (frag _info)
-  "Return FRAG unchanged.
-
-This is the default value of `org-w3ctr-math-custom-format-function':
-the identity formatter, which ignores INFO."
+  "Return FRAG as HTML-escaped text, preserving its TeX delimiters.
+INFO is ignored."
   (declare (ftype (function (string t) string))
            (pure t) (important-return-value t))
-  frag)
+  (t--encode-plain-text frag))
 
 (defun t--split-latex (frag)
   "Split LaTeX FRAG into a (TEX . KIND) cons cell.

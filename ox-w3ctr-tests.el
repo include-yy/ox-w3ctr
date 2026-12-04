@@ -3723,8 +3723,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 (ert-deftest t-math-custom-default-format-function ()
   "Tests for `org-w3ctr-math-custom-default-format-function'."
-  ;; the default formatter is the identity
-  ($l (t-math-custom-default-format-function "$x$" nil) "$x$"))
+  ($l (t-math-custom-default-format-function "\\(a<b>c & d\\)" nil)
+      "\\(a&lt;b&gt;c &amp; d\\)"))
 
 (ert-deftest t--split-latex ()
   "Tests for `org-w3ctr--split-latex'."
@@ -3944,8 +3944,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let* (got
          (renderer (lambda (f i) (setq got (list f i)) "<M>"))
          (info (list :html-math-custom-format-function renderer)))
-    ($l (t--format-latex "$x$" 'custom info) "<M>")
-    ($l got (list "$x$" info)))
+    ($l (t--format-latex "$a<b$" 'custom info) "<M>")
+    ($l got (list "$a<b$" info)))
   ;; a custom nil or blank result is kept without incrementing
   ;; `:html-math-count', an absent option falls back to the default,
   ;; and any other result type signals
@@ -3955,7 +3955,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let ((info (list :html-math-custom-format-function (lambda (_f _i) "  "))))
     ($l (t--format-latex "$x$" 'custom info) "  ")
     ($n (t--pget info :html-math-count)))
-  ($l (t--format-latex "$x$" 'custom nil) "$x$")
+  ($l (t--format-latex "$a<b$" 'custom nil) "$a&lt;b$")
   (let ((info (list :html-math-custom-format-function (lambda (_f _i) 42))))
     ($e!l (t--format-latex "$x$" 'custom info)
           '(org-w3ctr-error "Custom LaTeX renderer returned a non-string: 42")))
