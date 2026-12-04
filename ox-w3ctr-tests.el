@@ -2986,6 +2986,28 @@ int a = 1;</code></p>\n</details>")
           doc 'w3ctr t
           (list :html-special-block-alist registry))))))
 
+(ert-deftest t--special-block-head-footnotes ()
+  "Load component assets only when the body or a referenced note uses them."
+  (let ((block "#+begin_x-note\nContent\n#+end_x-note\n")
+        (options '(:html-special-block-alist
+                   (("x-note" :css "note.css" :src "note.js")))))
+    (dolist (case '(("Text." nil 0)
+                    ("See[fn:a]." nil 1)
+                    ("Text." t 1)
+                    ("See[fn:a]." t 2)))
+      (pcase-let ((`(,text ,body-block ,count) case))
+        (let* ((doc (concat text "\n\n" (when body-block block)
+                            "\n[fn:a] A note.\n\n" block))
+               (html (org-export-string-as doc 'w3ctr nil options)))
+          (with-temp-buffer
+            (insert html)
+            (goto-char (point-min))
+            (let ((end (search-forward "</head>"))
+                  (assets (if (zerop count) 0 1)))
+              ($l (count-matches "<x-note>" end (point-max)) count)
+              ($l (count-matches "href=\"note\\.css\"" (point-min) end) assets)
+              ($l (count-matches "src=\"note\\.js\"" (point-min) end) assets))))))))
+
 ;;;; Table
 
 (ert-deftest t--table-column-cookie ()

@@ -3030,8 +3030,8 @@ handler return value."
 (defun t--special-block-used-elements (info)
   "Return the registry entries for special blocks used in INFO.
 
-Scan the parse tree for special blocks, skipping what the export
-ignores, and return the matching (NAME . PLIST) entries of
+Scan the body and referenced footnote definitions for exported special
+blocks, and return the matching (NAME . PLIST) entries of
 `:html-special-block-alist' in registry order, without duplicates.
 Registry order keeps the result stable when blocks move in the
 document.  Signal `org-w3ctr-error' if the registry is malformed."
@@ -3039,9 +3039,12 @@ document.  Signal `org-w3ctr-error' if the registry is malformed."
            (important-return-value t))
   (when-let* ((registry (t--pget info :html-special-block-alist)))
     (t--special-block-validate-registry registry info)
-    (let ((used (org-element-map (t--pget info :parse-tree) 'special-block
-                  (lambda (b) (org-element-property :type b))
-                  info)))
+    (let ((notes (org-export-collect-footnote-definitions info))
+          used)
+      (dolist (data (cons (t--pget info :parse-tree) (mapcar #'caddr notes)))
+        (org-element-map data 'special-block
+          (lambda (block) (push (org-element-property :type block) used) nil)
+          info nil 'footnote-definition))
       (seq-filter (lambda (entry) (member (car entry) used))
                   registry))))
 
