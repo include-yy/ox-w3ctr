@@ -1732,6 +1732,17 @@ cached INFO plists left behind by aborted or body-only exports (where
   (declare (ftype (function (&rest t) null)))
   (t--oinfo-cleanup))
 
+(defun t--oinfo-statistics-entry (pair)
+  "Return a statistics table entry for the OINFO cache PAIR.
+PAIR maps a property key to its oclosure symbol.  The count column
+stores the numeric lookup count as a text property for sorting."
+  (declare (ftype (function (cons) list))
+           (important-return-value t))
+  (let ((key (car pair))
+        (count (t--oinfo--cnt (symbol-function (cdr pair)))))
+    (list key (vector (symbol-name key)
+                      (propertize (format "%6d" count) 'count count)))))
+
 (defun t-collect-oinfo-statistics ()
   "Display how often each cached OINFO key has been looked up.
 
@@ -1750,16 +1761,7 @@ exports; `org-w3ctr-clear-oinfo-statistics' zeroes them."
                               :right-align t)]
           tabulated-list-entries
           (lambda ()
-            (mapcar (lambda (pair)
-                      (let* ((key (car pair))
-                             (sym (cdr pair))
-                             (oclosure (symbol-function sym))
-                             (cnt (t--oinfo--cnt oclosure)))
-                        (list key
-                              (vector (symbol-name key)
-                                      (propertize (format "%6d" cnt)
-                                                  'count cnt)))))
-                    t--oinfo-cache-alist))
+            (mapcar #'t--oinfo-statistics-entry t--oinfo-cache-alist))
           tabulated-list-sort-key (cons "Count" t))
     (tabulated-list-init-header)
     (tabulated-list-print)
@@ -2231,19 +2233,14 @@ INFO already owns the same id."
            (important-return-value t))
   (let* ((type (org-element-type datum))
          (explicit
-          (cond
-           ;; CUSTOM_ID always wins.
-           ((and (eq type 'headline)
-                 (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
-                   (t--check-id cid "CUSTOM_ID"))))
-           ;; Radio/target value (if it looks like a valid identifier).
-           ((t--target-reference datum))
-           ;; NAME keyword.
-           ((when-let* ((name (org-element-property :name datum)))
-              (t--check-id name "NAME")))
-           ;; ID property (typically from `org-id' on headlines).
-           ((when-let* ((id (org-element-property :ID datum)))
-              (concat "ID-" (t--check-id id "ID")))))))
+          (or (and (eq type 'headline)
+                   (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
+                     (t--check-id cid "CUSTOM_ID")))
+              (t--target-reference datum)
+              (when-let* ((name (org-element-property :name datum)))
+                (t--check-id name "NAME"))
+              (when-let* ((id (org-element-property :ID datum)))
+                (concat "ID-" (t--check-id id "ID"))))))
     (cond
      (explicit (t--register-id datum explicit info))
      ((and named-only
