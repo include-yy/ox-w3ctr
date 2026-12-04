@@ -2005,7 +2005,8 @@ int a = 1;</code></p>\n</details>")
                (lambda (&rest _) (ert-fail "Unexpected footnote number lookup")))
               ((symbol-function 'org-export-get-previous-element)
                (lambda (&rest _) (ert-fail "Unexpected previous element lookup"))))
-      ($l (t-footnote-reference ref nil info) "[<a href=\"#fn-note\">note</a>]")))
+      ($l (t-footnote-reference ref nil info)
+          "[<a href=\"#fn-note\">note</a>]")))
   (t-check-element-values
    #'t-footnote-reference
    '(("A[fn:1].\n\n[fn:1] The definition." "[<a href=\"#fn-1\">1</a>]")
@@ -3077,11 +3078,12 @@ int a = 1;</code></p>\n</details>")
                                 "+-----+-----+"
                                 "| A   | B   |"
                                 "+-----+-----+") "\n"))
+         (padding "[ \t\r\n\u00a0]+")
          (tree (with-temp-buffer
                  (insert (org-export-string-as source 'w3ctr t))
                  (libxml-parse-html-region (point-min) (point-max)))))
     (cl-flet ((cell-data (cell)
-                (list (string-trim (dom-text cell) "[ \t\r\n\u00a0]+" "[ \t\r\n\u00a0]+")
+                (list (string-trim (dom-text cell) padding padding)
                       (dom-attr cell 'colspan))))
       ($l (mapcar (lambda (row) (mapcar #'cell-data (dom-non-text-children row)))
                   (dom-by-tag tree 'tr))
@@ -3191,7 +3193,9 @@ int a = 1;</code></p>\n</details>")
            "\n</table>"))
      ;; Both column groups extend over the table even when the first row is short.
      ("| / | < | > | < | > |\n|   | a | b |\n|   | x | y | z | w |"
-      ,($c "<table>\n<colgroup span=\"2\"></colgroup>\n<colgroup span=\"2\"></colgroup>"
+      ,($c "<table>"
+           "\n<colgroup span=\"2\"></colgroup>"
+           "\n<colgroup span=\"2\"></colgroup>"
            "\n<tbody>\n<tr>"
            "\n<td>a</td>\n<td>b</td>\n</tr>\n<tr>"
            "\n<td>x</td>\n<td>y</td>\n<td>z</td>\n<td>w</td>"
