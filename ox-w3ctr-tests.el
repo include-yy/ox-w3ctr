@@ -3605,10 +3605,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      ;; a caption is dropped: the rule has no caption home
      ("#+caption: Cap\n-----" "<hr>"))
    t)
-  ;; A named rule gets its name as id, matching a link to it.
-  (let ((out (org-export-string-as "[[nm][go]]\n\n#+name: nm\n-----" 'w3ctr t)))
-    ($s (string-match-p "href=\"#nm\"" out))
-    ($s (string-match-p "<hr id=\"nm\">" out)))
+  ;; A link to the Org name resolves to the rule's explicit HTML id.
+  (let ((out (org-export-string-as
+              "[[cut][go]]\n\n#+name: cut\n#+attr__: (id custom)\n-----" 'w3ctr t)))
+    ($s (string-search "<a href=\"#custom\">go</a>" out))
+    ($s (string-search "<hr id=\"custom\">" out)))
   ;; A synthetic element with no properties yields the bare void tag.
   ($l (t-horizontal-rule '(horizontal-rule nil) nil nil) "<hr>"))
 
