@@ -4409,6 +4409,23 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
             '(org-w3ctr-error "Duplicate code reference label: d"))
       ($n (t--pget info :html-coderef-cache)))))
 
+(ert-deftest t--coderef-table-footnotes ()
+  "Index a code block in a footnote only when the note is referenced."
+  (let ((link "See [[(line)]].\n")
+        (main "#+name: main\n#+begin_example\nx (ref:line)\n#+end_example\n\n")
+        (note "\n[fn:n] Details.\n\n#+name: sample\n#+begin_example\ny (ref:line)\n#+end_example")
+        (org-coderef-label-format "(ref:%s)"))
+    ($e!l (org-export-string-as (concat link note) 'w3ctr t)
+          '(org-w3ctr-error "No example or source block defines (ref:line)"))
+    (let ((html (org-export-string-as (concat main link note) 'w3ctr t)))
+      ($s (string-search "href=\"#main\" class=\"coderef\"" html))
+      ($n (string-search "id=\"sample\"" html)))
+    (let ((html (org-export-string-as (concat "Note[fn:n]. " link note) 'w3ctr t)))
+      ($s (string-search "href=\"#sample\" class=\"coderef\"" html))
+      ($s (string-search "id=\"sample\"" html)))
+    ($e!l (org-export-string-as (concat main "Note[fn:n]. " link note) 'w3ctr t)
+          '(org-w3ctr-error "Duplicate code reference label: line"))))
+
 (ert-deftest t--coderef-block ()
   "Tests for `org-w3ctr--coderef-block'."
   (let ((org-coderef-label-format "(ref:%s)"))

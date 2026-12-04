@@ -4042,10 +4042,8 @@ format is ELEMENT's own (see `org-w3ctr--coderef-regexp')."
 (defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
   "Regular expression matching a valid code-reference label.
 
-An HTML id cannot hold white space, while Org's label regexp
-allows it (as in `(ref:my label)').  Shared by definition-side
-scanning (`org-w3ctr--coderef-labels') and link resolution
-\(`org-w3ctr--link-coderef').")
+Definitions and links use the same label syntax: ASCII letters,
+digits, underscores, and hyphens.  Each label identifies its block.")
 
 (defun t--coderef-labels (element)
   "Return the code-reference labels defined in ELEMENT, in order.
@@ -4071,30 +4069,31 @@ label does not match `org-w3ctr--coderef-label-regexp'."
 (defun t--coderef-table (info)
   "Return the hash table mapping code-reference labels in INFO to blocks.
 
-Build the table on first use by scanning `example-block' and
-`src-block' elements in `:parse-tree' (skipping elements ignored by
-the export), and cache it in INFO under `:html-coderef-cache'.
+Scan example and source blocks in the body and referenced footnote
+definitions.  Cache the result in INFO under `:html-coderef-cache'.
 Signal `org-w3ctr-error' when two blocks define the same label."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
   (or (and info (t--pget info :html-coderef-cache))
-      (let ((table (make-hash-table :test #'equal)))
-        (org-element-map (t--pget info :parse-tree) '(example-block src-block)
-          (lambda (block)
-            (dolist (label (t--coderef-labels block))
-              (when (gethash label table)
-                (t-error "Duplicate code reference label: %s" label))
-              (puthash label block table)))
-          info)
+      (let ((table (make-hash-table :test #'equal))
+            (roots (cons (t--pget info :parse-tree)
+                         (mapcar #'caddr (t--footnote-definitions info)))))
+        (dolist (root roots)
+          (org-element-map root '(example-block src-block)
+            (lambda (block)
+              (dolist (label (t--coderef-labels block))
+                (when (gethash label table)
+                  (t-error "Duplicate code reference label: %s" label))
+                (puthash label block table)))
+            info nil '(footnote-definition footnote-reference)))
         (when info (t--pput info :html-coderef-cache table))
         table)))
 
 (defun t--coderef-block (label info)
   "Return the block in INFO that defines code-reference LABEL.
 
-Search `example-block' and `src-block' elements in `:parse-tree',
-skipping what the export ignores, and return the block defining LABEL,
-or nil when no block does.  Signal `org-w3ctr-error' when more than one
+Search the index built by `org-w3ctr--coderef-table' and return nil
+when no block defines LABEL.  Signal `org-w3ctr-error' when more than one
 block defines LABEL.  INFO is the info plist."
   (declare (ftype (function (string list) t))
            (important-return-value t))
@@ -6404,7 +6403,7 @@ LABEL is the reference name, DESC the link description or nil, and
 INFO the info plist.  The href is the id of the block that defines
 `(ref:LABEL)', so every label in one block shares a target.  The
 link text is LABEL, or DESC with its first `(LABEL)' replaced by
-LABEL.  Signal `org-w3ctr-error' when LABEL cannot be an id, or when
+LABEL.  Signal `org-w3ctr-error' when LABEL has invalid syntax, or when
 no block defines it."
   (declare (ftype (function (string (or null string) list) string))
            (important-return-value t))
