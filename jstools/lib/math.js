@@ -107,12 +107,22 @@ export const renderMathDocument = ({ format, preamble, entries }) => runSerializ
         ...jax.config.tex,
         tags: 'ams',
         formatError(texJax, err) {
-            failure ??= new Error(`${active}: ${err.message}`)
+            failure ??= new Error(`${sources.get(active)}: ${err.message}`)
             return texJax.formatError(err)
         },
     })
     const sources = new Map()
-    input.preFilters.add(({ math }) => { active = sources.get(math) })
+    input.preFilters.add(({ math }) => { active = math })
+    // An empty label id is normal on the first pass for a forward ref.
+    // On the reference-update pass all equation labels are already known.
+    const tags = input.parseOptions.tags
+    const formatUrl = tags.formatUrl.bind(tags)
+    tags.formatUrl = (id, base) => {
+        if (!id && tags.refUpdate) {
+            failure ??= new Error(`${sources.get(active)}: unresolved equation reference in ${active.math}`)
+        }
+        return formatUrl(id, base)
+    }
     const actions = { find: [], update: [], styles: [] }
     if (format === 'mathml') Object.assign(actions, { metrics: [], typeset: [] })
     const doc = startup.mathjax.document('', {

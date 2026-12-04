@@ -3715,6 +3715,10 @@ When NODE has a source position, include its line for diagnostics."
           :line (and (integerp beg) (<= (point-min) beg (point-max))
                      (line-number-at-pos beg)))))
 
+;; FIXME: Consider other template metadata passed to `org-export-data':
+;; HTML_LINK_NAVBAR, HTML_LOGO (rendered from a copy), and AUTHOR in the
+;; license line.  Preamble and postamble formats can also request AUTHOR
+;; (%a), DATE (%d), or the title and subtitle (%t, %s) even with title:nil.
 (defun t--latex-metadata (info)
   "Return the visible title and subtitle to scan for math in export INFO."
   (declare (ftype (function (list) list))
@@ -3813,8 +3817,9 @@ reading order and render them in one isolated MathJax document."
   (or (t--pget info :html-latex-cache)
       (let* ((cache (make-hash-table :test #'eq))
              (entries (t--latex-document-entries info))
-             (out (t--render-math-document (vconcat (mapcar #'cdr entries))
-                                           (t--pget info :with-latex) info)))
+             (out (when entries
+                    (t--render-math-document (vconcat (mapcar #'cdr entries))
+                                             (t--pget info :with-latex) info))))
         (seq-mapn
          (lambda (pair html)
            ;; A postamble can repeat a formula from the document title.
@@ -3836,7 +3841,8 @@ call, render the single entry as its own document."
            (important-return-value t))
   (if (and node (t--pget info :parse-tree))
       (or (gethash node (t--latex-document-cache info))
-          (t-error "LaTeX fragment missing from document cache: %s"
+          (t-error (concat "Server-side LaTeX outside the document math scan "
+                           "(visible title, subtitle, body and footnotes): %s")
                    (org-element-property :value node)))
     (let ((entry (t--latex-document-entry (car split) kind node)))
       (aref (t--render-math-document (vector entry) mode info) 0))))
@@ -7901,7 +7907,7 @@ show the text of a bare reference inside the existing TOC anchor."
     (if (not (and html (memq (t--pget info :with-latex)
                              '(mathml-by-mathjax svg-by-mathjax))))
         html
-      (if (t--latex-reference-p (org-element-property :value fragment))
+      (if (t--latex-reference-p (or (org-element-property :value fragment) ""))
           (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
         (replace-regexp-in-string " id=\"mjx-eqn:[^\"]*\"" "" html t t)))))
 
@@ -7919,6 +7925,22 @@ Built once at load time, after the w3ctr backend is registered.")
 
 The TOC-entry overrides come first, then every w3ctr transcoder.
 Immutable; built once at load time.")
+
+(defun t--render-toc-entries (info render)
+  "Call RENDER with the TOC backend active in INFO and return its result.
+Restore the main backend and its exported-data cache on exit."
+  (declare (ftype (function (list function) t)))
+  (let ((main-backend (t--pget info :back-end))
+        (main-alist (t--pget info :translate-alist))
+        (main-hash (t--pget info :exported-data)))
+    (t--pput info :back-end t--toc-entry-backend)
+    (t--pput info :translate-alist t--toc-entry-translate-alist)
+    (t--pput info :exported-data (make-hash-table :test 'eq))
+    (unwind-protect
+        (funcall render)
+      (t--pput info :back-end main-backend)
+      (t--pput info :translate-alist main-alist)
+      (t--pput info :exported-data main-hash))))
 
 (defun t--build-toc (depth info &optional scope)
   "Build the innards of a table of contents.
@@ -7948,21 +7970,8 @@ three slots are restored on the way out, error or not."
                   (cons (funcall fmt h info)
                         (org-export-get-relative-level h info)))))
     (when-let* ((hs (org-export-collect-headlines info depth scope)))
-      ;; `:back-end', `:translate-alist' and `:exported-data' are ox's
-      ;; channel slots, read by Org with `plist-get'; they are not
-      ;; OINFO-cached keys, so `org-w3ctr--pget'/`org-w3ctr--pput'
-      ;; inline to plain `plist-get'/`plist-put' here.
-      (let* ((main-backend (t--pget info :back-end))
-             (main-alist (t--pget info :translate-alist))
-             (main-hash (t--pget info :exported-data)))
-        (t--pput info :back-end t--toc-entry-backend)
-        (t--pput info :translate-alist t--toc-entry-translate-alist)
-        (t--pput info :exported-data (make-hash-table :test 'eq))
-        (unwind-protect
-            (t--toc-alist-to-text (mapcar entry hs) info (not scope))
-          (t--pput info :back-end main-backend)
-          (t--pput info :translate-alist main-alist)
-          (t--pput info :exported-data main-hash))))))
+      (t--render-toc-entries
+       info (lambda () (t--toc-alist-to-text (mapcar entry hs) info (not scope)))))))
 
 (defun t--build-table-of-contents (info)
   "Build the document table of contents for export INFO.
@@ -8006,20 +8015,23 @@ COLLECT-FN returns no elements."
   (declare (ftype (function (function list) (or null string)))
            (important-return-value t))
   (when-let* ((entries (funcall collect-fn info)))
-    (concat
-     "<ul class=\"index\">\n"
-     (mapconcat
-      (lambda (entry)
-        (let* ((label (t--element-id entry info t))
-               (caption (or (org-export-get-caption entry t)
-                            (org-export-get-caption entry)))
-               (title (t--trim (org-export-data caption info))))
-          (format "<li>%s</li>"
-                  (if (not label) title
-                    (format "<a href=\"#%s\">%s</a>"
-                            (t--encode-plain-text* label) title)))))
-      entries "\n")
-     "\n</ul>")))
+    (t--render-toc-entries
+     info
+     (lambda ()
+       (concat
+        "<ul class=\"index\">\n"
+        (mapconcat
+         (lambda (entry)
+           (let* ((label (t--element-id entry info t))
+                  (caption (or (org-export-get-caption entry t)
+                               (org-export-get-caption entry)))
+                  (title (t--trim (org-export-data caption info))))
+             (format "<li>%s</li>"
+                     (if (not label) title
+                       (format "<a href=\"#%s\">%s</a>"
+                               (t--encode-plain-text* label) title)))))
+         entries "\n")
+        "\n</ul>")))))
 
 (defun t--list-of-listings (info)
   "Return an HTML list of source code listings, or nil.
@@ -8313,7 +8325,7 @@ the postamble, and (when `:html-include-fixup-js' is non-nil) the
 fixup script.
 
 Build the <body> components before <head> so that LaTeX math in
-the title, subtitle, or navbar increments `:html-math-count' before
+the visible title or subtitle increments `:html-math-count' before
 `org-w3ctr--build-head' checks `org-w3ctr--has-math-p'."
   (declare (ftype (function ((or null string) list) string))
            (important-return-value t))

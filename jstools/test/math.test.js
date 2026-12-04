@@ -49,6 +49,19 @@ test('invalid TeX leaves the next document usable', async () => {
 })
 
 for (const format of ['mathml', 'svg']) {
+    test(`${format}: missing references, duplicate labels and safe attributes`, async () => {
+        const render = (...entries) => renderMathDocument({ format, entries })
+        for (const tex of [String.raw`\ref{missing}`, String.raw`x=\eqref{missing}`,
+            String.raw`\begin{equation}x=\ref{missing}\end{equation}`]) {
+            await assert.rejects(render({ tex, line: 7 }), /line 7: unresolved equation reference.*missing/s)
+        }
+        const equation = { tex: String.raw`\begin{equation}x\label{same}\end{equation}`, display: true }
+        await assert.rejects(render(equation, equation), /Label 'same' multiply defined/)
+        const [out] = await render({ tex: String.raw`\class{private-probe}{x}+\href{#}{y}` })
+        assert.doesNotMatch(out, /class="private-probe"/)
+        assert.match(out, /href="#"/)
+    })
+
     test(`${format}: per-document macros, AMS rows and forward references`, async () => {
         const ref = tex => ({ tex, display: false, reference: true })
         const entries = [

@@ -3854,6 +3854,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                             '(:with-latex mathml-by-mathjax))
       (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
                             '(:with-latex mathml-by-mathjax :html-postamble "%c %%"))
+      (let ((err ($e! (org-export-string-as
+                       "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
+                       '(:with-latex mathml-by-mathjax :html-postamble "%t"))
+                      'org-w3ctr-error)))
+        ($s (string-search "outside the document math scan" (cadr err))))
       ($l (length requests) 2))))
 
 (ert-deftest t-latex-client-document-setup ()
@@ -3887,7 +3892,12 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
             (with-temp-buffer
               (insert html)
               ($l (count-matches "id=\"mjx-eqn:title-tag\"" (point-min) (point-max)) 1))
-            ($s (string-search "Heading 1</a>" html))))
+            ($s (string-search "Heading 1</a>" html))
+            ($s (string-search "Undefined control sequence"
+                               (error-message-string
+                                ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t
+                                                           (list :with-latex mode))
+                                     'org-w3ctr-error))))))
       (t--jrpc-shutdown t--jstools)
       (dolist (pattern '("*%s events*" "*%s stderr*" " *%s stderr*" " *%s output*"))
         (when-let* ((buffer (get-buffer (format pattern name))))
@@ -9830,6 +9840,12 @@ COUNTER, a cons cell, has its car incremented on every call."
         ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
             "<li>Deep</li>\n</ul>\n</li>\n<li>Shallow</li>\n</ul>\n"))))
 
+(ert-deftest t--toc-latex-fragment ()
+  "Tests for `org-w3ctr--toc-latex-fragment'."
+  ($l (t--toc-latex-fragment '(latex-fragment nil) nil
+                             '(:with-latex svg-by-mathjax))
+      ""))
+
 (ert-deftest t--build-toc ()
   "Tests for `org-w3ctr--build-toc'."
   (cl-letf (((symbol-function 'org-export-collect-headlines)
@@ -10037,6 +10053,26 @@ that changes them fails here instead of corrupting a TOC silently."
               'w3ctr t)))
     ($s (string-match-p "<li><a href=\"#tbl1\">My Table</a></li>" out))
     ($s (string-match-p "<table id=\"tbl1\">" out))))
+
+(ert-deftest t--list-of-elements-math ()
+  "Index links flatten reference text and leave equation ids in the caption."
+  (let ((doc (concat "#+TOC: tables\n#+TOC: listings\n"
+                     "#+NAME: tbl\n#+CAPTION: Ref \\eqref{x}\n| a |\n\n"
+                     "#+NAME: src\n#+CAPTION: Eq \\(x\\)\n"
+                     "#+begin_src text\na\n#+end_src")))
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 (vconcat
+                  (mapcar (lambda (entry)
+                            (if (eq t (plist-get entry :reference))
+                                "<a href=\"#mjx-eqn:x\">(1)</a>"
+                              "<math id=\"mjx-eqn:x\">x</math>"))
+                          entries)))))
+      (let ((html (org-export-string-as doc 'w3ctr nil '(:with-latex mathml-by-mathjax))))
+        ($s (string-search "<a href=\"#tbl\">Ref (1)</a>" html))
+        ($s (string-search "<a href=\"#src\">Eq <math>x</math></a>" html))
+        ($s (string-search "<caption>Ref <a href=\"#mjx-eqn:x\">(1)</a></caption>" html))
+        ($s (string-search "<math id=\"mjx-eqn:x\">x</math>" html))))))
 
 (ert-deftest t--list-of-listings ()
   "Tests for `org-w3ctr--list-of-listings'."
@@ -10285,6 +10321,17 @@ that changes them fails here instead of corrupting a TOC silently."
                (lambda (_i) (push 'head order) "H")))
       (t-template-1 "" '(:language "en" :html-include-fixup-js nil))
       ($l (nreverse order) '(title head)))))
+
+(ert-deftest t-template-1-svg-title-glyphs ()
+  "Hoist glyphs shared by the document title and its postamble copy."
+  (cl-letf (((symbol-function 't--render-math-document)
+             (lambda (_entries _mode _info)
+               ["<svg><defs><path id=\"MJX-7-X\" d=\"M0\"></path></defs><use href=\"#MJX-7-X\"></use></svg>"])))
+    (with-temp-buffer
+      (insert (org-export-string-as "#+TITLE: Title \\(x\\)\nBody." 'w3ctr nil
+                                    '(:with-latex svg-by-mathjax :html-postamble "%t")))
+      ($l (count-matches "id=\"MJX-0-X\"" (point-min) (point-max)) 1)
+      ($l (count-matches "href=\"#MJX-0-X\"" (point-min) (point-max)) 2))))
 
 (ert-deftest t-template ()
   "Tests for `org-w3ctr-template'."
