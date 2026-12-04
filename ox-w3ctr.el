@@ -2641,18 +2641,18 @@ footnotes."
 ;; Options:
 ;; - :html-checkbox-type (`org-w3ctr-checkbox-type')
 (defconst t-checkbox-types
-  '(( unicode .
-      ((on . "&#x2611;")
-       (off . "&#x2610;")
-       (trans . "&#x2612;")))
-    ( ascii .
-      ((on . "<code>[X]</code>")
-       (off . "<code>[&#xa0;]</code>")
-       (trans . "<code>[-]</code>")))
-    ( html .
-      ((on . "<input type=\"checkbox\" checked>")
-       (off . "<input type=\"checkbox\">")
-       (trans . "<input type=\"checkbox\">"))))
+  '((unicode
+     (on . "&#x2611;")
+     (off . "&#x2610;")
+     (trans . "&#x2612;"))
+    (ascii
+     (on . "<code>[X]</code>")
+     (off . "<code>[&#xa0;]</code>")
+     (trans . "<code>[-]</code>"))
+    (html
+     (on . "<input type=\"checkbox\" checked>")
+     (off . "<input type=\"checkbox\">")
+     (trans . "<input type=\"checkbox\">")))
   "Alist of checkbox types.
 The cdr of each entry is an alist of three checkbox states for
 HTML export: `on', `off' and `trans'.
@@ -2901,18 +2901,54 @@ rule and rejects the eight reserved SVG/MathML names."
          (not (string-match-p t--custom-element-reserved-regexp name))
          t)))
 
+(defun t--special-block-validate-entry (entry)
+  "Validate special block ENTRY and return its name.
+ENTRY is a (NAME . PLIST) pair from `org-w3ctr-special-block-alist'.
+Signal `org-w3ctr-error' if its name, keys, or values are invalid."
+  (declare (ftype (function (t) string)))
+  (unless (and (consp entry)
+               (stringp (car entry))
+               (not (string-empty-p (car entry)))
+               (plistp (cdr entry)))
+    (t-error "Malformed special block registry entry: %S" entry))
+  (let* ((name (car entry))
+         (val (cdr entry))
+         (handler (plist-get val :handler)))
+    (let ((tail val))
+      (while tail
+        (when (plist-member (cddr tail) (car tail))
+          (t-error "Duplicate key %S for special block %s" (car tail) name))
+        (setq tail (cddr tail))))
+    (when (and handler (not (functionp handler)))
+      (t-error "Invalid :handler for %s: %S" name handler))
+    (if handler
+        (when (or (plist-get val :template)
+                  (plist-get val :transform))
+          (t-error
+           ":handler cannot be combined with :template or :transform for %s"
+           name))
+      (unless (t--custom-element-name-p name)
+        (t-error "Invalid custom element name: %s" name))
+      (when-let* ((xform (plist-get val :transform)))
+        (unless (functionp xform)
+          (t-error "Invalid :transform for %s: %S" name xform))))
+    (dolist (key '(:template :style :script))
+      (when-let* ((v (plist-get val key)))
+        (unless (stringp v)
+          (t-error "Invalid %s for %s: %S" key name v))))
+    (dolist (key '(:css :src))
+      (when-let* ((v (plist-get val key)))
+        (unless (or (stringp v)
+                    (and (proper-list-p v)
+                         (seq-every-p #'stringp v)))
+          (t-error "Invalid %s for %s: %S" key name v))))
+    name))
+
 (defun t--special-block-validate-registry (registry &optional info)
   "Signal `org-w3ctr-error' if REGISTRY is malformed.
 REGISTRY is the value of `:html-special-block-alist': a proper list of
-unique (NAME . PLIST) conses where NAME is a non-empty string and
-PLIST is a property list with unique keys:
-- if `:handler' is non-nil, it must be a function and cannot be
-  combined with `:template' or `:transform';
-- otherwise NAME must pass `org-w3ctr--custom-element-name-p' and any
-  non-nil `:transform' must be a function;
-- `:template', `:style', and `:script', when non-nil, must be strings;
-- `:css' and `:src', when non-nil, must be strings or proper lists of
-  strings.
+entries with distinct names, each checked by
+`org-w3ctr--special-block-validate-entry'.
 When optional INFO is non-nil, cache REGISTRY as validated in INFO so
 repeated checks of the same object are skipped.  Return nil when
 REGISTRY is well-formed."
@@ -2924,42 +2960,7 @@ REGISTRY is well-formed."
       (t-error "Malformed special block registry: %S" registry))
     (let (seen)
       (dolist (entry registry)
-        (unless (and (consp entry)
-                     (stringp (car entry))
-                     (not (string-empty-p (car entry)))
-                     (plistp (cdr entry)))
-          (t-error "Malformed special block registry entry: %S" entry))
-        (let* ((name (car entry))
-               (val (cdr entry))
-               (handler (plist-get val :handler)))
-          (let ((tail val))
-            (while tail
-              (when (plist-member (cddr tail) (car tail))
-                (t-error "Duplicate key %S for special block %s" (car tail) name))
-              (setq tail (cddr tail))))
-          (when (and handler (not (functionp handler)))
-            (t-error "Invalid :handler for %s: %S" name handler))
-          (if handler
-              (when (or (plist-get val :template)
-                        (plist-get val :transform))
-                (t-error
-                 ":handler cannot be combined with :template or :transform for %s"
-                 name))
-            (unless (t--custom-element-name-p name)
-              (t-error "Invalid custom element name: %s" name))
-            (when-let* ((xform (plist-get val :transform)))
-              (unless (functionp xform)
-                (t-error "Invalid :transform for %s: %S" name xform))))
-          (dolist (key '(:template :style :script))
-            (when-let* ((v (plist-get val key)))
-              (unless (stringp v)
-                (t-error "Invalid %s for %s: %S" key name v))))
-          (dolist (key '(:css :src))
-            (when-let* ((v (plist-get val key)))
-              (unless (or (stringp v)
-                          (and (proper-list-p v)
-                               (seq-every-p #'stringp v)))
-                (t-error "Invalid %s for %s: %S" key name v))))
+        (let ((name (t--special-block-validate-entry entry)))
           (when (member name seen)
             (t-error "Duplicate special block entry: %s" name))
           (push name seen))))
@@ -3134,6 +3135,18 @@ head function returns neither a string nor nil."
 
 ;;;; Table
 
+(defun t--table-cell-cookie-alignment (cell)
+  "Return the alignment specified by CELL's cookie, or nil.
+Recognize <l>, <c>, and <r> with an optional decimal width."
+  (declare (ftype (function (t) symbol))
+           (important-return-value t))
+  (pcase (org-element-contents cell)
+    (`(,(and (pred stringp) value))
+     (let ((case-fold-search nil))
+       (when (string-match-p "\\`<[lrc][0-9]*>\\'" value)
+         (pcase (aref value 1)
+           (?l 'left) (?c 'center) (?r 'right)))))))
+
 (defun t--table-column-alignments (table info)
   "Return a hash table of explicit column alignments for TABLE.
 INFO is the export plist.  Keys are zero-based column indices and
@@ -3148,13 +3161,8 @@ in each column wins.  Width-only cookies leave the alignment alone."
         (when (org-export-table-row-is-special-p row info)
           (let ((column 0))
             (dolist (cell (org-element-contents row))
-              (pcase (org-element-contents cell)
-                (`(,(and (pred stringp) value))
-                 (when (string-match "\\`<\\([lrc]\\)[0-9]*>\\'" value)
-                   (puthash column
-                            (pcase (match-string 1 value)
-                              ("l" 'left) ("c" 'center) ("r" 'right))
-                            alignments))))
+              (when-let* ((align (t--table-cell-cookie-alignment cell)))
+                (puthash column align alignments))
               (setq column (1+ column)))))))))
 
 (defun t--table-cell-align (cell info)
