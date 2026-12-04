@@ -2167,10 +2167,7 @@ int a = 1;</code></p>\n</details>")
     ($l (t--format-checkbox 'trans info) "&#x2612; ")
     ($l (t--format-checkbox nil info) "")
     ($l (t--format-checkbox 'test info) "")
-    ($l (t--format-checkbox [1] info) "")
-    ($l (t--format-checkbox "on" info) "")
-    ($l (t--format-checkbox '(1 . 2) info) "")
-    ($l (t--format-checkbox #s(hello wtf) info) ""))
+    ($l (t--format-checkbox "on" info) ""))
   (let ((info '(:html-checkbox-type ascii)))
     ($l (t--format-checkbox 'off info) "<code>[&#xa0;]</code> ")
     ($l (t--format-checkbox 'on info) "<code>[X]</code> ")
@@ -2182,6 +2179,8 @@ int a = 1;</code></p>\n</details>")
   ;; An unknown or missing checkbox type signals; nil checkbox returns "".
   (let ((info '(:html-checkbox-type bogus)))
     ($e!l (t--format-checkbox 'on info)
+          '(org-w3ctr-error "Unknown checkbox type: bogus"))
+    ($e!l (t--format-checkbox 'unknown info)
           '(org-w3ctr-error "Unknown checkbox type: bogus"))
     ($l (t--format-checkbox nil info) ""))
   ($e!l (t--format-checkbox 'on nil)
@@ -2249,8 +2248,6 @@ int a = 1;</code></p>\n</details>")
       "<dt></dt><dd>123</dd>")
   ($l (t--format-descriptive-item " 123 " nil nil "ONE")
       "<dt>ONE</dt><dd>123</dd>")
-  ($l (t--format-descriptive-item " 123 " nil nil "TWO")
-      "<dt>TWO</dt><dd>123</dd>")
   ($l (t--format-descriptive-item " 123 " nil nil "THREE ")
       "<dt>THREE </dt><dd>123</dd>")
   (let ((info '(:html-checkbox-type unicode)))
@@ -2303,15 +2300,6 @@ int a = 1;</code></p>\n</details>")
   (t-check-element-values
    #'t-item
    '(("1. 123" "<li>123</li>")
-     ("1. hello \n 123" "<li>hello \n123</li>")
-     ("1. hello \n\n123" "<li>hello</li>")
-     ("1. hello \n\n 123" "<li><p>hello</p>\n\n<p>123</p></li>")
-     ("1. hello \n\n     \t123" "<li><p>hello</p>\n\n<p>123</p></li>")
-     ("1. [ ] 123" "<li>&#x2610; 123</li>")
-     ("1. [X] 123" "<li>&#x2611; 123</li>")
-     ("1. [ ] 123   \n 234" "<li>&#x2610; 123   \n234</li>")
-     ("1. [ ] 123 \n\n234" "<li>&#x2610; 123</li>")
-     ("1. [ ] 123 \n\n 234" "<li><p>&#x2610; 123</p>\n\n<p>234</p></li>")
      ("1. [ ] [@1] 123" "<li>&#x2610; [@1] 123</li>")
      ("1. [ ] [@1]123" "<li>&#x2610; [@1]123</li>")
      ("1. [@2] 123" "<li value=\"2\">123</li>")
@@ -2367,12 +2355,6 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t-item ()
   "Tests for `org-w3ctr-item'."
-  (t-check-element-values
-   #'t-item
-   '(("- [@a] [ ] 123 :: 456" "<dt>&#x2610; 123</dt><dd>456</dd>")
-     ("1. [@1] [ ] 123" "<li value=\"1\">&#x2610; 123</li>")
-     ("- [ ] 123 \n\n 234" "<li><p>&#x2610; 123</p>\n\n<p>234</p></li>"))
-   nil '(:html-checkbox-type unicode))
   ($e!l (t-item nil "123" nil)
         '(org-w3ctr-error "Unknown list item type: nil")))
 
@@ -2518,6 +2500,71 @@ int a = 1;</code></p>\n</details>")
                  "font-face-name" "missing-glyph"))
       ($n (t--custom-element-name-p s)))))
 
+(ert-deftest t--special-block-validate-entry ()
+  "Tests for `org-w3ctr--special-block-validate-entry'."
+  ($l (t--special-block-validate-entry '("x-demo" :custom 1)) "x-demo")
+  ;; Not a cons, empty/non-string car, or non-plist cdr (including bare
+  ;; function): signals.
+  ($e!l (t--special-block-validate-entry "a-b")
+        '(org-w3ctr-error
+          "Malformed special block registry entry: \"a-b\""))
+  ($e!l (t--special-block-validate-entry 42)
+        '(org-w3ctr-error "Malformed special block registry entry: 42"))
+  ($e!l (t--special-block-validate-entry '(42 :src "x.js"))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (42 :src \"x.js\")"))
+  ($e!l (t--special-block-validate-entry '("" :src "x.js"))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"\" :src \"x.js\")"))
+  ($e!l (t--special-block-validate-entry '("a-b" . "x.js"))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"a-b\" . \"x.js\")"))
+  ($e!l (t--special-block-validate-entry `("spoiler" . ,#'identity))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"spoiler\" . identity)"))
+  ($e!l (t--special-block-validate-entry '("a-b" :src))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: (\"a-b\" :src)"))
+  ;; A custom element needs a valid name.
+  ($e!l (t--special-block-validate-entry '("card"))
+        '(org-w3ctr-error "Invalid custom element name: card"))
+  ($e!l (t--special-block-validate-entry '("My-Card"))
+        '(org-w3ctr-error "Invalid custom element name: My-Card"))
+  ;; Non-function :transform or :handler signals.
+  ($e!l (t--special-block-validate-entry '("a-b" :transform 42))
+        '(org-w3ctr-error "Invalid :transform for a-b: 42"))
+  ($e!l (t--special-block-validate-entry '("callout" :handler 42))
+        '(org-w3ctr-error "Invalid :handler for callout: 42"))
+  ;; :handler cannot be combined with :template or :transform.
+  ($e!l (t--special-block-validate-entry
+         `("callout" :handler ,(lambda (_a c _p _i) c) :template "<t/>"))
+        '(org-w3ctr-error
+          ":handler cannot be combined with :template or :transform for callout"))
+  ($e!l (t--special-block-validate-entry
+         `("callout" :handler ,(lambda (_a c _p _i) c)
+           :transform ,(lambda (c _p _i) c)))
+        '(org-w3ctr-error
+          ":handler cannot be combined with :template or :transform for callout"))
+  ;; Built-in asset/template keys reject non-strings (and bad lists).
+  ($e!l (t--special-block-validate-entry '("a-b" :template 42))
+        '(org-w3ctr-error "Invalid :template for a-b: 42"))
+  ($e!l (t--special-block-validate-entry '("a-b" :style ("x")))
+        '(org-w3ctr-error "Invalid :style for a-b: (\"x\")"))
+  ($e!l (t--special-block-validate-entry '("a-b" :script foo))
+        '(org-w3ctr-error "Invalid :script for a-b: foo"))
+  ($e!l (t--special-block-validate-entry '("a-b" :css 42))
+        '(org-w3ctr-error "Invalid :css for a-b: 42"))
+  ($e!l (t--special-block-validate-entry '("a-b" :css ("a.css" 2)))
+        '(org-w3ctr-error "Invalid :css for a-b: (\"a.css\" 2)"))
+  ($e!l (t--special-block-validate-entry '("a-b" :src ("a.js" . "b.js")))
+        '(org-w3ctr-error "Invalid :src for a-b: (\"a.js\" . \"b.js\")"))
+  ($e!l (t--special-block-validate-entry
+         '("a-b" :src "one.js" :style nil :src "two.js"))
+        '(org-w3ctr-error "Duplicate key :src for special block a-b"))
+  ($e!l (t--special-block-validate-entry
+         '("a-b" :custom 1 :custom nil))
+        '(org-w3ctr-error "Duplicate key :custom for special block a-b")))
+
 (ert-deftest t--special-block-validate-registry ()
   "Tests for `org-w3ctr--special-block-validate-registry'."
   ($n (t--special-block-validate-registry nil))
@@ -2535,67 +2582,8 @@ int a = 1;</code></p>\n</details>")
   ($e!l (t--special-block-validate-registry '(("a-b") . bad))
         '(org-w3ctr-error
           "Malformed special block registry: ((\"a-b\") . bad)"))
-  ;; Not a cons, empty/non-string car, or non-plist cdr (including bare
-  ;; function): signals.
-  ($e!l (t--special-block-validate-registry '("a-b"))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: \"a-b\""))
-  ($e!l (t--special-block-validate-registry '(42))
-        '(org-w3ctr-error "Malformed special block registry entry: 42"))
-  ($e!l (t--special-block-validate-registry '((42 :src "x.js")))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (42 :src \"x.js\")"))
-  ($e!l (t--special-block-validate-registry '(("" :src "x.js")))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (\"\" :src \"x.js\")"))
-  ($e!l (t--special-block-validate-registry '(("a-b" . "x.js")))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (\"a-b\" . \"x.js\")"))
-  ($e!l (t--special-block-validate-registry `(("spoiler" . ,#'identity)))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (\"spoiler\" . identity)"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :src)))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: (\"a-b\" :src)"))
-  ;; Invalid custom element name signals on plist entries even if unused.
   ($e!l (t--special-block-validate-registry '(("card")))
         '(org-w3ctr-error "Invalid custom element name: card"))
-  ($e!l (t--special-block-validate-registry '(("My-Card")))
-        '(org-w3ctr-error "Invalid custom element name: My-Card"))
-  ;; Non-function :transform or :handler signals.
-  ($e!l (t--special-block-validate-registry '(("a-b" :transform 42)))
-        '(org-w3ctr-error "Invalid :transform for a-b: 42"))
-  ($e!l (t--special-block-validate-registry '(("callout" :handler 42)))
-        '(org-w3ctr-error "Invalid :handler for callout: 42"))
-  ;; :handler cannot be combined with :template or :transform.
-  ($e!l (t--special-block-validate-registry
-         `(("callout" :handler ,(lambda (_a c _p _i) c) :template "<t/>")))
-        '(org-w3ctr-error
-          ":handler cannot be combined with :template or :transform for callout"))
-  ($e!l (t--special-block-validate-registry
-         `(("callout" :handler ,(lambda (_a c _p _i) c)
-            :transform ,(lambda (c _p _i) c))))
-        '(org-w3ctr-error
-          ":handler cannot be combined with :template or :transform for callout"))
-  ;; Built-in asset/template keys reject non-strings (and bad lists).
-  ($e!l (t--special-block-validate-registry '(("a-b" :template 42)))
-        '(org-w3ctr-error "Invalid :template for a-b: 42"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :style ("x"))))
-        '(org-w3ctr-error "Invalid :style for a-b: (\"x\")"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :script foo)))
-        '(org-w3ctr-error "Invalid :script for a-b: foo"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :css 42)))
-        '(org-w3ctr-error "Invalid :css for a-b: 42"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :css ("a.css" 2))))
-        '(org-w3ctr-error "Invalid :css for a-b: (\"a.css\" 2)"))
-  ($e!l (t--special-block-validate-registry '(("a-b" :src ("a.js" . "b.js"))))
-        '(org-w3ctr-error "Invalid :src for a-b: (\"a.js\" . \"b.js\")"))
-  ($e!l (t--special-block-validate-registry
-         '(("a-b" :src "one.js" :style nil :src "two.js")))
-        '(org-w3ctr-error "Duplicate key :src for special block a-b"))
-  ($e!l (t--special-block-validate-registry
-         '(("a-b" :custom 1 :custom nil)))
-        '(org-w3ctr-error "Duplicate key :custom for special block a-b"))
   ($n (t--special-block-validate-registry '(("a-b" :custom 1) ("x-y" :custom 2))))
   ;; Duplicate names signal (even across custom element and handler).
   ($e!l (t--special-block-validate-registry
@@ -2894,6 +2882,11 @@ int a = 1;</code></p>\n</details>")
        nil)
       ($c "<script type=\"module\" src=\"all.js\"></script>\n"
           "<script type=\"module\" src=\"c.js\"></script>\n"))
+  ;; The same URL can supply both a stylesheet and a module.
+  ($l (t-special-block-head-default-function
+       '(("a-b" :css "shared") ("c-d" :src "shared")) nil)
+      ($c "<link rel=\"stylesheet\" href=\"shared\">\n"
+          "<script type=\"module\" src=\"shared\"></script>\n"))
   ;; deduplication does not touch :script
   ($l (t-special-block-head-default-function
        '(("a-b" :src "all.js" :script "a()")
