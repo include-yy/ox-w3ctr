@@ -3513,9 +3513,9 @@ malformed."
   "Transcode a FIXED-WIDTH element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
-Return a bare <pre> element as a string: a missing `:value' defaults
-to \"\", a blank value is kept as is, and a non-blank one is
-HTML-escaped and wrapped in newlines.  Accept `#+attr__:' and
+Return a bare <pre> element.  A missing `:value' yields an empty body.
+Preserve blank text, adding a newline if HTML would consume its first
+one.  Escape non-blank text and wrap it in newlines.  Accept `#+attr__:' and
 `#+attr_html:' for custom attributes; only named blocks get an
 automatic id.  Captions are dropped."
   (declare (ftype (function (t t list) string))
@@ -3523,8 +3523,10 @@ automatic id.  Captions are dropped."
   (let ((value (or (org-element-property :value fixed-width) "")))
     (format "<pre%s>%s</pre>"
             (t--element-attrs fixed-width info t)
-            (if (not (t--nw-p value)) value
-              (concat "\n" (t--encode-plain-text value) "\n")))))
+            (cond ((t--nw-p value)
+                   (concat "\n" (t--encode-plain-text value) "\n"))
+                  ((string-prefix-p "\n" value) (concat "\n" value))
+                  (t value)))))
 
 ;;;; Horizontal Rule
 

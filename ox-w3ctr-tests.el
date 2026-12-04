@@ -3560,7 +3560,9 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
      (":1")
      (":" "<pre></pre>")
      (":           " "<pre>          </pre>")
-     (":\n:\n:\n:\n" "<pre>\n\n\n</pre>")
+     ;; HTML consumes the first newline after <pre>, leaving three.
+     (":\n:\n:\n:\n" "<pre>\n\n\n\n</pre>")
+     (":  \n:" "<pre> \n</pre>")
      (": 1\n" "<pre>\n1\n</pre>")
      (": 1\n: 2\n" "<pre>\n1\n2\n</pre>")
      ;; leading spaces after the `: ' marker are content
