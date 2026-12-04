@@ -3649,7 +3649,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($e!l (org-export-string-as "#+e: (broken" 'w3ctr t)
           (list 'org-w3ctr-error
                 "#+E keyword at line 1: End of file during parsing"))
-    ($e!l (org-export-string-as "text\n#+d: (broken" 'w3ctr t)
+    ($e!l (org-export-string-as "#+name: sample\n#+d: (broken" 'w3ctr t)
           (list 'org-w3ctr-error
                 "#+D keyword at line 2: End of file during parsing"))
     ;; TOC delegates to `org-w3ctr--keyword-toc' with KEYWORD, VALUE, INFO.

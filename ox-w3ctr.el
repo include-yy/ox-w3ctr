@@ -3402,8 +3402,8 @@ VALUE returns \"\" without reading or checking `org-w3ctr-allow-eval'.
 
 Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
 evaluation, or rendering error is re-signaled as `org-w3ctr-error'
-prefixed with CONTEXT and the line number when available.  For an
-export block, use its opening line after any affiliated keywords.
+prefixed with CONTEXT and the line number when available.  For export
+blocks and keywords, report the line after any affiliated keywords.
 Otherwise use ELEMENT's `:begin' position in the current buffer."
   (declare (ftype (function (t string symbol string) string))
            (important-return-value t))
@@ -3424,7 +3424,7 @@ Otherwise use ELEMENT's `:begin' position in the current buffer."
        ;; `org-w3ctr--sexp2html') has a clean message already; do not
        ;; re-render it with its type name and quotes, as
        ;; `error-message-string' would.
-       (let ((beg (or (and (org-element-type-p element 'export-block)
+       (let ((beg (or (and (memq (org-element-type element) '(export-block keyword))
                            (org-element-property :post-affiliated element))
                       (org-element-property :begin element)))
              (msg (if (eq (car err) 't-error)
@@ -3546,8 +3546,9 @@ automatic id.  Captions are dropped."
 ;;;; Keyword
 
 ;; See (info "(org)Quoting HTML tags") and (info "(org)Table of Contents")
-;; Only #+HTML: and #+TOC: are standard Org syntax; #+H: (shorthand for
-;; #+HTML:), #+E:, and #+D: are ox-w3ctr extensions.
+;; Org parses #+KEY: VALUE.  Alongside #+HTML: and #+TOC:, this exporter
+;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
+;; export snippets.
 
 (defun t-keyword (keyword _contents info)
   "Transcode a KEYWORD element from Org to HTML.
@@ -3595,6 +3596,8 @@ named blocks get an automatic id.  Captions are dropped."
     (format
      "<p%s>%s</p>"
      (t--element-attrs verse-block info t)
+     ;; Org has already combined verse text and rendered snippets in CONTENTS.
+     ;; A newline inside raw HTML is therefore treated as a verse line break.
      (t--prepend-newline
       (replace-regexp-in-string
        "^[ \t]+" (lambda (m) (t--make-string (length m) "&#xa0;"))
