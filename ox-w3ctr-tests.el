@@ -673,6 +673,7 @@ too."
               ;; the rendered rows reflect fresh counts: :b (3) ahead of :a (1)
               (goto-char (point-min))
               ($l (tabulated-list-get-id) :b)
+              ($l (string-trim (aref (tabulated-list-get-entry) 1)) "3")
               ($l (t-test-row-count)
                   3)
               (forward-line 1)
@@ -1662,10 +1663,12 @@ must be classified here so the exclusion list cannot drift silently."
       ($l shut '(conn t))
       ($n (t--jrpc--conn client))))
   ;; no connection: nothing is shut down
-  (let ((client (t--jrpc-make "test" '("true"))))
+  (let ((client (t--jrpc-make "test" '("true")))
+        (calls 0))
     (cl-letf (((symbol-function 'jsonrpc-shutdown)
-               (lambda (&rest _) (error "should not run"))))
+               (lambda (&rest _) (setq calls (1+ calls)))))
       (t--jrpc-shutdown client)
+      ($l calls 0)
       ($n (t--jrpc--conn client))))
   ;; a failing shutdown is swallowed and the slot is still cleared
   (let ((client (t--jrpc-make "test" '("true"))))
