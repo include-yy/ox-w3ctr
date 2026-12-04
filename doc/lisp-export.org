@@ -1,0 +1,60 @@
+#+title: Lisp export forms in ox-w3ctr
+
+* Render an element with LISP-DATA
+
+Write one element as =(TAG ATTRS CHILD...)=.  Use =nil= for an empty
+attribute list.  Write the form directly, without a leading quote:
+the exporter reads it as data.
+
+#+begin_src org
+,#+begin_export lisp-data
+(p ((class "release")) "Changes in A & B")
+,#+end_export
+#+end_src
+
+This produces:
+
+#+begin_src html
+<p class="release">Changes in A &amp; B</p>
+#+end_src
+
+Child strings become HTML text, attribute values are escaped for
+quoted attributes, and a nested form produces a child element.
+
+* Generate content with ELISP
+
+Use =ELISP= (also spelled =EMACS-LISP=) when the value comes from the
+build environment.  This block inserts the exporter's installed version:
+
+#+begin_src org
+,#+begin_export elisp
+(format "<p>Built with ox-w3ctr %s.</p>" org-w3ctr-version)
+,#+end_export
+#+end_src
+
+To try it, evaluate this in Emacs with the trusted Org document current:
+
+#+begin_src emacs-lisp
+(require 'ox-w3ctr)
+(let ((org-w3ctr-allow-eval t))
+  (org-w3ctr-export-as-html))
+#+end_src
+
+The binding enables arbitrary Lisp evaluation for this export.  The
+default is =nil=, and =LISP-DATA= works with that default.
+
+The exporter inserts a string result as raw HTML.  In the example,
+the browser displays the version in a paragraph.  If the string should display
+the literal text =A & B=, return =A &amp; B=.  Numbers and non-nil
+symbols also produce text.  A list result produces no output.
+
+* Choose an entry point
+
+| Form       | Export block type              | One-line keyword | Inline snippet       |
+|------------+--------------------------------+------------------+----------------------|
+| Data       | =LISP-DATA=                    | =#+D: (br)=      | =@@d:(br)@@=         |
+| Evaluation | =ELISP= or =EMACS-LISP=        | =#+E: (+ 1 2)=   | =@@e:(+ 1 2)@@=      |
+
+All six entry points read only the first form.  For several evaluation
+steps, wrap them in one =let= or =progn= and return the desired output
+as its last expression.
