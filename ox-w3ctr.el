@@ -2672,20 +2672,20 @@ non-nil and `:html-checkbox-type' has no entry in
           (concat markup " ")
         ""))))
 
-(defun t--splice-checkbox (checkbox contents)
-  "Prepend CHECKBOX to CONTENTS, splicing inside a leading <p> tag.
-CHECKBOX is a formatted checkbox string (or \"\").  CONTENTS is the
+(defun t--splice-item-prefix (prefix contents)
+  "Prepend PREFIX to CONTENTS, splicing inside a leading <p> tag.
+PREFIX is a formatted item prefix (or \"\").  CONTENTS is the
 trimmed item contents (or nil).
 
 When both are non-empty and CONTENTS starts with a <p> opening tag,
-insert CHECKBOX right after that tag so the checkbox stays inline with
-the first paragraph; otherwise concatenate CHECKBOX and CONTENTS."
+insert PREFIX right after that tag to keep it inline with
+the first paragraph; otherwise concatenate PREFIX and CONTENTS."
   (declare (ftype (function (string (or null string)) string))
            (pure t) (important-return-value t))
   (let ((body (or contents ""))
         (case-fold-search nil))
     (save-match-data
-      (if (and (not (string-empty-p checkbox))
+      (if (and (not (string-empty-p prefix))
                (string-match
                 (rx string-start "<p"
                     (optional " "
@@ -2694,21 +2694,27 @@ the first paragraph; otherwise concatenate CHECKBOX and CONTENTS."
                                      (seq "'" (* (not (any "'"))) "'"))))
                     ">")
                 body))
-          (concat (match-string 0 body) checkbox
+          (concat (match-string 0 body) prefix
                   (substring body (match-end 0)))
-        (concat checkbox body)))))
+        (concat prefix body)))))
 
-(defun t--format-list-item (contents checkbox info &optional counter)
+(defun t--format-list-item (contents checkbox info &optional counter term)
   "Format CONTENTS as an HTML list item with CHECKBOX.
 CONTENTS is nil or a string.  INFO supplies the checkbox style.
-When COUNTER is an integer, use it as the value attribute of the item."
-  (declare (ftype (function ((or null string) t list &optional (or null integer))
+When COUNTER is an integer, use it as the value attribute of the item.
+When TERM is present, insert the rendered term and its :: delimiter
+after the checkbox and before the body."
+  (declare (ftype (function ((or null string) t list &optional
+                             (or null integer) (or null string))
                             string))
            (important-return-value t))
-  (let ((checkbox (t--format-checkbox checkbox info)))
+  (let* ((body (t--nw-trim contents))
+         (checkbox (t--format-checkbox checkbox info))
+         (prefix (if term (concat checkbox term (if body " :: " " ::"))
+                   checkbox)))
     (format "<li%s>%s</li>"
             (if counter (format " value=\"%d\"" counter) "")
-            (t--splice-checkbox checkbox (t--nw-trim contents)))))
+            (t--splice-item-prefix prefix body))))
 
 (defun t--format-descriptive-item (contents checkbox info term)
   "Format a descriptive list item into HTML.
@@ -2728,7 +2734,7 @@ any checkbox) in <dt>."
 ;; item is exported under that type.  An item that does not match is
 ;; exported as is, without an error:
 ;; - in a descriptive list, an item without " :: " gets an empty <dt>;
-;; - in an unordered list, an item's " :: " tag is dropped.
+;; - in an ordinary list, the term and its " :: " delimiter are preserved.
 (defun t-item (item contents info)
   "Transcode an ITEM element from Org to HTML.
 CONTENTS is nil or a string.  INFO is the info plist.
@@ -2740,17 +2746,15 @@ type (`ordered', `unordered', or `descriptive').  Signal
            (important-return-value t))
   (let* ((plain-list (org-element-parent item))
          (type (org-element-property :type plain-list))
-         (checkbox (org-element-property :checkbox item)))
+         (checkbox (org-element-property :checkbox item))
+         (term (when-let* ((tag (org-element-property :tag item)))
+                 (org-export-data tag info))))
     (pcase type
-      ('ordered
-       (t--format-list-item contents checkbox info
-                            (org-element-property :counter item)))
-      ('unordered
-       (t--format-list-item contents checkbox info))
+      ((or 'ordered 'unordered)
+       (let ((counter (and (eq type 'ordered) (org-element-property :counter item))))
+         (t--format-list-item contents checkbox info counter term)))
       ('descriptive
-       (let ((term (when-let* ((a (org-element-property :tag item)))
-                     (org-export-data a info))))
-         (t--format-descriptive-item contents checkbox info term)))
+       (t--format-descriptive-item contents checkbox info term))
       (_ (t-error "Unknown list item type: %s" type)))))
 
 ;;;; Plain List

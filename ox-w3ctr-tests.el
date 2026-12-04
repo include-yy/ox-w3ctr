@@ -2187,34 +2187,34 @@ int a = 1;</code></p>\n</details>")
   ($e!l (t--format-checkbox 'on nil)
         '(org-w3ctr-error "Unknown checkbox type: nil")))
 
-(ert-deftest t--splice-checkbox ()
-  "Tests for `org-w3ctr--splice-checkbox'."
-  ($l (t--splice-checkbox "" nil) "")
-  ($l (t--splice-checkbox "" "<p>a</p>") "<p>a</p>")
-  ($l (t--splice-checkbox "&#x2610; " nil) "&#x2610; ")
-  ($l (t--splice-checkbox "&#x2610; " "") "&#x2610; ")
-  ($l (t--splice-checkbox "&#x2610; " "123") "&#x2610; 123")
+(ert-deftest t--splice-item-prefix ()
+  "Tests for `org-w3ctr--splice-item-prefix'."
+  ($l (t--splice-item-prefix "" nil) "")
+  ($l (t--splice-item-prefix "" "<p>a</p>") "<p>a</p>")
+  ($l (t--splice-item-prefix "&#x2610; " nil) "&#x2610; ")
+  ($l (t--splice-item-prefix "&#x2610; " "") "&#x2610; ")
+  ($l (t--splice-item-prefix "&#x2610; " "123") "&#x2610; 123")
   ;; leading <p> (bare or with attributes) gets the checkbox inside
-  ($l (t--splice-checkbox "&#x2610; " "<p>a</p>\n\n<p>b</p>")
+  ($l (t--splice-item-prefix "&#x2610; " "<p>a</p>\n\n<p>b</p>")
       "<p>&#x2610; a</p>\n\n<p>b</p>")
-  ($l (t--splice-checkbox "&#x2610; " "<p id=\"x\" class=\"hi\">a</p>")
+  ($l (t--splice-item-prefix "&#x2610; " "<p id=\"x\" class=\"hi\">a</p>")
       "<p id=\"x\" class=\"hi\">&#x2610; a</p>")
-  ($l (t--splice-checkbox "&#x2610; " "<p title='a\">b' class=\"x\">Text</p>")
+  ($l (t--splice-item-prefix "&#x2610; " "<p title='a\">b' class=\"x\">Text</p>")
       "<p title='a\">b' class=\"x\">&#x2610; Text</p>")
   ;; tags that merely start with `<p' (like `<pre>') are not matched
-  ($l (t--splice-checkbox "&#x2610; " "<pre>a</pre>")
+  ($l (t--splice-item-prefix "&#x2610; " "<pre>a</pre>")
       "&#x2610; <pre>a</pre>")
   ;; a <p> after leading text is not spliced (must anchor at string start)
-  ($l (t--splice-checkbox "&#x2610; " "foo <p>a</p>")
+  ($l (t--splice-item-prefix "&#x2610; " "foo <p>a</p>")
       "&#x2610; foo <p>a</p>")
   ;; case-sensitive: uppercase <P> is not spliced under case-fold-search
   (let ((case-fold-search t))
-    ($l (t--splice-checkbox "&#x2610; " "<P>a</P>")
+    ($l (t--splice-item-prefix "&#x2610; " "<P>a</P>")
         "&#x2610; <P>a</P>"))
   ;; preserves caller's match data
   (let ((s "outer-match"))
     (string-match "\\(outer\\)-\\(match\\)" s)
-    ($l (t--splice-checkbox "&#x2610; " "<p>a</p>") "<p>&#x2610; a</p>")
+    ($l (t--splice-item-prefix "&#x2610; " "<p>a</p>") "<p>&#x2610; a</p>")
     ($l (match-string 1 s) "outer")
     ($l (match-string 2 s) "match")))
 
@@ -2289,7 +2289,11 @@ int a = 1;</code></p>\n</details>")
      ("- [@pp] [ ] 123" "<li>[@pp] [ ] 123</li>")
      ;; zero width space
      ("- [\u200b@1] [ ] 123" "<li>[\u200b@1] [ ] 123</li>")
-     ("- a\n- b :: c" "<li>c</li>" "<li>a</li>"))
+     ("- a\n- b :: c" "<li>b :: c</li>" "<li>a</li>")
+     ("- a\n- b ::" "<li>b ::</li>" "<li>a</li>")
+     ("- a\n- [X] *term* :: first\n\n  second"
+      "<li><p>&#x2611; <b>term</b> :: first</p>\n\n<p>second</p></li>"
+      "<li>a</li>"))
    nil '(:html-checkbox-type unicode)))
 
 (ert-deftest t-item-ordered ()
