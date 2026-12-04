@@ -2024,6 +2024,13 @@ pairs, or nil when empty.  Signal `org-w3ctr-error' on invalid input."
           (t--parse-attr-sexps (car res))))
     (t--parse-attr-plist (org-export-read-attribute :attr_html element))))
 
+(defun t--has-class-p (attrs name)
+  "Return non-nil if the HTML attribute alist ATTRS contains class NAME."
+  (declare (ftype (function (list string) t))
+           (pure t) (important-return-value t))
+  (let ((class (cdr (assoc "class" attrs))))
+    (and (stringp class) (member name (split-string class "[ \t\n\f\r]+" t)))))
+
 (defun t--format-attrs (attrs)
   "Format parsed attribute alist ATTRS into an HTML attribute string.
 
@@ -2625,6 +2632,12 @@ as read-only.  Return nil when there are no referenced definitions."
              (t--pput info :html-footnote-definitions
                       (list (org-export-collect-footnote-definitions info)))))))
 
+(defun t--document-body-roots (info)
+  "Return the parse tree and referenced footnote bodies in INFO, in order."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  (cons (t--pget info :parse-tree)
+        (mapcar #'caddr (t--footnote-definitions info))))
+
 (defun t--footnote-section (info)
   "Format the footnotes section for INFO.
 INFO is the info plist.
@@ -2868,11 +2881,9 @@ self-link anchor when it has an id and retains its type as a CSS class."
                         (t--parse-element-attrs special-block)
                       (list (cons "class" type))))
              (html-attrs (t--format-ir-attrs attrs special-block info t))
-             (class (cdr (assoc "class" attrs)))
              (self-link
               (if (and (member type t--self-link-special-blocks)
-                       (stringp class)
-                       (member type (split-string class "[ \t\n\f\r]+" t)))
+                       (t--has-class-p attrs type))
                   (t--block-self-link
                    (t--element-id special-block info t)
                    (concat type " block"))
@@ -3063,9 +3074,8 @@ document.  Signal `org-w3ctr-error' if the registry is malformed."
            (important-return-value t))
   (when-let* ((registry (t--pget info :html-special-block-alist)))
     (t--special-block-validate-registry registry info)
-    (let ((notes (t--footnote-definitions info))
-          used)
-      (dolist (data (cons (t--pget info :parse-tree) (mapcar #'caddr notes)))
+    (let (used)
+      (dolist (data (t--document-body-roots info))
         (org-element-map data 'special-block
           (lambda (block) (push (org-element-property :type block) used) nil)
           info nil 'footnote-definition))
@@ -3566,6 +3576,13 @@ automatic id.  Captions are dropped."
 ;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
 ;; export snippets.
 
+(defun t--toc-list-type (value)
+  "Return the element type selected by a tables or listings TOC VALUE."
+  (declare (ftype (function (string) symbol)) (important-return-value t))
+  (let ((case-fold-search t))
+    (cond ((string-match-p "\\`\\s-*tables\\s-*\\'" value) 'table)
+          ((string-match-p "\\`\\s-*listings\\s-*\\'" value) 'src-block))))
+
 (defun t-keyword (keyword _contents info)
   "Transcode a KEYWORD element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
@@ -3727,23 +3744,42 @@ When NODE has a source position, include its line for diagnostics."
              (not (memq 'body-only (t--pget info :export-options))))
     (list (t--pget info :title) (t--pget info :subtitle))))
 
-(defun t--latex-captions (node info)
-  "Return the caption contents to scan for math in NODE during export INFO."
-  (declare (ftype (function (t list) list))
+(defun t--latex-listed-elements (roots info)
+  "Return an eq table of elements listed by TOC keywords in ROOTS under INFO."
+  (declare (ftype (function (list list) hash-table)) (important-return-value t))
+  (let ((listed (make-hash-table :test #'eq))
+        types)
+    (dolist (root roots)
+      (org-element-map root 'keyword
+        (lambda (keyword)
+          (when (equal (org-element-property :key keyword) "TOC")
+            (when-let* ((type (t--toc-list-type (org-element-property :value keyword))))
+              (push type types))))
+        info nil '(footnote-definition footnote-reference)))
+    (dolist (type (delete-dups types))
+      (dolist (node (if (eq type 'table) (org-export-collect-tables info)
+                      (org-export-collect-listings info)))
+        (puthash node t listed)))
+    listed))
+
+(defun t--latex-captions (node info listed)
+  "Return captions of NODE used in INFO, including short ones for LISTED nodes."
+  (declare (ftype (function (t list hash-table) list))
            (important-return-value t))
   (when (and (org-element-property :caption node)
              (or (not (org-element-type-p node 'paragraph))
                  (t-standalone-image-p node info)))
     (let ((caption (org-export-get-caption node)))
       ;; Lists of tables and listings can also use the short caption.
-      (if (org-element-type-p node '(table src-block))
+      (if (gethash node listed)
           (append caption (org-export-get-caption node t))
         caption))))
 
-(defun t--latex-nodes (root info)
+(defun t--latex-nodes (root info listed)
   "Return math nodes in ROOT and its exportable captions, in source order.
-INFO supplies the export context.  Footnote bodies are separate roots."
-  (declare (ftype (function (t list) list)) (important-return-value t))
+INFO supplies the export context and LISTED the elements in tables or
+listings indexes.  Footnote bodies are separate roots."
+  (declare (ftype (function (t list hash-table) list)) (important-return-value t))
   (when (consp root)
     (let ((math-types '(latex-fragment latex-environment))
           (caption-types '(table example-block src-block paragraph drawer)))
@@ -3753,7 +3789,7 @@ INFO supplies the export context.  Footnote bodies are separate roots."
          (lambda (node)
            (if (org-element-type-p node math-types)
                (list node)
-             (org-element-map (t--latex-captions node info)
+             (org-element-map (t--latex-captions node info listed)
                  math-types #'identity info)))
          info nil '(footnote-definition footnote-reference))))))
 
@@ -3762,13 +3798,12 @@ INFO supplies the export context.  Footnote bodies are separate roots."
 Collect renderable math from metadata, the body and referenced footnotes.
 Include each source node once."
   (declare (ftype (function (list) list)) (important-return-value t))
-  (let ((roots (append (t--latex-metadata info)
-                       (list (t--pget info :parse-tree))
-                       (mapcar #'caddr (t--footnote-definitions info))))
-        (seen (make-hash-table :test #'eq))
-        entries)
-    (dolist (root roots)
-      (dolist (node (t--latex-nodes root info))
+  (let* ((roots (t--document-body-roots info))
+         (listed (t--latex-listed-elements roots info))
+         (seen (make-hash-table :test #'eq))
+         entries)
+    (dolist (root (append (t--latex-metadata info) roots))
+      (dolist (node (t--latex-nodes root info listed))
         (unless (gethash node seen)
           (puthash node t seen)
           (let* ((env (org-element-type-p node 'latex-environment))
@@ -4075,10 +4110,8 @@ Signal `org-w3ctr-error' when two blocks define the same label."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
   (or (and info (t--pget info :html-coderef-cache))
-      (let ((table (make-hash-table :test #'equal))
-            (roots (cons (t--pget info :parse-tree)
-                         (mapcar #'caddr (t--footnote-definitions info)))))
-        (dolist (root roots)
+      (let ((table (make-hash-table :test #'equal)))
+        (dolist (root (t--document-body-roots info))
           (org-element-map root '(example-block src-block)
             (lambda (block)
               (dolist (label (t--coderef-labels block))
@@ -4126,9 +4159,7 @@ non-blank caption becomes an unstyled <span> before <pre>."
                   '(("class" . "example"))))
          (html-attrs (t--format-ir-attrs attrs example-block info
                                          (not (t--coderef-labels example-block))))
-         (class (cdr (assoc "class" attrs)))
-         (self-link (if (and (stringp class)
-                             (member "example" (split-string class "[ \t\n\f\r]+" t)))
+         (self-link (if (t--has-class-p attrs "example")
                         (t--block-self-link (t--element-id example-block info t)
                                             "example block")
                       ""))
@@ -8061,23 +8092,21 @@ or nil when VALUE selects none of the three or the list is empty."
   (declare (ftype (function (t string list) (or null string)))
            (important-return-value t))
   (let ((case-fold-search t))
-    (cond
-     ((string-match-p "\\`\\s-*listings\\s-*\\'" value)
-      (t--list-of-listings info))
-     ((string-match-p "\\`\\s-*tables\\s-*\\'" value)
-      (t--list-of-tables info))
-     ((string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value)
-      (let ((depth (and (match-string 1 value)
-                        (string-to-number (match-string 1 value))))
-            (scope
-             (cond
-              ;; link
-              ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
-               (org-export-resolve-link
-                (org-strip-quotes (match-string 1 value)) info))
-              ;; local headline
-              ((string-match-p "\\<local\\>" value) keyword))))
-        (t--build-toc depth info scope))))))
+    (pcase (t--toc-list-type value)
+      ('src-block (t--list-of-listings info))
+      ('table (t--list-of-tables info))
+      ((guard (string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value))
+       (let ((depth (and (match-string 1 value)
+                         (string-to-number (match-string 1 value))))
+             (scope
+              (cond
+               ;; link
+               ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
+                (org-export-resolve-link
+                 (org-strip-quotes (match-string 1 value)) info))
+               ;; local headline
+               ((string-match-p "\\<local\\>" value) keyword))))
+         (t--build-toc depth info scope))))))
 
 ;;;; Template
 

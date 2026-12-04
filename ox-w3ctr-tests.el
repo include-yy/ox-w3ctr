@@ -3794,9 +3794,13 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
             "#+CAPTION: \\(figure\\)\n[[file:image.png]]\n\n"
             "After \\(b\\).")
     (org-mode)
-    (let ((info (list :html-inline-images t :html-inline-image-rules t-inline-image-rules)))
+    (let* ((root (org-element-parse-buffer))
+           (info (list :parse-tree root :html-inline-images t
+                       :html-inline-image-rules t-inline-image-rules))
+           (listed (make-hash-table :test #'eq)))
+      (puthash (car (org-export-collect-tables info)) t listed)
       ($l (mapcar (lambda (node) (org-element-property :value node))
-                  (t--latex-nodes (org-element-parse-buffer) info))
+                  (t--latex-nodes root info listed))
           '("\\(a\\)" "\\(long\\)" "\\(short\\)" "\\(cell\\)" "\\(figure\\)" "\\(b\\)")))))
 
 (ert-deftest t--render-math-document ()
@@ -3872,6 +3876,25 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                                     '(:with-latex mathjax))))
     ($n (string-search "MathJax-script" html))
     ($n (string-search "<div hidden>" html))))
+
+(ert-deftest t--latex-document-cache-short-captions ()
+  "Send short-caption math to MathJax only for the requested list."
+  (skip-unless (t--jstools-available-p "mathjax"))
+  (dolist (case '(("tables" "listings" "| x |")
+                  ("listings" "tables" "#+begin_src text\nx\n#+end_src")))
+    (pcase-let* ((`(,requested ,other ,block) case)
+                 (doc (concat "Body \\(x\\).\n\n"
+                              "#+CAPTION[\\eqref{missing}]: Visible caption\n"
+                              block "\n"))
+                 (info '(:with-latex mathml-by-mathjax)))
+      (dolist (prefix (list "" (format "#+TOC: %s\n" other)))
+        ($s (string-search "Visible caption"
+                           (org-export-string-as (concat prefix doc) 'w3ctr t info))))
+      ($s (string-search
+           "unresolved equation reference"
+           (error-message-string
+            ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
+                 'org-w3ctr-error)))))))
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
