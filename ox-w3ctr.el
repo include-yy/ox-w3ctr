@@ -3324,13 +3324,20 @@ to omit closing tags during HTML generation.")
 
 (defun t--sexp2html-tag (tag)
   "Return TAG as a lowercased HTML tag name.
-TAG must be a non-nil symbol; anything else signals
-`org-w3ctr-error'."
+TAG must be a non-nil symbol whose name starts with an ASCII letter
+and contains no ASCII whitespace, NUL, slash, angle bracket, or quote.
+Signal `org-w3ctr-error' for an invalid tag."
   (declare (ftype (function (t) string))
            (important-return-value t))
-  (unless (and tag (symbolp tag))
-    (t-error "Invalid S-expression tag: %S" tag))
-  (downcase (symbol-name tag)))
+  (let ((name (and tag (symbolp tag) (symbol-name tag)))
+        (case-fold-search nil))
+    (unless (and name
+                 (string-match-p
+                  (rx string-start (any "a-zA-Z")
+                      (* (not (any "\0 \t\n\f\r/<>\"'"))) string-end)
+                  name))
+      (t-error "Invalid S-expression tag: %S" tag))
+    (downcase name)))
 
 (defun t--sexp2html-attrs (attr-ls)
   "Return the HTML attribute string for ATTR-LS.
@@ -3352,15 +3359,14 @@ DATA may be:
 - nil: return \"\".
 - A symbol, string, or number: convert via `org-w3ctr--2str' and
   escape via `org-w3ctr--encode-plain-text'.
-- A proper list (TAG ATTRS . CHILDREN): TAG is a non-nil symbol
-  (lowercased; void tags omit the closing tag and ignore children),
+- A proper list (TAG ATTRS . CHILDREN): TAG is validated and lowercased
+  by `org-w3ctr--sexp2html-tag' (void tags ignore children),
   ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
   and CHILDREN are converted recursively.  For example,
   (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
 - Anything else (for example a vector): dropped as \"\".
 
-Signal `org-w3ctr-error' when a list is improper, its TAG is not a
-non-nil symbol, or its ATTRS is invalid."
+Signal `org-w3ctr-error' for an improper list or invalid TAG or ATTRS."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (pcase data
@@ -3396,8 +3402,9 @@ VALUE returns \"\" without reading or checking `org-w3ctr-allow-eval'.
 
 Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
 evaluation, or rendering error is re-signaled as `org-w3ctr-error'
-prefixed with CONTEXT and, when ELEMENT has a valid `:begin' position
-in the current buffer, its line number."
+prefixed with CONTEXT and the line number when available.  For an
+export block, use its opening line after any affiliated keywords.
+Otherwise use ELEMENT's `:begin' position in the current buffer."
   (declare (ftype (function (t string symbol string) string))
            (important-return-value t))
   (unless (memq type '(eval sexp))
@@ -3417,7 +3424,9 @@ in the current buffer, its line number."
        ;; `org-w3ctr--sexp2html') has a clean message already; do not
        ;; re-render it with its type name and quotes, as
        ;; `error-message-string' would.
-       (let ((beg (org-element-property :begin element))
+       (let ((beg (or (and (org-element-type-p element 'export-block)
+                           (org-element-property :post-affiliated element))
+                      (org-element-property :begin element)))
              (msg (if (eq (car err) 't-error)
                       (cadr err)
                     (error-message-string err))))

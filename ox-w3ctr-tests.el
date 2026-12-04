@@ -3220,7 +3220,12 @@ int a = 1;</code></p>\n</details>")
   "Tests for `org-w3ctr--sexp2html-tag'."
   ($l (t--sexp2html-tag 'div) "div")
   ($l (t--sexp2html-tag 'DIV) "div")
-  ;; anything but a non-nil symbol signals, message pinned on the first
+  ($l (t--sexp2html-tag 'H2) "h2")
+  ($l (t--sexp2html-tag 'my-card) "my-card")
+  ($e!l (t--sexp2html-tag :div)
+        '(org-w3ctr-error "Invalid S-expression tag: :div"))
+  (dolist (tag '(My\ Tag x/y x>y))
+    ($e! (t--sexp2html-tag tag) 'org-w3ctr-error))
   ($e!l (t--sexp2html-tag nil)
         '(org-w3ctr-error "Invalid S-expression tag: nil"))
   ($e! (t--sexp2html-tag 1.5) 'org-w3ctr-error)
@@ -3319,7 +3324,7 @@ Exhaustive over a small shape grammar: valid and invalid tags, every
 attribute-list shape, children of every accepted kind plus dropped and
 malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 -- fails the test."
-  (let ((tags '(t0 |My Tag| nil 1.5 "s"))
+  (let ((tags '(t0 My\ Tag nil 1.5 "s"))
         (attrs '(nil t () ((id a)) ((id "a b") (class c))
                      (open) [1] (a . b) ((a . b)) "s"))
         (children '("" "a&b<c" 42 foo
@@ -3495,10 +3500,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                 ($c "EMACS-LISP block at line 1: "
                     "End of file during parsing")))
     ($e!l (org-export-string-as
-           ($c "text\n#+begin_export lisp-data\n(broken\n"
+           ($c "#+name: example\n#+caption: Caption\n"
+               "#+begin_export lisp-data\n(broken\n"
                "#+end_export\n") 'w3ctr t)
           (list 'org-w3ctr-error
-                ($c "LISP-DATA block at line 2: "
+                ($c "LISP-DATA block at line 3: "
                     "End of file during parsing")))))
 
 ;;;; Export Snippet
