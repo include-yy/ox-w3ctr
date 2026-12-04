@@ -62,6 +62,8 @@
 ;;   (https://mimo.mi.com/)
 ;; - Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 4 Carbon
 ;;   (https://gemini.google.com/)
+;; - GPT 6.2 Astra, GPT 6.2 Sol (https://openai.com/)
+;; - Grok 4.7 (https://x.ai/)
 ;;
 ;; And to the coding agents that drove the workflow:
 ;; - OpenCode (https://opencode.ai/)
@@ -69,6 +71,8 @@
 ;; - Claude Code (https://claude.com/product/claude-code)
 ;; - DeepSeek Harness (https://www.deepseek.com/harness/)
 ;; - Antigravity (https://antigravity.google/)
+;; - Cursor (https://cursor.com/)
+;; - Codex (https://openai.com/codex/)
 ;;
 ;; Special thanks to Shikasar7 <cicalashi@gmail.com>, who pushed me down
 ;; the coding-agent rabbit hole and is therefore indirectly responsible
