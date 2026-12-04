@@ -355,8 +355,10 @@ valid WHATWG custom element name and the block exports as
 
 - `:handler'    function (ATTRS CONTENTS PARAMS INFO) returning the
                 complete HTML string; NAME needs no hyphen and may
-                override built-in types.  Incompatible with
-                `:transform' and `:template'.
+                override special block types such as note or section.
+                Org parses quote as a separate element type with its
+                own transcoder.  Incompatible with `:transform' and
+                `:template'.
 - `:transform'  function (CONTENTS PARAMS INFO) returning preprocessed
                 inner HTML for a custom element.
 - `:template'   raw HTML string inserted before a custom element's
@@ -2829,7 +2831,7 @@ case-sensitively.")
 
 Matches the `.note > a.self-link' and `.issue > a.self-link' rules in
 `assets/style.css'.  A block of one of these types emits a self-link
-when it carries an id (`#+name:' or explicit `:id').")
+when it carries an id and retains the class matching its type.")
 
 (defun t--special-block-builtin (special-block contents info)
   "Transcode SPECIAL-BLOCK as an HTML5 element or a <div>.
@@ -2841,27 +2843,29 @@ becomes a <div> with the type as its class.  With `#+attr__:' or
 `#+attr_html:' (even when empty), drop that default class and let the
 user control attributes.  Only named blocks get an automatic id; a
 block whose type is in `org-w3ctr--self-link-special-blocks' prepends a
-self-link anchor when it has an id."
+self-link anchor when it has an id and retains its type as a CSS class."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let* ((type (org-element-property :type special-block))
-         (attrs (t--element-attrs special-block info t)))
+  (let ((type (org-element-property :type special-block)))
     (if (member type t-html5-elements)
         (format "<%s%s>%s</%s>"
-                type attrs (t--prepend-newline contents) type)
-      (let* ((user-attrs-p
-              (or (org-element-property :attr__ special-block)
-                  (org-element-property :attr_html special-block)))
+                type (t--element-attrs special-block info t)
+                (t--prepend-newline contents) type)
+      (let* ((attrs (if (or (org-element-property :attr__ special-block)
+                            (org-element-property :attr_html special-block))
+                        (t--parse-element-attrs special-block)
+                      (list (cons "class" type))))
+             (html-attrs (t--format-ir-attrs attrs special-block info t))
+             (class (cdr (assoc "class" attrs)))
              (self-link
-              (if (member type t--self-link-special-blocks)
+              (if (and (member type t--self-link-special-blocks)
+                       (stringp class)
+                       (member type (split-string class "[ \t\n\f\r]+" t)))
                   (t--block-self-link
                    (t--element-id special-block info t)
                    (concat type " block"))
                 "")))
-        (format "<div%s%s>%s</div>"
-                attrs
-                (if user-attrs-p ""
-                  (format " class=\"%s\"" (t--encode-plain-text* type)))
+        (format "<div%s>%s</div>" html-attrs
                 (t--prepend-newline (concat self-link contents)))))))
 
 ;; See https://html.spec.whatwg.org/#valid-custom-element-name

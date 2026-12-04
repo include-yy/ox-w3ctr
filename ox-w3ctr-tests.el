@@ -2483,11 +2483,15 @@ int a = 1;</code></p>\n</details>")
            "<a class=\"self-link\" href=\"#n1\" "
            "aria-label=\"note block\"></a>\n"
            "<p>hello</p>\n</div>"))
-     ("#+attr_html: :id i1 :class issue\n#+begin_issue\nbug\n#+end_issue"
-      ,($c "<div id=\"i1\" class=\"issue\">\n"
+     ("#+attr__: (id i1) [compact issue]\n#+begin_issue\nbug\n#+end_issue"
+      ,($c "<div id=\"i1\" class=\"compact issue\">\n"
            "<a class=\"self-link\" href=\"#i1\" "
            "aria-label=\"issue block\"></a>\n"
            "<p>bug</p>\n</div>"))
+     ("#+attr_html: :id n\n#+begin_note\nhi\n#+end_note"
+      "<div id=\"n\">\n<p>hi</p>\n</div>")
+     ("#+name: n\n#+attr__: [footnote]\n#+begin_note\nhi\n#+end_note"
+      "<div id=\"n\" class=\"footnote\">\n<p>hi</p>\n</div>")
      ;; empty named note still formats cleanly
      ("#+name: n2\n#+begin_note\n#+end_note"
       ,($c "<div id=\"n2\" class=\"note\">\n"
