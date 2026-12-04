@@ -1246,16 +1246,25 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
   ;; Duplicate identical elements in the same INFO are disambiguated by salt.
   (let* ((p1 (t-get-element "same" 'paragraph))
          (p2 (t-get-element "same" 'paragraph))
+         (p3 (t-get-element "same" 'paragraph))
          (info (list :foo 1))
          (id1 (t--get-reference p1 info))
          (id2 (t--get-reference p2 info))
+         (id3 (t--get-reference p3 info))
+         (owners (cdr (t--pget info :html-reference-cache)))
          (key (t--reference-key p1)))
     ($nl id1 id2)
     ($l id1 (t--hash-reference key 0))
     ($l id2 (t--hash-reference key 1))
+    ;; The third element must skip both occupied ids.
+    ($l id3 (t--hash-reference key 2))
+    ($q (gethash id1 owners) p1)
+    ($q (gethash id2 owners) p2)
+    ($q (gethash id3 owners) p3)
     ;; Subsequent lookups stay cached.
     ($l (t--get-reference p1 info) id1)
-    ($l (t--get-reference p2 info) id2))
+    ($l (t--get-reference p2 info) id2)
+    ($l (t--get-reference p3 info) id3))
   ;; If an explicit element already owns the initial hash, salt avoids it.
   (let* ((p (t-get-element "collide" 'paragraph))
          (other (t-get-element "blocker" 'paragraph))
