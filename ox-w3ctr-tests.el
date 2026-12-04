@@ -1949,16 +1949,11 @@ int a = 1;</code></p>\n</details>")
       "<details><summary>test</summary></details>")
      ("#+caption:         \t\n:test:\n:end:"
       "<details><summary>test</summary></details>")))
-  ;; The name goes into <summary> verbatim, safe only while Org's
-  ;; drawer grammar (`org-drawer-regexp') admits word characters, `-'
-  ;; and `_' alone.  If Org ever widens that charset, these assertions
-  ;; go red and the name needs escaping.
-  (dolist (bad '("a&b" "<b>" "a\"b" "a'b" "a b"))
-    ($n (t-get-element (format ":%s:\nx\n:end:" bad) 'drawer)))
-  (dolist (ok '("a-b_9" "中文"))
-    ($l (org-element-property
-         :drawer-name (t-get-element (format ":%s:\nx\n:end:" ok) 'drawer))
-        ok)))
+  ;; Supply the name directly to exercise text escaping at the HTML boundary.
+  (let ((drawer (t-get-element ":test:\nx\n:end:" 'drawer)))
+    (org-element-put-property drawer :drawer-name "A & <B>")
+    ($l (t-drawer drawer nil nil)
+        "<details><summary>A &amp; &lt;B&gt;</summary></details>")))
 
 ;;;; Dynamic Block
 
@@ -1974,23 +1969,18 @@ int a = 1;</code></p>\n</details>")
 
 ;;;; Footnote
 
-(ert-deftest t--footnote-key ()
-  "Tests for `org-w3ctr--footnote-key'."
-  ($l (t--footnote-key "name" 3) "name")
-  ($l (t--footnote-key "1a" 3) "1a")
-  ($l (t--footnote-key "1" 3) 3)
-  ($l (t--footnote-key "42" 3) 3)
-  ($l (t--footnote-key "" 3) 3)
-  ($l (t--footnote-key nil 3) 3))
+(ert-deftest t--footnote-named-label ()
+  "Tests for `org-w3ctr--footnote-named-label'."
+  ($l (t--footnote-named-label "name") "name")
+  ($l (t--footnote-named-label "1a") "1a")
+  ($n (t--footnote-named-label "42"))
+  ($n (t--footnote-named-label ""))
+  ($n (t--footnote-named-label nil)))
 
 (ert-deftest t--footnote-id ()
   "Tests for `org-w3ctr--footnote-id'."
-  ($l (t--footnote-id "name" 3) "fn-name")
-  ($l (t--footnote-id "1a" 3) "fn-1a")
-  ($l (t--footnote-id "1" 3) "fn-3")
-  ($l (t--footnote-id "42" 3) "fn-3")
-  ($l (t--footnote-id "" 3) "fn-3")
-  ($l (t--footnote-id nil 3) "fn-3"))
+  ($l (t--footnote-id "name") "fn-name")
+  ($l (t--footnote-id 3) "fn-3"))
 
 (ert-deftest t--footnote-wrap ()
   "Tests for `org-w3ctr--footnote-wrap'."
@@ -2008,6 +1998,14 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t-footnote-reference ()
   "Tests for `org-w3ctr-footnote-reference'."
+  ;; A named reference with an empty separator needs neither tree lookup.
+  (let ((ref (t-get-element "A[fn:note]." 'footnote-reference))
+        (info '(:html-footnote-wrapper ("[" . "]") :html-footnote-separator "")))
+    (cl-letf (((symbol-function 'org-export-get-footnote-number)
+               (lambda (&rest _) (ert-fail "Unexpected footnote number lookup")))
+              ((symbol-function 'org-export-get-previous-element)
+               (lambda (&rest _) (ert-fail "Unexpected previous element lookup"))))
+      ($l (t-footnote-reference ref nil info) "[<a href=\"#fn-note\">note</a>]")))
   (t-check-element-values
    #'t-footnote-reference
    '(("A[fn:1].\n\n[fn:1] The definition." "[<a href=\"#fn-1\">1</a>]")

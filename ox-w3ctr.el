@@ -2493,12 +2493,10 @@ non-blank caption if present, or the drawer name otherwise.  Accept
 drawers get an automatic id."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  ;; The drawer name goes into <summary> verbatim: `org-drawer-regexp'
-  ;; restricts it to word characters, `-' and `_', so it cannot hold
-  ;; HTML-special characters.
   (let* ((caption (org-export-get-caption drawer))
          (summary (or (and caption (t--nw-p (org-export-data caption info)))
-                      (org-element-property :drawer-name drawer))))
+                      (t--encode-plain-text
+                       (org-element-property :drawer-name drawer)))))
     (format "<details%s><summary>%s</summary>%s</details>"
             (t--element-attrs drawer info t)
             summary
@@ -2533,20 +2531,19 @@ Return CONTENTS as is, or \"\" when nil."
 ;; footnotes), export succeeds because `org-export--footnote-reference-map'
 ;; tracks seen labels.  Report upstream to Org mode.
 
-(defun t--footnote-key (label n)
-  "Return the key of a footnote with LABEL and number N.
-A nil, empty, or purely numeric LABEL is ignored, so that `[fn:1]'
-and an anonymous footnote do not share a key."
-  (declare (ftype (function ((or null string) integer) (or string integer)))
+(defun t--footnote-named-label (label)
+  "Return LABEL if it contains a character other than an ASCII digit.
+Return nil for absent, empty, or numeric labels so the caller uses the
+exported footnote number."
+  (declare (ftype (function ((or null string)) (or null string)))
            (pure t) (important-return-value t))
-  (if (and label (not (string-match-p "\\`[0-9]*\\'" label)))
-      label n))
+  (and label (string-match-p "[^0-9]" label) label))
 
-(defun t--footnote-id (label n)
-  "Return the HTML id for a footnote with LABEL and number N."
-  (declare (ftype (function ((or null string) integer) string))
+(defun t--footnote-id (key)
+  "Return the HTML id for footnote KEY, a label or an export number."
+  (declare (ftype (function ((or string integer)) string))
            (pure t) (important-return-value t))
-  (format "fn-%s" (t--footnote-key label n)))
+  (format "fn-%s" key))
 
 (defun t--footnote-wrap (text info)
   "Wrap TEXT with `:html-footnote-wrapper' from INFO.
@@ -2573,16 +2570,17 @@ separated by `:html-footnote-separator'; wrapping uses
            (important-return-value t))
   (concat
    ;; Insert separator between two footnotes in a row.
-   (let ((prev (org-export-get-previous-element footnote-reference info)))
-     (when (and (org-element-type-p prev 'footnote-reference)
-                (zerop (org-element-property :post-blank prev)))
-       (t--pget info :html-footnote-separator)))
+   (when-let* ((sep (t--pget info :html-footnote-separator))
+               (_ (not (string-empty-p sep)))
+               (prev (org-export-get-previous-element footnote-reference info))
+               (_ (org-element-type-p prev 'footnote-reference))
+               (_ (zerop (org-element-property :post-blank prev))))
+     sep)
    (let* ((label (org-element-property :label footnote-reference))
-          (n (org-export-get-footnote-number footnote-reference info)))
+          (key (or (t--footnote-named-label label)
+                   (org-export-get-footnote-number footnote-reference info))))
      (t--footnote-wrap
-      (format "<a href=\"#%s\">%s</a>"
-              (t--footnote-id label n)
-              (t--footnote-key label n))
+      (format "<a href=\"#%s\">%s</a>" (t--footnote-id key) key)
       info))))
 
 (defun t--footnote-definition (definition info)
@@ -2594,10 +2592,11 @@ Return a string containing the <dt> and <dd> elements, with the label
 wrapped by `:html-footnote-wrapper' and the body trimmed."
   (declare (ftype (function (list list) string))
            (important-return-value t))
-  (pcase-let ((`(,n ,label ,def) definition))
+  (pcase-let* ((`(,n ,label ,def) definition)
+               (key (or (t--footnote-named-label label) n)))
     (format "<dt id=\"%s\">%s</dt>\n<dd>\n%s\n</dd>"
-            (t--register-id definition (t--footnote-id label n) info)
-            (t--footnote-wrap (t--footnote-key label n) info)
+            (t--register-id definition (t--footnote-id key) info)
+            (t--footnote-wrap key info)
             (t--trim (org-export-data def info)))))
 
 (defun t--footnote-section (info)
