@@ -2406,7 +2406,6 @@ int a = 1;</code></p>\n</details>")
   (t-check-element-values
    #'t-quote-block
    '(("#+begin_quote\n#+end_quote" "<blockquote></blockquote>")
-     ("#+BEGIN_QUOTE\n#+END_QUOTE" "<blockquote></blockquote>")
      ("#+begin_quote\n123\n#+end_quote"
       "<blockquote>\n<p>123</p>\n</blockquote>")
      ("#+attr__: [test]\n#+BEGIN_QUOTE\n456\n#+END_QUOTE"
@@ -2414,8 +2413,10 @@ int a = 1;</code></p>\n</details>")
      ("#+attr_html: :class test\n#+begin_quote\n456\n#+end_quote"
       "<blockquote class=\"test\">\n<p>456</p>\n</blockquote>")
      ("#+begin_quote\n\n\n#+end_quote" "<blockquote>\n\n</blockquote>")
-     ("#+begin_quote\n\n\n\n\n\n\n\n\n\n#+end_quote"
-      "<blockquote>\n\n</blockquote>")
+     ("#+name: excerpt\n#+attr_html: :cite https://example.org/?a=1&b=2\n\
+#+begin_quote\nFirst *claim*.\n\n- second\n#+end_quote"
+      "<blockquote id=\"excerpt\" cite=\"https://example.org/?a=1&amp;b=2\">\n\
+<p>First <b>claim</b>.</p>\n\n<ul>\n<li>second</li>\n</ul>\n</blockquote>")
      ;; captions are dropped
      ("#+caption: A quote\n#+begin_quote\n456\n#+end_quote"
       "<blockquote>\n<p>456</p>\n</blockquote>")
