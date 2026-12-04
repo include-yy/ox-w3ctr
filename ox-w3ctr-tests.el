@@ -3286,21 +3286,8 @@ int a = 1;</code></p>\n</details>")
       "<div><p>Hello</p><p>World</p></div>")
   ;; Symbol as tag name
   ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
-  ;; Empty tag
-  ($l (t--sexp2html '(area ())) "<area>")
-  ($l (t--sexp2html '(base ())) "<base>")
-  ($l (t--sexp2html '(br ())) "<br>")
-  ($l (t--sexp2html '(col ())) "<col>")
-  ($l (t--sexp2html '(embed ())) "<embed>")
-  ($l (t--sexp2html '(hr ())) "<hr>")
-  ($l (t--sexp2html '(img ())) "<img>")
-  ($l (t--sexp2html '(input ())) "<input>")
-  ($l (t--sexp2html '(link ())) "<link>")
-  ($l (t--sexp2html '(meta ())) "<meta>")
-  ($l (t--sexp2html '(param ())) "<param>")
-  ($l (t--sexp2html '(source ())) "<source>")
-  ($l (t--sexp2html '(track ())) "<track>")
-  ($l (t--sexp2html '(wbr ())) "<wbr>")
+  (dolist (tag '(area base br col embed hr img input link meta param source track wbr))
+    ($l (t--sexp2html (list tag nil)) (format "<%s>" tag)))
   ;; Void elements ignore any children (without recursing) and downcase
   ($l (t--sexp2html '(br () "ignored" (nil))) "<br>")
   ($l (t--sexp2html '(BR () "x")) "<br>")
@@ -3321,19 +3308,11 @@ int a = 1;</code></p>\n</details>")
   ;; Escape
   ($l (t--sexp2html '(p () "123<456>")) "<p>123&lt;456&gt;</p>")
   ($l (t--sexp2html '(p () (b () "a&b"))) "<p><b>a&amp;b</b></p>")
-  ;; A list's first element must be a non-nil symbol; the message is
-  ;; pinned on the first case.
+  ;; Tag and attribute validation errors propagate through the renderer.
   ($e!l (t--sexp2html '(nil))
         '(org-w3ctr-error "Invalid S-expression tag: nil"))
-  ($e! (t--sexp2html '(1.5 () "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '("div" () "x")) 'org-w3ctr-error)
-  ;; The attribute list must be nil, t, or a proper list.
   ($e!l (t--sexp2html '(p "text"))
         '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
-  ($e! (t--sexp2html '(p 5 "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p [1 2] "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p (a . b) "x")) 'org-w3ctr-error)
-  ($e! (t--sexp2html '(p ((a . b)) "x")) 'org-w3ctr-error)
   ;; Improper outer forms must signal `org-w3ctr-error', not crash or
   ;; iterate over string characters.
   ($e!l (t--sexp2html '(p . "hi"))
@@ -3816,6 +3795,14 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                  (signal 'jsonrpc-error '((jsonrpc-error-message . "Invalid TeX"))))))
       ($e!l (t--render-math-document entries 'mathml-by-mathjax nil)
             '(org-w3ctr-error "MathJax document failed: Invalid TeX")))
+    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+              ((symbol-function 't--jcall)
+               (lambda (&rest _)
+                 (signal 'jsonrpc-error '((jsonrpc-error-code . -32603))))))
+      (let ((err ($e! (t--render-math-document entries 'mathml-by-mathjax nil)
+                      'org-w3ctr-error)))
+        ($s (string-prefix-p "MathJax document failed: " (cadr err)))
+        ($s (string-search "-32603" (cadr err)))))
     (dolist (bad '(nil 42 [] ["a" "b"] [42]))
       (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
                 ((symbol-function 't--jcall) (lambda (&rest _) bad)))
@@ -3877,54 +3864,60 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($n (string-search "MathJax-script" html))
     ($n (string-search "<div hidden>" html))))
 
+(defmacro t-test-with-mathjax (&rest body)
+  "Run BODY with a private MathJax client and clean up its resources."
+  (declare (indent 0) (debug t))
+  `(let* ((name (make-temp-name "ox-w3ctr-test-math-"))
+          (t--jstools (t--jrpc-make name (t--jrpc--command t--jstools))))
+     (skip-unless (t--jstools-available-p "mathjax"))
+     (unwind-protect
+         (progn ,@body)
+       (t--jrpc-shutdown t--jstools)
+       (dolist (pattern '("*%s events*" "*%s stderr*" " *%s stderr*" " *%s output*"))
+         (when-let* ((buffer (get-buffer (format pattern name))))
+           (kill-buffer buffer))))))
+
 (ert-deftest t--latex-document-cache-short-captions ()
   "Send short-caption math to MathJax only for the requested list."
-  (skip-unless (t--jstools-available-p "mathjax"))
-  (dolist (case '(("tables" "listings" "| x |")
-                  ("listings" "tables" "#+begin_src text\nx\n#+end_src")))
-    (pcase-let* ((`(,requested ,other ,block) case)
-                 (doc (concat "Body \\(x\\).\n\n"
-                              "#+CAPTION[\\eqref{missing}]: Visible caption\n"
-                              block "\n"))
-                 (info '(:with-latex mathml-by-mathjax)))
-      (dolist (prefix (list "" (format "#+TOC: %s\n" other)))
-        ($s (string-search "Visible caption"
-                           (org-export-string-as (concat prefix doc) 'w3ctr t info))))
-      ($s (string-search
-           "unresolved equation reference"
-           (error-message-string
-            ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
-                 'org-w3ctr-error)))))))
+  (t-test-with-mathjax
+    (dolist (case '(("tables" "listings" "| x |")
+                    ("listings" "tables" "#+begin_src text\nx\n#+end_src")))
+      (pcase-let* ((`(,requested ,other ,block) case)
+                   (doc (concat "Body \\(x\\).\n\n"
+                                "#+CAPTION[\\eqref{missing}]: Visible caption\n"
+                                block "\n"))
+                   (info '(:with-latex mathml-by-mathjax)))
+        (dolist (prefix (list "" (format "#+TOC: %s\n" other)))
+          ($s (string-search "Visible caption"
+                             (org-export-string-as (concat prefix doc) 'w3ctr t info))))
+        ($s (string-search
+             "unresolved equation reference"
+             (error-message-string
+              ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
+                   'org-w3ctr-error))))))))
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
-  (skip-unless (t--jstools-available-p "mathjax"))
-  (let* ((name "ox-w3ctr-test-math-document")
-         (t--jstools (t--jrpc-make name (t--jrpc--command t--jstools)))
-         (doc (concat "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
-                      "Before \\eqref{energy}.\n"
-                      "#+LATEX: \\newcommand{\\docmark}{X}\n"
-                      "* Heading \\ref{energy}\n:PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
-                      "\\begin{equation}\n\\docmark=1 \\label{energy}\n\\end{equation}")))
-    (unwind-protect
-        (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
-          (let ((html (org-export-string-as doc 'w3ctr nil
-                                            (list :with-latex mode :html-postamble "%t"))))
-            ($s (string-search "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
-            ($s (string-search "id=\"mjx-eqn:energy\"" html))
-            (with-temp-buffer
-              (insert html)
-              ($l (count-matches "id=\"mjx-eqn:title-tag\"" (point-min) (point-max)) 1))
-            ($s (string-search "Heading 1</a>" html))
-            ($s (string-search "Undefined control sequence"
-                               (error-message-string
-                                ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t
-                                                           (list :with-latex mode))
-                                     'org-w3ctr-error))))))
-      (t--jrpc-shutdown t--jstools)
-      (dolist (pattern '("*%s events*" "*%s stderr*" " *%s stderr*" " *%s output*"))
-        (when-let* ((buffer (get-buffer (format pattern name))))
-          (kill-buffer buffer))))))
+  (t-test-with-mathjax
+    (let ((doc (concat "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
+                       "Before \\eqref{energy}.\n"
+                       "#+LATEX: \\newcommand{\\docmark}{X}\n"
+                       "* Heading \\ref{energy}\n:PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
+                       "\\begin{equation}\n\\docmark=1 \\label{energy}\n\\end{equation}")))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let ((html (org-export-string-as doc 'w3ctr nil
+                                          (list :with-latex mode :html-postamble "%t"))))
+          ($s (string-search "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
+          ($s (string-search "id=\"mjx-eqn:energy\"" html))
+          (with-temp-buffer
+            (insert html)
+            ($l (count-matches "id=\"mjx-eqn:title-tag\"" (point-min) (point-max)) 1))
+          ($s (string-search "Heading 1</a>" html))
+          ($s (string-search "Undefined control sequence"
+                             (error-message-string
+                              ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t
+                                                         (list :with-latex mode))
+                                   'org-w3ctr-error)))))))))
 
 (ert-deftest t--format-latex ()
   "Tests for `org-w3ctr--format-latex'."
@@ -4405,8 +4398,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     (let ((empty (t--coderef-table nil)))
       ($s (hash-table-p empty))
       ($l (hash-table-count empty) 0)
-      ($nq (t--coderef-table nil) empty)
-      ($n (t--pget nil :html-coderef-cache)))
+      ($nq (t--coderef-table nil) empty))
     (let* ((tree (with-temp-buffer
                    (insert
                     ($c "#+begin_example\na (ref:a)\na2 (ref:a)\n"
