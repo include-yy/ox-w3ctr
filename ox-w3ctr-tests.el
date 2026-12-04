@@ -3076,6 +3076,24 @@ int a = 1;</code></p>\n</details>")
     ;; a rule-only table emits no <colgroup>
     ($l (specs "|---|") "")))
 
+(ert-deftest t--table.el-table-merged-cell ()
+  "A merged table.el cell keeps its text and span through Org export."
+  (skip-unless (libxml-available-p))
+  (let* ((source (string-join '("+-----+-----+"
+                                "| Both      |"
+                                "+-----+-----+"
+                                "| A   | B   |"
+                                "+-----+-----+") "\n"))
+         (tree (with-temp-buffer
+                 (insert (org-export-string-as source 'w3ctr t))
+                 (libxml-parse-html-region (point-min) (point-max)))))
+    (cl-flet ((cell-data (cell)
+                (list (string-trim (dom-text cell) "[ \t\r\n\u00a0]+" "[ \t\r\n\u00a0]+")
+                      (dom-attr cell 'colspan))))
+      ($l (mapcar (lambda (row) (mapcar #'cell-data (dom-non-text-children row)))
+                  (dom-by-tag tree 'tr))
+          '((("Both" "2")) (("A" nil) ("B" nil)))))))
+
 (ert-deftest t-table-cell ()
   "Tests for `org-w3ctr-table-cell'."
   (cl-flet ((cell (doc n contents &optional info)

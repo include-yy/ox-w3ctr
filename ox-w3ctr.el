@@ -3211,9 +3211,6 @@ and no other per-column attribute is expressible in Org."
         (setq n 0)))
     (mapconcat #'identity (nreverse out) "")))
 
-;; Deliberately not unit-tested: the markup is produced by
-;; `table-generate-source', not here, and the path needs a real table.el
-;; table to exercise.
 (defun t--table.el-table (table _info)
   "Format a table.el TABLE into HTML, or return nil.
 INFO is the info plist.

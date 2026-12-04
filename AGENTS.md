@@ -193,9 +193,7 @@ cd jstools && npm test
   and may explain in the docstring.
 - **Stability.**  All major parts of `ox-w3ctr.el` are stable and carry
   unit, source-scanning and property tests — touch them only for a
-  concrete reason, with a test, never as a drive-by.  The one deliberate
-  test gap (`org-w3ctr--table.el-table`, whose markup comes from
-  `table-generate-source`) is annotated in the source.
+  concrete reason, with a test, never as a drive-by.
 
 ### Workflow & verification
 
