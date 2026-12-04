@@ -5410,13 +5410,12 @@ time so callers may store `:html-fontify-state' in it."
         (push (symbol-value (nth 3 option)) plist)))
     (nreverse plist)))
 
-;; Pipeline: chain-for -> check-options -> dispatch -> merge -> render.
 (defun t--fontify-code (code lang info element &optional numbered)
   "Fontify CODE for LANG under INFO and ELEMENT, returning (ENGINE . HTML).
 
 Internal workhorse for `org-w3ctr-fontify-code', `org-w3ctr-src-block',
-and `org-w3ctr-inline-src-block'.  ENGINE is the symbol name of the
-engine that produced the tokens (for example `font-lock', `client', or
+and `org-w3ctr-inline-src-block'.  ENGINE is the symbol that identifies
+the engine that produced the tokens (for example `font-lock', `client', or
 `plain'), and HTML is the rendered inner markup.  When NUMBERED is
 non-nil, wrap each line in `<span class=\"line\">' via
 `org-w3ctr--fontify-render-lines' and signal `org-w3ctr-error' if the
@@ -5438,10 +5437,9 @@ non-nil, wrap each line in `<span class=\"line\">' via
         (when (and numbered (eq (car res) 'client))
           (t-error
            "Line numbers are not supported with the `client' fontify engine"))
-        (cons (car res)
-              (if numbered
-                  (t--fontify-render-lines (t--fontify-merge (cdr res)))
-                (t--fontify-render (t--fontify-merge (cdr res))))))))))
+        (let ((tokens (t--fontify-merge (cdr res))))
+          (cons (car res) (if numbered (t--fontify-render-lines tokens)
+                            (t--fontify-render tokens)))))))))
 
 (defun t-fontify-code (code lang &optional info element)
   "Return CODE fontified for LANG as bare HTML without a <code> tag.
@@ -5451,15 +5449,18 @@ result mixes HTML-escaped plain text with <span class=\"tok-SLUG\">
 or inline <span style=\"...\"> runs; callers wrap it in <code> as
 appropriate.
 
-INFO is the info plist; when nil, the current values of the
-`org-w3ctr-fontify-*' options are used.  ELEMENT, when non-nil, is
-the source block or inline source block: its `:fontify' header
-argument overrides the method and its line appears in messages.
+With nil INFO, use the current values of the `org-w3ctr-fontify-*'
+options.  Otherwise INFO supplies the export's fontify settings in
+full.  ELEMENT, when non-nil, is the source block or inline source
+block: its `:fontify' header argument overrides the method and its
+line appears in messages.
 
 An empty CODE or a nil LANG is only HTML-escaped, while options and
 the method are still checked.  Signal `org-w3ctr-error' on invalid
-options or methods, or when an engine fails or declines a language
-under policy `error'."
+options or methods.  A failed or unavailable engine follows
+`:html-fontify-on-error'.  A decline tries the next engine.  When
+every available engine tried before `plain' declines, and at least
+one was tried, `:html-fontify-unknown-language' applies."
   (declare (ftype (function (string (or null string) &optional list t)
                             string))
            (important-return-value t))
@@ -5523,11 +5524,10 @@ unless the author supplies attributes.  A block highlighted by the
   "Transcode an INLINE-SRC-BLOCK object from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
-Return a single <code class=\"language-LANG\"> element (or bare
-<code> when `:language' is nil, with no nesting), with the code, a
-missing `:value' defaulting to \"\", fontified bare by
-`org-w3ctr-fontify-code'.  Add `data-fontify=\"client\"' when the
-`client' engine handled the block."
+Wrap the HTML from `org-w3ctr--fontify-code' in a single <code>
+element.  Add class=\"language-LANG\" when the block has a language
+and data-fontify=\"client\" when the client engine handled it.
+A missing `:value' gives an empty body."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language inline-src-block))

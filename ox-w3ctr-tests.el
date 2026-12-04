@@ -3864,12 +3864,12 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($n (string-search "MathJax-script" html))
     ($n (string-search "<div hidden>" html))))
 
-(defmacro t-test-with-mathjax (&rest body)
-  "Run BODY with a private MathJax client and clean up its resources."
-  (declare (indent 0) (debug t))
-  `(let* ((name (make-temp-name "ox-w3ctr-test-math-"))
+(defmacro t-test-with-jstools (package &rest body)
+  "Run BODY with a private jstools client for PACKAGE and clean it up."
+  (declare (indent 1) (debug (form body)))
+  `(let* ((name (make-temp-name "ox-w3ctr-test-jstools-"))
           (t--jstools (t--jrpc-make name (t--jrpc--command t--jstools))))
-     (skip-unless (t--jstools-available-p "mathjax"))
+     (skip-unless (t--jstools-available-p ,package))
      (unwind-protect
          (progn ,@body)
        (t--jrpc-shutdown t--jstools)
@@ -3879,7 +3879,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 (ert-deftest t--latex-document-cache-short-captions ()
   "Send short-caption math to MathJax only for the requested list."
-  (t-test-with-mathjax
+  (t-test-with-jstools "mathjax"
     (dolist (case '(("tables" "listings" "| x |")
                     ("listings" "tables" "#+begin_src text\nx\n#+end_src")))
       (pcase-let* ((`(,requested ,other ,block) case)
@@ -3898,7 +3898,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
-  (t-test-with-mathjax
+  (t-test-with-jstools "mathjax"
     (let ((doc (concat "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
                        "Before \\eqref{energy}.\n"
                        "#+LATEX: \\newcommand{\\docmark}{X}\n"
@@ -4659,23 +4659,25 @@ fresh: the code under test may store its state in it."
     ($s (cl-every #'stringp slugs))
     ($l (length slugs) (length (delete-dups (copy-sequence slugs))))
     ($s (member "k" slugs))
-    ($s (member "op" slugs))
-    ;; Drift check: every default slug has its `.tok-SLUG' rule in the
-    ;; shipped stylesheet, and every `.tok-' rule there belongs to a slug.
-    (let ((css (file-name-concat t--dir "assets" "style.css")))
-      (skip-unless (file-readable-p css))
-      (with-temp-buffer
-        (insert-file-contents css)
-        (let ((case-fold-search nil)
-              rules)
-          (while (re-search-forward "^\\.tok-\\([a-z][a-z0-9-]*\\) {" nil t)
-            (push (match-string 1) rules))
-          ($l (sort (copy-sequence slugs) #'string<)
-              (sort (delete-dups rules) #'string<))))))
+    ($s (member "op" slugs)))
   ;; Extra faces may bring new slugs.
   ($s (member "zz" (t--fontify-slugs
                     (t-test-fontify-info :html-fontify-extra-faces
                                          '((foo . "zz")))))))
+
+(ert-deftest t--fontify-slugs-stylesheet ()
+  "The shipped stylesheet has rules for exactly the default token slugs."
+  (let ((css (file-name-concat t--dir "assets" "style.css"))
+        (slugs (t--fontify-slugs (t-test-fontify-info))))
+    (skip-unless (file-readable-p css))
+    (with-temp-buffer
+      (insert-file-contents css)
+      (let ((case-fold-search nil)
+            rules)
+        (while (re-search-forward "^\\.tok-\\([a-z][a-z0-9-]*\\) {" nil t)
+          (push (match-string 1) rules))
+        ($l (sort (copy-sequence slugs) #'string<)
+            (sort (delete-dups rules) #'string<))))))
 
 (ert-deftest t--fontify-slugs-cache ()
   "Slugs list is cached in an existing fontify state and invalidated on change."
@@ -4971,20 +4973,23 @@ fresh: the code under test may store its state in it."
           '(user-error "No export has fontified code yet")))
   (let ((t--fontify-last-state (make-hash-table :test #'equal)))
     (t--fontify-note t--fontify-last-state 'engine 'font-lock)
-    (unwind-protect
-        (save-window-excursion
-          (t-show-fontify-report)
-          ;; A second run replaces the read-only text of the first.
-          (t--fontify-note t--fontify-last-state 'decline 'shiki)
-          (t-show-fontify-report)
-          (with-current-buffer "*ox-w3ctr fontify report*"
-            ($l (buffer-string)
-                (t--fontify-report-text t--fontify-last-state))
+    (with-temp-buffer
+      (let ((report (current-buffer))
+            (create (symbol-function 'get-buffer-create)))
+        (cl-letf (((symbol-function 'get-buffer-create)
+                   (lambda (name &optional inhibit-hooks)
+                     (if (equal name "*ox-w3ctr fontify report*") report
+                       (funcall create name inhibit-hooks)))))
+          (save-window-excursion
+            (t-show-fontify-report)
+            ;; A second run replaces the read-only text of the first.
+            (t--fontify-note t--fontify-last-state 'decline 'shiki)
+            (t-show-fontify-report)
+            ($q (current-buffer) report)
+            ($l (buffer-string) (t--fontify-report-text t--fontify-last-state))
             ($s (derived-mode-p 'special-mode))
             ($s buffer-read-only)
-            ($l (point) (point-min))))
-      (when-let* ((buf (get-buffer "*ox-w3ctr fontify report*")))
-        (kill-buffer buf)))))
+            ($l (point) (point-min))))))))
 
 ;;;; Fontify stylesheet
 
@@ -5883,36 +5888,24 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--shiki-tokens-live ()
   "The shiki engine against the real Node helper."
-  (skip-unless (t--shiki-available-p nil))
-  (let* ((t--fontify-last-state nil)
-         (name (t--jrpc--name t--jstools))
-         (conn (t--jrpc--conn t--jstools))
-         (was-running (and conn (jsonrpc-running-p conn))))
-    (unwind-protect
-        (let* ((info (t-test-fontify-info
-                      ;; font-lock must decline YAML whatever is installed.
-                      :html-fontify-lang-alist '(("yaml" :font-lock nil))))
-               (code "def f(x):\r\n    return x + 1  # c\n")
-               (tokens (t--shiki-tokens code "python" info)))
-          ($l (mapconcat #'cdr tokens) code)
-          ($s (member '("k" . "def") tokens))
-          ($s (member '("op" . "+") tokens))
-          ($q (t--fontify-check-tokens tokens code 'shiki info) tokens)
-          ($q (t--shiki-tokens "x" "no-such-lang" info) :decline)
-          ;; Through the dispatcher: font-lock declines YAML, shiki takes it.
-          (let ((result (t--fontify-dispatch "a: 1\n" "yaml"
-                                             '(font-lock shiki plain)
-                                             info nil)))
-            ($q (car result) 'shiki)
-            ($s (member '("n" . "1") (cdr result)))))
-      ;; A helper this test started is stopped, with its buffers.
-      (unless was-running
-        (t--jrpc-shutdown t--jstools)
-        (dolist (b (list (format "*%s events*" name)
-                         (format "*%s stderr*" name)
-                         (format " *%s stderr*" name)
-                         (format " *%s output*" name)))
-          (when (get-buffer b) (kill-buffer b)))))))
+  (t-test-with-jstools "shiki"
+    (let* ((t--fontify-last-state nil)
+           (info (t-test-fontify-info
+                  ;; Ensure font-lock declines YAML on every machine.
+                  :html-fontify-lang-alist '(("yaml" :font-lock nil))))
+           (code "def f(x):\r\n    return x + 1  # c\n")
+           (tokens (t--shiki-tokens code "python" info)))
+      ($l (mapconcat #'cdr tokens) code)
+      ($s (member '("k" . "def") tokens))
+      ($s (member '("op" . "+") tokens))
+      ($q (t--fontify-check-tokens tokens code 'shiki info) tokens)
+      ($q (t--shiki-tokens "x" "no-such-lang" info) :decline)
+      ;; Through the dispatcher: font-lock declines YAML, shiki takes it.
+      (let ((result (t--fontify-dispatch "a: 1\n" "yaml"
+                                         '(font-lock shiki plain)
+                                         info nil)))
+        ($q (car result) 'shiki)
+        ($s (member '("n" . "1") (cdr result)))))))
 
 ;;;; Fontify dispatcher
 
@@ -6361,22 +6354,20 @@ COUNTER, a cons cell, has its car incremented on every call."
         (dolist (on-error '(error warn silent))
           (dolist (unknown '(error warn plain))
             (setq cases (1+ cases))
-            (let ((winner nil) (warned 0) (signaled nil) (tried 0)
-                  (declines 0))
+            (let ((winner nil) (warned 0) (signaled nil)
+                  (available (remq 'unavailable (list ba bb))))
               ;; The model.
               (catch 'done
                 (dolist (step (list (cons 'a ba) (cons 'b bb)))
-                  (unless (eq (cdr step) 'unavailable)
-                    (setq tried (1+ tried)))
                   (pcase (cdr step)
                     ('tokens (setq winner (car step)) (throw 'done nil))
-                    ('decline (setq declines (1+ declines)))
+                    ('decline nil)
                     (_ (pcase on-error
                          ('error (setq signaled t) (throw 'done nil))
                          ('warn (setq warned (1+ warned))))))))
               (unless (or winner signaled)
                 (setq winner 'plain)
-                (when (and (> tried 0) (= tried declines))
+                (when (and available (seq-every-p (lambda (b) (eq b 'decline)) available))
                   (pcase unknown
                     ('error (setq signaled t))
                     ('warn (setq warned (1+ warned))))))
