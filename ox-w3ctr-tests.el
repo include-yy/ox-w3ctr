@@ -3343,6 +3343,19 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
               (stringp (t--sexp2html bad))
             (org-w3ctr-error t))))))
 
+(ert-deftest t--node-line-number ()
+  "Tests for `org-w3ctr--node-line-number'."
+  (with-temp-buffer
+    (org-mode)
+    (insert "First\nSecond")
+    (let ((node (t-parse1 'paragraph)))
+      ($l (t--node-line-number node (point-min)) 1)
+      ($l (t--node-line-number node (point-max)) 2)
+      (dolist (pos (list nil 0 (1+ (point-max))))
+        ($n (t--node-line-number node pos)))
+      (with-temp-buffer
+        ($n (t--node-line-number node (point-min)))))))
+
 (ert-deftest t--eval-lisp ()
   "Tests for `org-w3ctr--eval-lisp'."
   (with-temp-buffer
@@ -3545,7 +3558,15 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l (t-export-snippet '(export-snippet (:back-end html :value "x")) nil nil)
         "")
     ($l (t-export-snippet '(export-snippet (:back-end "h")) nil nil) "")
-    ;; Error handling: malformed Lisp signals `org-w3ctr-error' with line.
+    ;; Title snippets have positions relative to the title text.
+    (dolist (backend '("e" "d"))
+      ($e!l (org-export-string-as
+             (format "\n\n\n\n#+TITLE: T @@%s:(broken@@\n\nBody." backend)
+             'w3ctr)
+            (list 'org-w3ctr-error
+                  (format "@@%s snippet: End of file during parsing"
+                          backend))))
+    ;; Body snippets report their source line.
     ($e!l (org-export-string-as "@@e:(broken@@" 'w3ctr t)
           (list 'org-w3ctr-error
                 "@@e snippet at line 1: End of file during parsing"))

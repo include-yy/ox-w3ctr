@@ -3384,6 +3384,18 @@ Signal `org-w3ctr-error' for an improper list or invalid TAG or ATTRS."
                  (mapconcat #'t--sexp2html (cddr data)) tag))))
     (_ "")))
 
+(defun t--node-line-number (node pos)
+  "Return the line number of NODE's position POS in the current buffer.
+Return nil if NODE belongs to another buffer or POS is not an
+accessible integer position.  Org parses keyword values in a
+separate buffer."
+  (declare (ftype (function (t t) (or null integer)))
+           (important-return-value t))
+  (and (integerp pos)
+       (eq (org-element-property :buffer node) (current-buffer))
+       (<= (point-min) pos (point-max))
+       (line-number-at-pos pos)))
+
 ;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
 ;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
 ;; #+E:/#+D: keywords.
@@ -3404,7 +3416,8 @@ Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
 evaluation, or rendering error is re-signaled as `org-w3ctr-error'
 prefixed with CONTEXT and the line number when available.  For export
 blocks and keywords, report the line after any affiliated keywords.
-Otherwise use ELEMENT's `:begin' position in the current buffer."
+Otherwise use ELEMENT's `:begin'.  Omit the line number for positions
+outside the current buffer."
   (declare (ftype (function (t string symbol string) string))
            (important-return-value t))
   (unless (memq type '(eval sexp))
@@ -3430,9 +3443,8 @@ Otherwise use ELEMENT's `:begin' position in the current buffer."
              (msg (if (eq (car err) 't-error)
                       (cadr err)
                     (error-message-string err))))
-         (if (and (integerp beg) (<= (point-min) beg (point-max)))
-             (t-error "%s at line %d: %s"
-                      context (line-number-at-pos beg) msg)
+         (if-let* ((line (t--node-line-number element beg)))
+             (t-error "%s at line %d: %s" context line msg)
            (t-error "%s: %s" context msg)))))))
 
 ;; See (info "(org)Quoting HTML tags")
@@ -3698,15 +3710,11 @@ treats other non-blank, delimiter-less input as a display environment."
 The plist holds `:tex', the JSON flags `:display' and `:reference',
 and `:line', the source line number or nil when unavailable."
   (declare (ftype (function (string symbol t) list)) (important-return-value t))
-  (let ((beg (and node (org-element-property :begin node))))
-    (list :tex tex
-          :display (if (eq kind 'display) t :json-false)
-          :reference (if (eq kind 'reference) t :json-false)
-          ;; Org parses keyword values in a separate buffer.
-          :line (and (integerp beg)
-                     (eq (org-element-property :buffer node) (current-buffer))
-                     (<= (point-min) beg (point-max))
-                     (line-number-at-pos beg)))))
+  (list :tex tex
+        :display (if (eq kind 'display) t :json-false)
+        :reference (if (eq kind 'reference) t :json-false)
+        :line (and node (t--node-line-number
+                         node (org-element-property :begin node)))))
 
 (defun t--latex-metadata (info)
   "Return the metadata to scan for math in export INFO, in reading order.
