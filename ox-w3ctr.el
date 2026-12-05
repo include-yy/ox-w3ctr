@@ -405,7 +405,8 @@ are unaffected).  Because this runs arbitrary code, keep it nil for
 untrusted documents and bind it around trusted exports instead.  It
 is deliberately not a file option."
   :group 'org-export-w3ctr
-  :type 'boolean)
+  :type 'boolean
+  :risky t)
 
 ;;;; LaTeX
 (defcustom t-with-latex 'mathjax
@@ -3419,7 +3420,10 @@ outside the current buffer."
            (unless t-allow-eval
              (t-error (concat "Lisp evaluation is disabled; "
                               "set `org-w3ctr-allow-eval' to enable it")))
-           (or (t--2str (eval (read value) t)) ""))
+           (or (t--2str (save-excursion
+                          (save-restriction
+                            (eval (read value) t))))
+               ""))
           ('sexp
            (t--sexp2html (read value))))
       (error
@@ -3774,14 +3778,16 @@ belongs to the TOC.  Footnote bodies are separate roots."
             ((org-element-type-p node math) (list node))
             ((org-element-type-p node 'headline)
              (append (org-element-map (org-element-property :title node)
-                         math #'identity info)
+                         math #'identity info nil
+                         '(footnote-definition footnote-reference))
                      (t--latex-nodes (org-element-contents node) info)))
             ((and (org-element-property :caption node)
                   (not (eq (org-element-property :type node) 'table.el))
                   (or (not (org-element-type-p node 'paragraph))
                       (t-standalone-image-p node info)))
              (org-element-map (org-export-get-caption node)
-                 math #'identity info))))
+                 math #'identity info nil
+                 '(footnote-definition footnote-reference)))))
          info nil '(headline footnote-definition footnote-reference))))))
 
 (defun t--latex-document-entries (info)
@@ -3906,6 +3912,23 @@ first id for each number."
   "Match a comment opener, a CDATA opener, or a complete start tag.
 Group 1 holds the tag name.  A quoted attribute value may contain >.")
 
+(defun t--skip-html-opaque (token)
+  "Advance point past the literal contents of opaque HTML TOKEN.
+
+TOKEN is a lowercased comment opener, CDATA opener, or start-tag name
+matched by `org-w3ctr--latex-markup-regexp', with point right after the
+match.  Do nothing for ordinary tags or self-closing opaque tags."
+  (declare (ftype (function (string) t)))
+  (let ((case-fold-search t))
+    (pcase token
+      ("<!--" (search-forward "-->" nil 'move))
+      ("<![cdata[" (search-forward "]]>" nil 'move))
+      ((or "script" "style" "textarea" "title" "iframe"
+           "xmp" "noembed" "noframes")
+       (unless (eq (char-before (1- (point))) ?/)
+         (re-search-forward
+          (concat "</" token "[ \t\r\n\f]*>") nil 'move))))))
+
 (defun t--latex-equation-targets (html action &optional numbers)
   "Return HTML with ACTION applied to equation targets in document order.
 
@@ -3943,14 +3966,7 @@ Finalization only changes tags with a data-org-eqtarget attribute."
                     (delete-region beg end)
                     (insert replacement))))
               ;; Skip literal contents before scanning the next tag.
-              (pcase token
-                ("<!--" (search-forward "-->" nil 'move))
-                ("<![cdata[" (search-forward "]]>" nil 'move))
-                ((or "script" "style" "textarea" "title" "iframe"
-                     "xmp" "noembed" "noframes")
-                 (unless (eq (char-before (1- (point))) ?/)
-                   (re-search-forward
-                    (concat "</" token "[ \t\r\n\f]*>") nil 'move)))))))
+              (t--skip-html-opaque token))))
         (buffer-string)))))
 
 (defun t--latex-document-cache (info)
@@ -6356,14 +6372,13 @@ Every other name passes, including the historical ones."
   (declare (ftype (function (list t) list))
            (important-return-value t))
   (when-let* ((entry (assoc "src" attrs)))
-    (let ((beg (org-element-property :begin element)))
+    (let* ((beg (org-element-property :begin element))
+           (line (t--node-line-number element beg)))
       (t-error
        (concat "Image attribute :src (%S) is not allowed%s; "
                "the link sets the image URL, so write another link instead")
        (cdr entry)
-       (if (and (integerp beg) (<= (point-min) beg (point-max)))
-           (format " at line %d" (line-number-at-pos beg))
-         ""))))
+       (if line (format " at line %d" line) ""))))
   attrs)
 
 (defun t--standalone-img-attrs (paragraph)
@@ -6480,15 +6495,16 @@ when nil) if the target was not exported."
 (defun t--link-to-headline (destination desc info)
   "Transcode a link to headline DESTINATION.
 
-DESC is the link description, or nil; when nil, use DESTINATION's
-exported title.  INFO is the info plist."
+DESC is the link description; signal `org-w3ctr-error' when it is nil
+or blank.  INFO is the info plist."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let ((href (t--encode-plain-text* (t--reference destination info)))
-        (desc (or desc
-                  (org-export-data
-                   (org-element-property :title destination) info))))
-    (format "<a href=\"#%s\">%s</a>" href desc)))
+  (let ((id (t--reference destination info)))
+    (unless (t--nw-p desc)
+      (t-error "Link to headline #%s requires a description" id))
+    (format "<a href=\"#%s\">%s</a>"
+            (t--encode-plain-text* id)
+            desc)))
 
 (defun t--link-target (destination desc info)
   "Transcode a fuzzy link whose DESTINATION is a target or element.
@@ -7953,15 +7969,41 @@ wrapper."
 (defun t--toc-latex-fragment (fragment contents info)
   "Render FRAGMENT inside a TOC link, with CONTENTS and export INFO.
 For server math, omit equation targets from the heading's copy and
-show the text of a bare reference inside the existing TOC anchor."
+strip nested links so the result is valid inside the TOC anchor."
   (declare (ftype (function (t t list) (or null string))) (important-return-value t))
-  (let ((html (t-latex-fragment fragment contents info)))
-    (if (not (and html (memq (t--pget info :with-latex)
-                             '(mathml-by-mathjax svg-by-mathjax))))
+  (let ((html (t-latex-fragment fragment contents info))
+        (mode (t--pget info :with-latex)))
+    (if (not (and html (memq mode '(mathml-by-mathjax svg-by-mathjax))))
         html
       (if (t--latex-reference-p (or (org-element-property :value fragment) ""))
           (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
-        (t--latex-equation-targets html 'omit)))))
+        (let ((clean (t--latex-equation-targets html 'omit))
+              (case-fold-search t))
+          (pcase mode
+            ('svg-by-mathjax
+             (replace-regexp-in-string
+              (rx (or (seq "<a"
+                           (or ">"
+                               (seq (any " \t\r\n\f/")
+                                    (* (or (not (any "\"'>"))
+                                           (seq "\"" (* (not (any "\""))) "\"")
+                                           (seq "'" (* (not (any "'"))) "'")))
+                                    ">")))
+                      (seq "</a" (* (any " \t\r\n\f")) ">")))
+              "" clean t t))
+            ('mathml-by-mathjax
+             (replace-regexp-in-string
+              t--latex-markup-regexp
+              (lambda (tag)
+                (if (string-prefix-p "<!" tag) tag
+                  (save-match-data
+                    (replace-regexp-in-string
+                     (rx (+ (any " \t\r\n\f")) "href"
+                         (* (any " \t\r\n\f")) "=" (* (any " \t\r\n\f"))
+                         (or (seq "\"" (* (not (any "\""))) "\"")
+                             (seq "'" (* (not (any "'"))) "'")))
+                     "" tag t t))))
+              clean t t))))))))
 
 (defconst t--toc-entry-backend
   (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))
@@ -8180,41 +8222,67 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
     (with-temp-buffer
       (insert html)
       (goto-char (point-min))
-      (while (search-forward "<defs>" nil t)
-        (let ((beg (match-beginning 0))
-              (inner-beg (point)))
-          (when (search-forward "</defs>" nil t)
-            (let* ((close (match-beginning 0))
-                   (end (point))
-                   (inner (buffer-substring-no-properties inner-beg close))
-                   (len (length inner))
-                   (ppos 0)
-                   block-glyphs)
-              (while (and (< ppos len)
-                          (string-match path-re inner ppos)
-                          (= (match-beginning 0) ppos))
-                (push (list (match-string 2 inner) (match-string 3 inner)
-                            (match-string 1 inner))
-                      block-glyphs)
-                (setq ppos (match-end 0)))
-              (when (and block-glyphs
-                         (not (string-match-p "[^ \t\n]" inner ppos)))
-                (setq count (1+ count))
-                (pcase-dolist (`(,id ,suffix ,path) (nreverse block-glyphs))
-                  (puthash id (concat "MJX-0-" suffix) aliases)
-                  (unless (gethash suffix seen)
-                    (puthash suffix t seen)
-                    (push (replace-regexp-in-string
-                           "\\`<path id=\"MJX-[0-9]+-"
-                           "<path id=\"MJX-0-" path t t)
-                          glyphs)))
-                (delete-region beg end))))))
+      (while (let ((case-fold-search t))
+               (re-search-forward t--latex-markup-regexp nil t))
+        (let* ((beg (match-beginning 0))
+               (end (point))
+               (name (match-string-no-properties 1))
+               (token (downcase (or name (match-string-no-properties 0)))))
+          (if (not (and (equal name "defs") (= (- end beg) 6)))
+              (t--skip-html-opaque token)
+            (let ((inner-beg end))
+              (when (search-forward "</defs>" nil t)
+                (let* ((close (match-beginning 0))
+                       (defs-end (point))
+                       (inner (buffer-substring-no-properties inner-beg close))
+                       (len (length inner))
+                       (ppos 0)
+                       block-glyphs)
+                  (while (and (< ppos len)
+                              (string-match path-re inner ppos)
+                              (= (match-beginning 0) ppos))
+                    (push (list (match-string 2 inner) (match-string 3 inner)
+                                (match-string 1 inner))
+                          block-glyphs)
+                    (setq ppos (match-end 0)))
+                  (when (and block-glyphs
+                             (not (string-match-p "[^ \t\n]" inner ppos)))
+                    (setq count (1+ count))
+                    (pcase-dolist (`(,id ,suffix ,path) (nreverse block-glyphs))
+                      (puthash id (concat "MJX-0-" suffix) aliases)
+                      (unless (gethash suffix seen)
+                        (puthash suffix t seen)
+                        (push (replace-regexp-in-string
+                               "\\`<path id=\"MJX-[0-9]+-"
+                               "<path id=\"MJX-0-" path t t)
+                              glyphs)))
+                    (delete-region beg defs-end))))))))
       (if (< count 2)
           html
         (goto-char (point-min))
-        (while (re-search-forward "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\"" nil t)
-          (when-let* ((alias (gethash (match-string 1) aliases)))
-            (replace-match alias t t nil 1)))
+        (while (let ((case-fold-search t))
+                 (re-search-forward t--latex-markup-regexp nil t))
+          (let* ((beg (match-beginning 0))
+                 (end (point))
+                 (name (match-string-no-properties 1))
+                 (token (downcase (or name (match-string-no-properties 0)))))
+            (if (not name)
+                (t--skip-html-opaque token)
+              (when (save-excursion
+                      (goto-char beg)
+                      (search-forward "href=\"#MJX-" end t))
+                (let ((end-mark (copy-marker end)))
+                  (unwind-protect
+                      (progn
+                        (goto-char beg)
+                        (while (re-search-forward
+                                "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\""
+                                end-mark t)
+                          (when-let* ((alias (gethash (match-string 1) aliases)))
+                            (replace-match alias t t nil 1)))
+                        (goto-char end-mark))
+                    (set-marker end-mark nil))))
+              (t--skip-html-opaque token))))
         (goto-char (point-min))
         (insert "<svg aria-hidden=\"true\" width=\"0\" height=\"0\" "
                 "style=\"position:absolute;overflow:hidden\"><defs>")

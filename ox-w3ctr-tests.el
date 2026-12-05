@@ -3411,6 +3411,32 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; A synthetic element has no source line.
       ($e!l (t--eval-lisp '(export-block nil) "(broken" 'sexp "CTX")
             '(org-w3ctr-error "CTX: End of file during parsing"))
+      ;; Evaluation restores current buffer, point, and narrowing on both
+      ;; normal return and error so subsequent lines and errors stay intact.
+      (let ((orig (current-buffer))
+            (other (generate-new-buffer " *ox-w3ctr-eval-leak*")))
+        (unwind-protect
+            (progn
+              (goto-char (point-min))
+              ($l (t--eval-lisp
+                   el
+                   (format "(progn (narrow-to-region 1 2) (set-buffer %S) \"ok\")"
+                           (buffer-name other))
+                   'eval "CTX")
+                  "ok")
+              ($q (current-buffer) orig)
+              ($l (point) (point-min))
+              ($l (point-max) (1+ (buffer-size)))
+              ($e!l (t--eval-lisp
+                     el
+                     (format "(progn (narrow-to-region 1 2) (set-buffer %S) (error \"boom\"))"
+                             (buffer-name other))
+                     'eval "CTX")
+                    '(org-w3ctr-error "CTX at line 2: boom"))
+              ($q (current-buffer) orig)
+              ($l (point) (point-min))
+              ($l (point-max) (1+ (buffer-size))))
+          (kill-buffer other)))
       ;; an unknown TYPE signals directly even when VALUE is blank
       ($e!l (t--eval-lisp el "" 'foo "CTX")
             '(org-w3ctr-error "Unknown Lisp handling type: foo")))))
@@ -3418,6 +3444,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 (ert-deftest t--eval-lisp-eval-gate ()
   "Evaluation is off by default and behind `org-w3ctr-allow-eval'."
   ($n t-allow-eval)
+  ($s (risky-local-variable-p 't-allow-eval))
   (let ((ran nil))
     (cl-letf (((symbol-function 'eval-probe)
                (lambda () (setq ran t) "")))
@@ -3808,6 +3835,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   "Tests for `org-w3ctr--latex-nodes'."
   (with-temp-buffer
     (insert "Before \\(a\\).\n\n"
+            "* Heading[fn:: \\(hfn\\)] \\(head\\)\n"
             "#+CAPTION[\\(short\\)]: *Table \\(long\\)*\n"
             "| \\(cell\\) |\n\n"
             "#+CAPTION: \\(ignored\\)\nOrdinary paragraph.\n\n"
@@ -3816,12 +3844,12 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     (org-mode)
     (let* ((root (org-element-parse-buffer))
            (info (list :parse-tree root :html-inline-images t
-                       :html-inline-image-rules t-inline-image-rules))
-           (listed (make-hash-table :test #'eq)))
-      (puthash (car (org-export-collect-tables info)) t listed)
+                       :html-inline-image-rules t-inline-image-rules)))
+      ;; Inline footnotes in headline titles stay deferred to the
+      ;; footnote-root pass, not collected inline before body math.
       ($l (mapcar (lambda (node) (org-element-property :value node))
                   (t--latex-nodes root info))
-          '("\\(a\\)" "\\(long\\)" "\\(cell\\)"
+          '("\\(a\\)" "\\(head\\)" "\\(long\\)" "\\(cell\\)"
             "\\(figure\\)" "\\(b\\)")))))
 
 (ert-deftest t--render-math-document ()
@@ -8161,7 +8189,15 @@ using `signal' for WINNER when the dispatcher signals an error."
             (list 'org-w3ctr-error
                   ($c "Image attribute :src (\"b.png\") is not allowed "
                       "at line 1; the link sets the image URL, "
-                      "so write another link instead"))))))
+                      "so write another link instead")))
+      ;; A node from another buffer must not report a line in the current one.
+      (with-temp-buffer
+        (insert "unrelated buffer content\nline 2\n")
+        ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
+              (list 'org-w3ctr-error
+                    ($c "Image attribute :src (\"b.png\") is not allowed; "
+                        "the link sets the image URL, "
+                        "so write another link instead")))))))
 
 (ert-deftest t--standalone-img-attrs ()
   "Tests for `org-w3ctr--standalone-img-attrs'."
@@ -8290,24 +8326,28 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--link-to-headline ()
   "Tests for `org-w3ctr--link-to-headline'."
-  ;; Without DESC, both numbered and unnumbered headlines use their
-  ;; exported title (never the bare section number).
+  ;; Links to headlines emit the explicit description, never the target title.
   (let ((out (org-export-string-as
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n"
-                  "[[#h]] and [[#h][go]]")
+                  "[[#h][go]]")
               'w3ctr t '(:section-numbers t))))
-    ($s (string-match-p
-         "<a href=\"#h\"><b>Head</b></a> and <a href=\"#h\">go</a>"
-         out)))
-  (let ((out (org-export-string-as
-              ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h-unnum\n:END:\n\n"
-                  "[[#h-unnum]]")
-              'w3ctr t '(:section-numbers nil))))
-    ($s (string-match-p "<a href=\"#h-unnum\"><b>Head</b></a>"
-                        out)))
+    ($s (string-match-p "<a href=\"#h\">go</a>" out)))
+  ;; Missing or blank descriptions signal `org-w3ctr-error'.
+  ($e!l (org-export-string-as
+         "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n[[#h]]"
+         'w3ctr t '(:section-numbers t))
+        '(org-w3ctr-error "Link to headline #h requires a description"))
+  ($e!l (org-export-string-as
+         "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n[[#h][   ]]"
+         'w3ctr t '(:section-numbers nil))
+        '(org-w3ctr-error "Link to headline #h requires a description"))
+  ($e!l (org-export-string-as
+         "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n[[#h][$x$]]"
+         'w3ctr t '(:with-latex nil))
+        '(org-w3ctr-error "Link to headline #h requires a description"))
   ;; Invalid CUSTOM_ID is rejected by `org-w3ctr--check-id'.
   ($e! (org-export-string-as
-        "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: a\"&b\n:END:\n\n[[#a\"&b]]"
+        "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: a\"&b\n:END:\n\n[[#a\"&b][go]]"
         'w3ctr t '(:section-numbers nil))
        'org-w3ctr-error))
 
@@ -8502,9 +8542,9 @@ using `signal' for WINNER when the dispatcher signals an error."
        ("#+attr_html: :alt Tile :width 48\n[[file:img.png]]"
         "<img src=\"img.png\" alt=\"Tile\" width=\"48\">")
        ;; Custom ID and same-file ID links to a headline.
-       ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom]]."
+       ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom][Head]]."
         "<a href=\"#custom\">Head</a>")
-       ("* Head\n:PROPERTIES:\n:ID: my-id\n:END:\n\nSee [[id:my-id]]."
+       ("* Head\n:PROPERTIES:\n:ID: my-id\n:END:\n\nSee [[id:my-id][Head]]."
         "<a href=\"#ID-my-id\">Head</a>")
        ;; Fuzzy link to a target.
        ("A <<foo>> target. See [[foo][here]]."
@@ -10131,7 +10171,26 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr--toc-latex-fragment'."
   ($l (t--toc-latex-fragment '(latex-fragment nil) nil
                              '(:with-latex svg-by-mathjax))
-      ""))
+      "")
+  ;; Delimited server math strips nested SVG <a> wrappers and MathML hrefs
+  ;; while preserving <use xlink:href> and literal text.
+  (let* ((frag '(latex-fragment (:value "\\(\\eqref{eq1}\\)")))
+         (svg ($c "<svg><g><a href=\"#mjx-eqn%3Aeq1\">"
+                  "<use xlink:href=\"#MJX-1-A\"></use></a></g></svg>"))
+         (mml "<math><mrow href=\"#mjx-eqn%3Aeq1\"><mtext>href=\"keep\"</mtext></mrow></math>")
+         (cache (make-hash-table :test #'eq)))
+    (puthash frag svg cache)
+    ($l (t--toc-latex-fragment frag nil
+                               (list :with-latex 'svg-by-mathjax
+                                     :parse-tree '(org-data nil)
+                                     :html-latex-cache cache))
+        "<svg><g><use xlink:href=\"#MJX-1-A\"></use></g></svg>")
+    (puthash frag mml cache)
+    ($l (t--toc-latex-fragment frag nil
+                               (list :with-latex 'mathml-by-mathjax
+                                     :parse-tree '(org-data nil)
+                                     :html-latex-cache cache))
+        "<math><mrow><mtext>href=\"keep\"</mtext></mrow></math>")))
 
 (ert-deftest t--build-toc ()
   "Tests for `org-w3ctr--build-toc'."
@@ -10442,7 +10501,19 @@ that changes them fails here instead of corrupting a TOC silently."
             user
             "<svg><use xlink:href=\"#MJX-0-A\"></use></svg>"
             "<svg><use xlink:href=\"#MJX-0-A\"></use>"
-            "<use href=\"#MJX-0-C\"></use></svg>"))))
+            "<use href=\"#MJX-0-C\"></use></svg>"))
+    ;; Comments and <script> blocks are opaque in both hoisting passes.
+    (let* ((cmt ($c "<!-- <defs><path id=\"MJX-9-Z\" d=\"M9\"></path></defs>"
+                    "<use href=\"#MJX-1-A\"></use> -->"))
+           (scr ($c "<script>const s = '<defs><path id=\"MJX-8-Y\" d=\"M8\">"
+                    "</path></defs><use href=\"#MJX-2-C\"></use>';</script>")))
+      ;; One real <defs> plus commented/script <defs> stays below threshold.
+      ($l (t--hoist-svg-defs (concat cmt scr f1))
+          (concat cmt scr f1))
+      ;; With two real <defs>, opaque regions stay untouched.
+      (let ((hoisted (t--hoist-svg-defs (concat cmt scr f1 f2))))
+        ($s (string-search cmt hoisted))
+        ($s (string-search scr hoisted))))))
 
 (ert-deftest t-inner-template ()
   "Tests for `org-w3ctr-inner-template'."

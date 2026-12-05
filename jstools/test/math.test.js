@@ -31,6 +31,11 @@ test('single-entry documents render inline and display math', async () => {
     const dollar = await renderOne('svg', String.raw`\text{\$'}`, false)
     assert.ok(dollar.startsWith(String.raw`<svg aria-label="\text{\$'}" `))
     assert.equal(dollar.split('</svg>').length, 2)
+    // Inline binary operators stay in one <svg> with no <mjx-break>.
+    const inlineOp = await renderOne('svg', 'a + b = c + d', false)
+    assert.ok(inlineOp.startsWith('<svg aria-label="a + b = c + d" '))
+    assert.equal((inlineOp.match(/<svg\b/g) || []).length, 1)
+    assert.doesNotMatch(inlineOp, /<mjx-break\b/)
 })
 
 test('invalid TeX leaves the next document usable', async () => {

@@ -99,6 +99,22 @@ export while the first is running.  Trace which parts of the outer
 export can be affected when it resumes, including per-export state and
 OINFO cache entries.
 
+*** Systematic HTML nesting audit (especially TOC)            :review:html:
+
+Systematically audit invalid HTML nesting across exported constructs,
+focusing on contexts wrapped inside =<a>= or phrasing content:
+
+- *Table of contents and lists of tables / listings*: audit every object
+  and transcoder reachable from =org-w3ctr--toc-entry-backend= (links,
+  footnotes, targets, radio targets, MathML =href= / SVG =<a>= in
+  delimited and bare math, raw HTML/export snippets, inline Lisp/sexp,
+  inline src blocks) for nested interactive elements, duplicate IDs, and
+  block-inside-inline markup.
+- *Org link descriptions and phrasing containers*: audit nested
+  interactive content inside =<a>= (including equation references inside
+  link descriptions, clickable images, footnotes inside links) and
+  block-level HTML inside =<p>= / =<span>= / headings.
+
 ** Tier 2: Documentation
 
 Self-contained user-facing documentation; zero API risk.

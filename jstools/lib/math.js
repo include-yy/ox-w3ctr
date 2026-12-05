@@ -25,6 +25,9 @@ const mathjax = () => mathjaxPromise ??= (async () => {
         tex: {
             packages: { '[-]': ['noundefined'] },
         },
+        output: {
+            linebreaks: { inline: false },
+        },
     })
     return MathJax
 })().catch(err => {
