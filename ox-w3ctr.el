@@ -3962,7 +3962,6 @@ Finalization only changes tags with a data-org-eqtarget attribute."
                   (unless (eq tag replacement)
                     (delete-region beg end)
                     (insert replacement))))
-
               ;; Skip literal contents before scanning the next tag.
               (pcase token
                 ("<!--" (search-forward "-->" nil 'move))
@@ -4564,9 +4563,9 @@ TOKENS is a list of (CLASS . TEXT) pairs."
   (declare (ftype (function (list) string))
            (pure t) (important-return-value t))
   (mapconcat (lambda (line)
-               (concat "<span class=\"line\">"
+               (concat "<span class=\"line\"><span class=\"line-content\">"
                        (t--fontify-render line)
-                       "</span>"))
+                       "</span></span>"))
              (t--fontify-split-lines tokens)
              "\n"))
 

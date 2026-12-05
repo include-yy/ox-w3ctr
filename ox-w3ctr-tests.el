@@ -4723,6 +4723,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 
 ;;;; Example Block
 
+(defun t-test-numbered-line (html)
+  "Return the expected wrapper around one numbered line of HTML."
+  (concat "<span class=\"line\"><span class=\"line-content\">" html
+          "</span></span>"))
+
 (ert-deftest t-example-block ()
   "Tests for `org-w3ctr-example-block'."
   (let ((org-src-preserve-indentation nil)
@@ -4769,8 +4774,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        ;; `-n' wraps each line for CSS line numbers
        ("#+begin_example -n\na\nb\n#+end_example"
         ,($c "<div class=\"example\">\n<pre class=\"line-numbers\">\n"
-             "<span class=\"line\">a</span>\n"
-             "<span class=\"line\">b</span>\n</pre>\n</div>"))
+             (t-test-numbered-line "a") "\n"
+             (t-test-numbered-line "b") "\n</pre>\n</div>"))
        ;; `-i' preserves the indentation, as in a source block
        ("#+begin_example -i\n  a\n   b\n#+end_example"
         "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
@@ -4827,8 +4832,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
               "#+begin_example -n\nfirst\nsecond\n#+end_example" 'w3ctr t)))
     ($s (string-match-p
          ($c "<pre class=\"line-numbers\">\n"
-             "<span class=\"line\">first</span>\n"
-             "<span class=\"line\">second</span>\n"
+             (t-test-numbered-line "first") "\n"
+             (t-test-numbered-line "second") "\n"
              "</pre>")
          out)))
   ;; Custom starting line number (`-n 10' -> counter-reset: line 9) and `+n'.
@@ -4849,7 +4854,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         ($s (string-search
              (concat "<pre class=\"line-numbers\">"
                      (unless (string-empty-p value)
-                       "\n<span class=\"line\"></span>\n")
+                       ($c "\n" (t-test-numbered-line "") "\n"))
                      "</pre>")
              html))))))
 
@@ -5153,13 +5158,13 @@ fresh: the code under test may store its state in it."
 (ert-deftest t--fontify-render-lines ()
   "Tests for `org-w3ctr--fontify-render-lines'."
   ($l (t--fontify-render-lines nil) "")
-  ($l (t--fontify-render-lines '(("c" . "a\n<b>")))
-      ($c "<span class=\"line\"><span class=\"tok-c\">a</span></span>\n"
-          "<span class=\"line\"><span class=\"tok-c\">&lt;b&gt;</span></span>"))
+  ;; A literal tab and the highlighted tokens share one content box per line.
+  ($l (t--fontify-render-lines '((nil . "\t") ("c" . "a\n<b>")))
+      ($c (t-test-numbered-line "\t<span class=\"tok-c\">a</span>") "\n"
+          (t-test-numbered-line "<span class=\"tok-c\">&lt;b&gt;</span>")))
   ($l (t--fontify-render-lines '((nil . "a\n\nb")))
-      ($c "<span class=\"line\">a</span>\n"
-          "<span class=\"line\"></span>\n"
-          "<span class=\"line\">b</span>")))
+      ($c (t-test-numbered-line "a") "\n" (t-test-numbered-line "") "\n"
+          (t-test-numbered-line "b"))))
 
 ;;;; Fontify report
 
@@ -7042,9 +7047,9 @@ COUNTER, a cons cell, has its car incremented on every call."
                 'w3ctr t)))
       ($s (string-match-p "<code class=\"language-emacs-lisp line-numbers\">"
                           out))
-      ($s (string-match-p "<span class=\"line\">(<span class=\"tok-k\">defun"
+      ($s (string-match-p "<span class=\"line-content\">(<span class=\"tok-k\">defun"
                           out))
-      ($s (string-match-p "\n<span class=\"line\">  1)</span></code>" out)))
+      ($s (string-match-p ($c "\n" (t-test-numbered-line "  1)") "</code>") out)))
     ;; `-n 10' sets counter-reset and `+n' continues from the previous block.
     (let ((out (org-export-string-as
                 ($c "#+begin_src text -n 10\na\nb\n#+end_src\n\n"
@@ -7060,7 +7065,7 @@ COUNTER, a cons cell, has its car incremented on every call."
            out)))
     ;; Synthetic language-less block with `:number-lines' gets class="line-numbers".
     ($s (string-match-p
-         "<code class=\"line-numbers\"><span class=\"line\">a</span></code>"
+         ($c "<code class=\"line-numbers\">" (t-test-numbered-line "a") "</code>")
          (t-src-block '(src-block (:language nil :number-lines (new . 0)
                                              :value "a\n"))
                       nil (t-test-fontify-info))))
@@ -7094,7 +7099,7 @@ COUNTER, a cons cell, has its car incremented on every call."
         ($s (string-search
              (concat "<code class=\"language-text line-numbers\">"
                      (unless (string-empty-p value)
-                       "<span class=\"line\"></span>")
+                       (t-test-numbered-line ""))
                      "</code>")
              out))))))
 

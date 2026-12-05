@@ -1330,6 +1330,10 @@
 .line-numbers {
   counter-reset: line;
 }
+/* Give code its own tab stops after the line-number gutter. */
+.line-numbers > .line > .line-content {
+  display: inline-block;
+}
 .line-numbers > .line::before {
   counter-increment: line;
   content: counter(line);
