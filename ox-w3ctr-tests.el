@@ -1537,14 +1537,23 @@ must be classified here so the exclusion list cannot drift silently."
 
 (ert-deftest t--block-self-link ()
   "Tests for `org-w3ctr--block-self-link'."
-  ($l (t--block-self-link nil "example block") "")
-  ($l (t--block-self-link "ex1" "example block")
-      ($c "<a class=\"self-link\" href=\"#ex1\" "
-          "aria-label=\"example block\"></a>\n"))
-  ;; Both ID and LABEL are attribute-escaped.
-  ($l (t--block-self-link "a\"&b" "x<y>")
-      ($c "<a class=\"self-link\" href=\"#a&quot;&amp;b\" "
-          "aria-label=\"x&lt;y&gt;\"></a>\n")))
+  (dolist (kind '("src text" "note" "my-card"))
+    (let* ((end (car (split-string kind)))
+           (opts '(:html-fontify-method nil :html-special-block-alist (("my-card"))))
+           (doc (format "\n#+name: n\n#+attr__: (id nil)\n#+begin_%s %%s\nx\n#+end_%s"
+                        kind end)))
+      (dolist (param '("" ":self-link nil"))
+        ($n (string-search "self-link" (org-export-string-as
+                                        (format doc param) 'w3ctr t opts))))
+      (dolist (param '(":self-link" ":self-link T" ":self-link 1"
+                       ":self-link yes" ":self-link no"))
+        (let ((err (should-error (org-export-string-as
+                                  (format doc param) 'w3ctr t opts)
+                                 :type 'org-w3ctr-error)))
+          ($s (string-search "Invalid :self-link value" (cadr err)))
+          ($s (string-search "at line 4" (cadr err)))))
+      ($e!l (org-export-string-as (format doc ":self-link t") 'w3ctr t opts)
+            '(org-w3ctr-error ":self-link t requires a block id at line 4")))))
 
 ;;;; JSON-RPC
 
@@ -2439,29 +2448,6 @@ int a = 1;</code></p>\n</details>")
   (require 'ox-html)
   ($l t-html5-elements org-html-html5-elements))
 
-(ert-deftest t--self-link-special-blocks ()
-  "Tests for `org-w3ctr--self-link-special-blocks'."
-  (let ((css (file-name-concat t--dir "assets" "style.css"))
-        (case-fold-search nil)
-        classes)
-    (skip-unless (file-readable-p css))
-    (with-temp-buffer
-      (insert (replace-regexp-in-string
-               (rx "/*" (*? anything) "*/") "" (t--load-file css)))
-      (goto-char (point-min))
-      ;; Match a whole selector, including members of comma-separated lists.
-      (while (re-search-forward
-              (rx (or buffer-start (any "{},"))
-                  (* space) "." (group (+ (any "a-zA-Z0-9_-")))
-                  (* space) ">" (* space) "a.self-link" (* space))
-              nil t)
-        (when (looking-at-p (rx (any ",{")))
-          (push (match-string-no-properties 1) classes))))
-    ;; Headings and examples have their own transcoders.
-    (setq classes (seq-difference classes '("heading" "example") #'equal))
-    ($l (sort (delete-dups classes) #'string<)
-        (sort (copy-sequence t--self-link-special-blocks) #'string<))))
-
 (ert-deftest t--special-block-builtin ()
   "Tests for `org-w3ctr--special-block-builtin'."
   (t-check-element-values
@@ -2483,14 +2469,14 @@ int a = 1;</code></p>\n</details>")
      ;; an empty #+attr__: gives a plain <div>
      ("#+attr__:\n#+begin_div\nhello\n#+end_div"
       "<div>\n<p>hello</p>\n</div>")
-     ;; `note' and `issue' emit a self-link when they have an id
-     ("#+name: n1\n#+begin_note\nhello\n#+end_note"
+     ;; Opt in on the opening line, independently of the CSS class.
+     ("#+name: n1\n#+begin_note :self-link t\nhello\n#+end_note"
       ,($c "<div id=\"n1\" class=\"note\">\n"
            "<a class=\"self-link\" href=\"#n1\" "
            "aria-label=\"note block\"></a>\n"
            "<p>hello</p>\n</div>"))
-     ("#+attr__: (id i1) [compact issue]\n#+begin_issue\nbug\n#+end_issue"
-      ,($c "<div id=\"i1\" class=\"compact issue\">\n"
+     ("#+attr__: (id i1) [compact]\n#+begin_issue :self-link t\nbug\n#+end_issue"
+      ,($c "<div id=\"i1\" class=\"compact\">\n"
            "<a class=\"self-link\" href=\"#i1\" "
            "aria-label=\"issue block\"></a>\n"
            "<p>bug</p>\n</div>"))
@@ -2498,8 +2484,13 @@ int a = 1;</code></p>\n</details>")
       "<div id=\"n\">\n<p>hi</p>\n</div>")
      ("#+name: n\n#+attr__: [footnote]\n#+begin_note\nhi\n#+end_note"
       "<div id=\"n\" class=\"footnote\">\n<p>hi</p>\n</div>")
-     ;; empty named note still formats cleanly
-     ("#+name: n2\n#+begin_note\n#+end_note"
+     ("#+name: n3\n#+begin_note\nhi\n#+end_note"
+      "<div id=\"n3\" class=\"note\">\n<p>hi</p>\n</div>")
+     ("#+name: s\n#+begin_section :self-link t\n#+end_section"
+      ,($c "<section id=\"s\">\n<a class=\"self-link\" href=\"#s\" "
+           "aria-label=\"section block\"></a>\n</section>"))
+     ;; An empty named note still formats cleanly.
+     ("#+name: n2\n#+begin_note :self-link t\n#+end_note"
       ,($c "<div id=\"n2\" class=\"note\">\n"
            "<a class=\"self-link\" href=\"#n2\" "
            "aria-label=\"note block\"></a>\n</div>"))
@@ -2729,6 +2720,25 @@ int a = 1;</code></p>\n</details>")
          (org-export-string-as
           "#+begin_note\nhi\n#+end_note"
           'w3ctr t (list :html-special-block-alist alist)))))
+  ;; The handler owns its HTML and receives the original parameters.
+  (let ((opts (list :html-special-block-alist
+                    (list (list "note" :handler
+                                (lambda (_attrs _contents params _info)
+                                  (concat "handler got " params)))))))
+    ($s (string-search "handler got :self-link t"
+                       (org-export-string-as "#+begin_note :self-link t\n#+end_note"
+                                             'w3ctr t opts))))
+  ;; The template precedes the link, and a transform replaces only the body.
+  (let* ((opts (list :html-special-block-alist
+                     (list (list "my-card" :template "<template></template>"
+                                 :transform (lambda (&rest _) "body")))))
+         (out (org-export-string-as
+               "#+name: c\n#+begin_my-card :self-link t\n#+end_my-card"
+               'w3ctr t opts)))
+    ($s (string-search
+         ($c "<my-card id=\"c\">\n<template></template>\n"
+             "<a class=\"self-link\" href=\"#c\" aria-label=\"my-card block\"></a>\n"
+             "body</my-card>") out)))
   ;; Plist :handler supports non-hyphenated names and on-demand <head> assets.
   (let* ((alist `(("callout"
                    :handler ,(lambda (attrs c params _i)
@@ -4716,15 +4726,13 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 (ert-deftest t-example-block ()
   "Tests for `org-w3ctr-example-block'."
   (let ((org-src-preserve-indentation nil)
-        (org-coderef-label-format "(ref:%s)")
-        (sl ($c "<a class=\"self-link\" href=\"#t\" "
-                "aria-label=\"example block\"></a>\n")))
+        (org-coderef-label-format "(ref:%s)"))
     (t-check-element-values
      #'t-example-block
      `(("#+name: t\n#+begin_example\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl "<pre></pre>\n</div>"))
+        ,($c "<div id=\"t\" class=\"example\">\n" "<pre></pre>\n</div>"))
        ("#+name: t\n#+begin_example\n1\n2\n3\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<pre>\n1\n2\n3\n</pre>\n</div>"))
        ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
        ;; (quotes stay raw)
@@ -4736,14 +4744,14 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        ("#+attr_html: :id t\n#+begin_example\n1\n#+end_example"
         "<div id=\"t\">\n<pre>\n1\n</pre>\n</div>")
        ("#+name: t\n#+attr__: [compact example]\n#+begin_example\n1\n#+end_example"
-        ,($c "<div id=\"t\" class=\"compact example\">\n" sl "<pre>\n1\n</pre>\n</div>"))
+        ,($c "<div id=\"t\" class=\"compact example\">\n" "<pre>\n1\n</pre>\n</div>"))
        ("#+name: t\n#+attr_html: :id nil\n#+begin_example\n1\n#+end_example"
         "<div>\n<pre>\n1\n</pre>\n</div>")
        ("#+name: t\n#+begin_example\n 1\n 2\n 3\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<pre>\n1\n2\n3\n</pre>\n</div>"))
        ("#+name:t\n#+begin_example\n\n\n\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<pre>\n\n\n\n</pre>\n</div>"))
        ;; `:attr_html' is a user attribute too: no class="example"
        ("#+attr_html: :class foo\n#+begin_example\n1\n#+end_example"
@@ -4768,15 +4776,15 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
        ;; code-reference labels are removed from the code, as in ox-html
        ("#+name: t\n#+begin_example\nfoo (ref:sc)\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<pre>\nfoo\n</pre>\n</div>"))
        ;; label removal uses the block's own `-l' format
        ("#+name: t\n#+begin_example -l \"((%s))\"\nfoo ((sc))\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<pre>\nfoo\n</pre>\n</div>"))
        ;; a non-blank caption becomes a bare span before the <pre>
        ("#+name: t\n#+caption: Cap\n#+begin_example\nx\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" sl
+        ,($c "<div id=\"t\" class=\"example\">\n"
              "<span>Cap</span>\n<pre>\nx\n</pre>\n</div>"))
        ;; caption markup is exported, not escaped
        ("#+caption: *Bold* and /italic/\n#+begin_example\nx\n#+end_example"
@@ -6855,9 +6863,9 @@ COUNTER, a cons cell, has its car incremented on every call."
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
         (t-fontify-reuse-buffer nil))
-    ;; A captioned block gets an auto id, `class="example"', and a self-link.
+    ;; Link to the generated id of a captioned source block.
     (let ((out (org-export-string-as
-                "#+caption: C\n#+begin_src emacs-lisp\nx\n#+end_src"
+                "#+caption: C\n#+begin_src emacs-lisp :self-link t\nx\n#+end_src"
                 'w3ctr t)))
       ($s (string-match "<div id=\"\\(org[^\"]*\\)\" class=\"example\">" out))
       ($s (string-match-p
@@ -6892,7 +6900,7 @@ COUNTER, a cons cell, has its car incremented on every call."
           "#+name: nm\n#+begin_src emacs-lisp\nx\n#+end_src" 'w3ctr t)))
     (let ((out (org-export-string-as
                 ($c "#+name: nm\n#+caption: *Bold*\n"
-                    "#+begin_src text\nx\n#+end_src")
+                    "#+begin_src text :self-link t\nx\n#+end_src")
                 'w3ctr t)))
       ($s (string-match-p "<div id=\"nm\" class=\"example\">" out))
       ($s (string-match-p
@@ -6903,13 +6911,13 @@ COUNTER, a cons cell, has its car incremented on every call."
     ;; User attributes replace the default class; self-link follows real id.
     (let ((out (org-export-string-as
                 ($c "#+name: nm\n#+caption: C\n#+attr__: [foo]\n"
-                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                    "#+begin_src emacs-lisp :self-link t\nx\n#+end_src")
                 'w3ctr t)))
       ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
       ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
     (let ((out (org-export-string-as
                 ($c "#+caption: C\n#+attr__: (id custom-src)\n"
-                    "#+begin_src text\nx\n#+end_src")
+                    "#+begin_src text :self-link t\nx\n#+end_src")
                 'w3ctr t)))
       ($s (string-match-p "<div id=\"custom-src\">" out))
       ($s (string-match-p "<a class=\"self-link\" href=\"#custom-src\"" out)))
@@ -6920,17 +6928,42 @@ COUNTER, a cons cell, has its car incremented on every call."
          'org-w3ctr-error)
     (let ((out (org-export-string-as
                 ($c "#+name: nm\n#+caption: C\n#+attr_html: :class foo\n"
-                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                    "#+begin_src emacs-lisp :self-link t\nx\n#+end_src")
                 'w3ctr t)))
       ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
       ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
-    ;; Explicitly suppressing `:id' suppresses the self-link too.
+    ;; A captioned block can explicitly omit both its id and its link.
     (let ((out (org-export-string-as
                 ($c "#+caption: C\n#+attr_html: :id\n"
-                    "#+begin_src emacs-lisp\nx\n#+end_src")
+                    "#+begin_src emacs-lisp :self-link nil\nx\n#+end_src")
                 'w3ctr t)))
       ($s (string-match-p "<div>\n<span>C</span>" out))
       ($n (string-match-p "self-link" out)))))
+
+(ert-deftest t-src-block-self-link ()
+  "Use the emitted wrapper id with and without a caption."
+  (let ((opts '(:html-fontify-method nil)))
+    (let ((html (org-export-string-as
+                 ($c "#+name: named\n#+attr_html: :id actual\n"
+                     "#+begin_src text :fontify nil :self-link t\nx\n#+end_src")
+                 'w3ctr t opts)))
+      ($s (string-search "<div id=\"actual\">\n<a class=\"self-link\" href=\"#actual\""
+                         html)))
+    (let ((html (org-export-string-as
+                 "#+begin_src text :self-link t\nx (ref:one)\n#+end_src"
+                 'w3ctr t opts)))
+      ($s (string-match-p
+           "<div id=\"\\(org[0-9a-f]+\\)\">\n<a class=\"self-link\" href=\"#\\1\""
+           html))))
+  ;; A literal percent escape in the id must survive browser URL decoding.
+  (let ((html (org-export-string-as
+               "#+attr_html: :id x%41\n#+begin_src text :self-link t\nx\n#+end_src"
+               'w3ctr t '(:html-fontify-method nil))))
+    ($s (string-search "id=\"x%41\"" html))
+    ($s (string-search "href=\"#x%2541\"" html)))
+  (let ((html (org-export-string-as "#+caption: C\n#+begin_src text\nx\n#+end_src"
+                                    'w3ctr t '(:html-fontify-method nil))))
+    ($n (string-search "self-link" html))))
 
 (ert-deftest t-src-block-options ()
   "Per-file OPTIONS, block `:fontify' overrides, and unknown-language policy."

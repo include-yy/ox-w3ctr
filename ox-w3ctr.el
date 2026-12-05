@@ -368,7 +368,8 @@ valid WHATWG custom element name and the block exports as
 
 ATTRS is a formatted HTML attribute string with a leading space when
 non-empty.  Insert it in the opening tag of the element that should
-carry the block's id so cross-references can reach it, for example
+carry the block's id so cross-references can reach it.  A handler also
+controls its own self-links.  For example, use
   (format \"<aside%s>%s</aside>\" attrs contents).
 
 Each key may occur only once per entry.
@@ -2022,13 +2023,6 @@ pairs, or nil when empty.  Signal `org-w3ctr-error' on invalid input."
           (t--parse-attr-sexps (car res))))
     (t--parse-attr-plist (org-export-read-attribute :attr_html element))))
 
-(defun t--has-class-p (attrs name)
-  "Return non-nil if the HTML attribute alist ATTRS contains class NAME."
-  (declare (ftype (function (list string) t))
-           (pure t) (important-return-value t))
-  (let ((class (cdr (assoc "class" attrs))))
-    (and (stringp class) (member name (split-string class "[ \t\n\f\r]+" t)))))
-
 (defun t--format-attrs (attrs)
   "Format parsed attribute alist ATTRS into an HTML attribute string.
 
@@ -2310,19 +2304,28 @@ transcoders emit no id."
           (t--explicit-id explicit element info)
         (t--reference element info named-only))))))
 
-(defun t--block-self-link (id label)
-  "Return a block self-link anchor for ID with accessible LABEL, or \"\".
+(defun t--block-self-link (block info label named-only)
+  "Return the self-link requested by BLOCK, or an empty string.
 
-ID is the block's HTML id string, or nil when the block has no id.
-LABEL is the `aria-label' text (for example \"example block\").  Return
-\"\" when ID is nil; otherwise return an `<a class=\"self-link\">'
-element ending with a newline, ready to prepend inside the block."
-  (declare (ftype (function ((or null string) string) string))
-           (pure t) (important-return-value t))
-  (if (not id) ""
-    (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
-            (t--encode-plain-text* id)
-            (t--encode-plain-text* label))))
+Read the opening line's `:self-link' parameter as t or nil (default).
+For t, resolve the outer element's id with INFO and NAMED-ONLY,
+and use LABEL as the link's accessible name.  Signal `org-w3ctr-error'
+for an invalid value or a requested link without a target."
+  (declare (ftype (function (t list string boolean) string))
+           (important-return-value t))
+  (let* ((params (org-element-property :parameters block))
+         (arg (assq :self-link (org-babel-parse-header-arguments params t))))
+    (if (or (null arg) (equal (cdr arg) "nil")) ""
+      (let* ((line (t--node-line-number
+                    block (org-element-property :post-affiliated block)))
+             (where (if line (format " at line %d" line) "")))
+        (unless (equal (cdr arg) "t")
+          (t-error "Invalid :self-link value %S%s (expected t or nil)"
+                   (cdr arg) where))
+        (let ((id (or (t--element-id block info named-only)
+                      (t-error ":self-link t requires a block id%s" where))))
+          (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
+                  (url-hexify-string id) (t--encode-plain-text* label)))))))
 
 ;;;; JSON-RPC
 
@@ -2849,13 +2852,6 @@ automatic id.  Captions are dropped."
 Copied from `org-html-html5-elements' for compatibility; matched
 case-sensitively.")
 
-(defconst t--self-link-special-blocks '("note" "issue")
-  "Special block types whose W3C CSS styles a `> a.self-link' slot.
-
-Matches the `.note > a.self-link' and `.issue > a.self-link' rules in
-`assets/style.css'.  A block of one of these types emits a self-link
-when it carries an id and retains the class matching its type.")
-
 (defun t--special-block-builtin (special-block contents info)
   "Transcode SPECIAL-BLOCK as an HTML5 element or a <div>.
 CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
@@ -2864,30 +2860,21 @@ Return the formatted element string.  A type in
 `org-w3ctr-html5-elements' becomes that element; any other type
 becomes a <div> with the type as its class.  With `#+attr__:' or
 `#+attr_html:' (even when empty), drop that default class and let the
-user control attributes.  Only named blocks get an automatic id; a
-block whose type is in `org-w3ctr--self-link-special-blocks' prepends a
-self-link anchor when it has an id and retains its type as a CSS class."
+user control attributes.  Only named blocks get an automatic id.
+A `:self-link t' parameter prepends a link to the block."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let ((type (org-element-property :type special-block)))
-    (if (member type t-html5-elements)
-        (format "<%s%s>%s</%s>"
-                type (t--element-attrs special-block info t)
-                (t--prepend-newline contents) type)
-      (let* ((attrs (if (or (org-element-property :attr__ special-block)
-                            (org-element-property :attr_html special-block))
-                        (t--parse-element-attrs special-block)
-                      (list (cons "class" type))))
-             (html-attrs (t--format-ir-attrs attrs special-block info t))
-             (self-link
-              (if (and (member type t--self-link-special-blocks)
-                       (t--has-class-p attrs type))
-                  (t--block-self-link
-                   (t--element-id special-block info t)
-                   (concat type " block"))
-                "")))
-        (format "<div%s>%s</div>" html-attrs
-                (t--prepend-newline (concat self-link contents)))))))
+  (let* ((type (org-element-property :type special-block))
+         (html5 (member type t-html5-elements))
+         (tag (if html5 type "div"))
+         (attrs (if (or html5 (org-element-property :attr__ special-block)
+                        (org-element-property :attr_html special-block))
+                    (t--parse-element-attrs special-block)
+                  (list (cons "class" type))))
+         (link (t--block-self-link special-block info (concat type " block") t)))
+    (format "<%s%s>%s</%s>" tag
+            (t--format-ir-attrs attrs special-block info t)
+            (t--prepend-newline (concat link contents)) tag)))
 
 ;; See https://html.spec.whatwg.org/#valid-custom-element-name
 (defconst t--custom-element-name-regexp
@@ -3008,6 +2995,7 @@ insert it before the body.  Only named blocks get an automatic id."
            (important-return-value t))
   (let* ((type (org-element-property :type special-block))
          (plist (cdr spec))
+         (link (t--block-self-link special-block info (concat type " block") t))
          (body (or contents ""))
          (xform (plist-get plist :transform))
          (body (if (not xform) body
@@ -3024,7 +3012,7 @@ insert it before the body.  Only named blocks get an automatic id."
                    (org-element-normalize-string template))))
     (format "<%s%s>%s</%s>" type
             (t--element-attrs special-block info t)
-            (t--prepend-newline (concat tpl body))
+            (t--prepend-newline (concat tpl link body))
             type)))
 
 (defun t-special-block (special-block contents info)
@@ -3039,7 +3027,9 @@ function or export as custom elements of the same name; others in
 become a <div class=\"TYPE\"> (with user attributes replacing the
 default class).  Only named blocks get an automatic id; captions are
 dropped.  Signal `org-w3ctr-error' on a malformed registry or invalid
-handler return value."
+handler return value.  Built-in and custom elements accept the opening
+line parameter `:self-link t' or `:self-link nil' (default).  A handler
+receives the original parameters and controls its own self-links."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((type (org-element-property :type special-block))
@@ -4312,9 +4302,8 @@ an empty body.  For numbered blocks, wrap each code line in a <span>.
 
 The <div> defaults to class=\"example\" unless the block supplies HTML
 attributes.  Named blocks and blocks defining code references qualify
-for an automatic id.  A self-link requires both the \"example\" class and
-an id from `#+name:' or an explicit id attribute.  A non-blank caption
-appears in an unstyled <span> before <pre>."
+for an automatic id.  A non-blank caption appears in an unstyled <span>
+before <pre>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((attrs (if (or (org-element-property :attr__ example-block)
@@ -4323,10 +4312,6 @@ appears in an unstyled <span> before <pre>."
                   '(("class" . "example"))))
          (html-attrs (t--format-ir-attrs attrs example-block info
                                          (not (t--coderef-labels example-block))))
-         (self-link (if (t--has-class-p attrs "example")
-                        (t--block-self-link (t--element-id example-block info t)
-                                            "example block")
-                      ""))
          ;; `org-w3ctr--code-text' drops the labels and the final newline;
          ;; a non-empty value is wrapped in newlines inside <pre>.
          (value (or (org-element-property :value example-block) ""))
@@ -4347,9 +4332,8 @@ appears in an unstyled <span> before <pre>."
                               "\n"))))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s>\n%s%s<pre%s>%s</pre>\n</div>"
+    (format "<div%s>\n%s<pre%s>%s</pre>\n</div>"
             html-attrs
-            self-link
             (if caption (format "<span>%s</span>\n" caption) "")
             pre-attrs
             content)))
@@ -5634,10 +5618,10 @@ CONTENTS is nil.  INFO is the info plist.
 
 Return a <div><pre><code>...</code></pre></div> string, with the
 block's attributes and id on the <div>.  A block with a non-blank
-caption adds the caption in an unstyled <span> (plus a self-link
-when the block has an id), and its <div> carries class=\"example\"
-unless the author supplies attributes.  A block highlighted by the
-`client' engine carries `data-fontify=\"client\"' on <code>."
+caption adds the caption in an unstyled <span>, and its <div> carries
+class=\"example\" unless the author supplies attributes.  The opening
+line parameter `:self-link t' links to the <div> id.  The default is
+`:self-link nil'.  The `client' engine adds `data-fontify=\"client\"' to <code>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language src-block))
@@ -5663,26 +5647,18 @@ unless the author supplies attributes.  A block highlighted by the
          (code (format "<code%s%s%s>%s</code>"
                        class style client-attr (cdr res)))
          (caption (when-let* ((cap (org-export-get-caption src-block)))
-                    (t--nw-trim (org-export-data cap info)))))
-    (if caption
-        (let ((has-user-attrs
-               (or (org-element-property :attr__ src-block)
-                   (org-element-property :attr_html src-block)))
-              (id (t--element-id src-block info)))
-          (format "<div%s%s>\n%s<span>%s</span>\n<pre>%s</pre></div>"
-                  ;; A captioned block gets an id unless the author
-                  ;; suppresses it: the self-link needs one.
-                  (t--element-attrs src-block info)
-                  (if has-user-attrs "" " class=\"example\"")
-                  (t--block-self-link id "source block")
-                  caption
-                  code))
-      (format "<div%s>\n<pre>%s</pre></div>"
-              ;; A block that defines a code reference is a
-              ;; `[[(LABEL)]]' target, so it always gets an id.
-              (t--element-attrs src-block info
-                                (not (t--coderef-labels src-block)))
-              code))))
+                    (t--nw-trim (org-export-data cap info))))
+         (named-only (not (or caption (t--coderef-labels src-block))))
+         (attrs (t--element-attrs src-block info named-only))
+         (link (t--block-self-link src-block info "source block" named-only)))
+    (format "<div%s%s>\n%s%s<pre>%s</pre></div>"
+            attrs
+            (if (and caption
+                     (not (org-element-property :attr__ src-block))
+                     (not (org-element-property :attr_html src-block)))
+                " class=\"example\""
+              "")
+            link (if caption (format "<span>%s</span>\n" caption) "") code)))
 
 (defun t-inline-src-block (inline-src-block _contents info)
   "Transcode an INLINE-SRC-BLOCK object from Org to HTML.

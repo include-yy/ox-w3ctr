@@ -126,13 +126,22 @@ Upstream reference: `speced/bikeshed` (`bikeshed/headings.py`,
   (wrapper-less; author `:HTML_HEADLINE_CLASS:` values are merged without
   duplicating `heading`).
 - **`selflinks.css` subset** (`assets/style.css`):
-  - `.heading, .issue, .note, .example { position: relative; }`
+  - Headings, W3C boxes, and any element with an id and a direct self-link
+    use `position: relative` to position the link beside its own block.
   - `a.self-link` positioned in the left margin (`left: calc(-1 * (3.5rem - 26px))`,
     `opacity: .5` → `1` on `:hover`/`:focus`, `border: none; text-decoration: none; color: inherit;`)
   - `.heading > a.self-link` (`font-size: 83%`, `::before { content: "§"; }`)
   - `.example > a.self-link`, `.note > a.self-link`, `.issue > a.self-link`
     placed top-right (`left: auto; right: 0;`, `::before { content: "¶"; }`)
-    — directly used by captioned source blocks (`<div class="example"><a class="self-link">`)
+    when a block requests a self-link.
+  - Source and special blocks accept `:self-link t` or `:self-link nil`
+    (default) on their opening line. For example, put `#+name: setup` before
+    `#+begin_src sh :self-link t` to link to `#setup`. The target is the
+    outer element's exported id, including an explicit HTML id override or
+    an id already generated for a captioned source block or a code reference.
+    An invalid value or a requested link without an id raises an export error
+    at the opening line. Example blocks never emit a self-link. A registered
+    `:handler` receives the original parameters and handles its own links.
 - **`counters.css` conventions** (`assets/style.css`):
   - `.issue:not(.no-marker)::before { content: "Issue " counter(issue) " "; }`
   - `.example:not(.no-marker)::before { content: "Example " counter(example) " "; }`
@@ -257,7 +266,7 @@ Upstream reference: `speced/respec` (`src/core/id-headers.js`,
 | `#+begin_correction` / `#+begin_addition` / `#+begin_amendment` | `<div class="correction">…</div>` etc. | Purple errata/addition box |
 | `#+begin_quote` … `#+end_quote` | `<blockquote>…</blockquote>` | Silver-bordered blockquote |
 | `#+attr__: [note no-marker]` (on any box/figcaption) | `<div class="note no-marker">…</div>` | Suppresses automatic `::before` prefix/counter |
-| `#+caption: …` + `#+begin_src LANG` | `<div id="…" class="example"><a class="self-link"></a><span>…</span><pre><code class="language-LANG">…</code></pre></div>` | Yellow example box with top-right `¶` self-link and `.tok-*` highlighting |
+| `#+caption: …` + `#+begin_src LANG :self-link t` | `<div id="…" class="example"><a class="self-link"></a><span>…</span><pre><code class="language-LANG">…</code></pre></div>` | Yellow example box with top-right `¶` self-link and `.tok-*` highlighting |
 | `#+attr__: [data]` on Org table | `<table class="data">…</table>` | W3C data table (auto-wrapped in `.overlarge` by `fixup.js`) |
 | `#+attr__: [complex data]` on Org table | `<table class="complex data">…</table>` | Full-grid centred data table |
 | `#+attr__: [def]` on Org table | `<table class="def">…</table>` | Blue key-value definition table |
