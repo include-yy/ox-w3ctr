@@ -62,8 +62,14 @@ test('an unknown language is a distinct JSON-RPC error', async () => {
 })
 
 test('highlight validates params before loading Shiki', async () => {
-    for (const bad of [undefined, null, {}, { code: 1, lang: 'python' }, { code: 'x' }]) {
-        await assert.rejects(highlight(bad), /highlight needs a string code and lang/)
+    const invalid = [
+        undefined, null, {}, { code: 1, lang: 'python' }, { code: 'x' }
+    ]
+    for (const bad of invalid) {
+        await assert.rejects(
+            highlight(bad),
+            /highlight needs a string code and lang/
+        )
     }
 })
 

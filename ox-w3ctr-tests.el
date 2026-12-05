@@ -3387,17 +3387,20 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; TYPE `sexp' renders through org-w3ctr--sexp2html
       ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
       ($l (t--eval-lisp el "nil" 'sexp "CTX") "")
-      ;; leading/trailing comments and whitespace around one form are allowed;
-      ;; trailing forms or trailing syntax errors fail loudly
+      ;; leading/trailing comments and whitespace around one form work;
+      ;; trailing forms or syntax errors fail loudly
       ($l (t--eval-lisp el ";; note\n(+ 1 2)\n;; end\n" 'eval "CTX") "3")
       ($l (t--eval-lisp el ";; note\n(br) ; end" 'sexp "CTX") "<br>")
       ($e!l (t--eval-lisp el "(+ 1 2) (+ 3 4)" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
       ($e!l (t--eval-lisp el "(+ 1 2) (broken" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
       ($e!l (t--eval-lisp el "(br) )" 'sexp "CTX")
-            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
-      ;; blank, form-feed-only, or comment-only VALUE yields "" without reading
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
+      ;; blank, form-feed-only, or comment-only VALUE yields "" unread
       ($l (t--eval-lisp el "" 'eval "CTX") "")
       ($l (t--eval-lisp el "   \f  " 'sexp "CTX") "")
       ($l (t--eval-lisp el ";; commented out\n" 'sexp "CTX") "")
@@ -3410,8 +3413,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; an eval failure goes through error-message-string
       ($e!l (t--eval-lisp el "(error \"boom\")" 'eval "CTX")
             '(org-w3ctr-error "CTX at line 2: boom"))
-      ;; a nested org-w3ctr-error keeps its clean message when well-formed,
-      ;; and falls back to `error-message-string' for unusual payloads
+      ;; a well-formed nested org-w3ctr-error keeps its clean message;
+      ;; unusual payloads fall back to `error-message-string'
       ($e!l (t--eval-lisp
              el "(signal 'org-w3ctr-error (list \"inner\"))" 'eval "CTX")
             '(org-w3ctr-error "CTX at line 2: inner"))
@@ -3427,8 +3430,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; A synthetic element has no source line.
       ($e!l (t--eval-lisp '(export-block nil) "(broken" 'sexp "CTX")
             '(org-w3ctr-error "CTX: End of file during parsing"))
-      ;; Evaluation restores current buffer, point, and narrowing on both
-      ;; normal return and error so subsequent lines and errors stay intact.
+      ;; Evaluation restores buffer, point, and narrowing on both
+      ;; normal return and error so later lines stay intact.
       (let ((orig (current-buffer))
             (other (generate-new-buffer " *ox-w3ctr-eval-leak*")))
         (unwind-protect
@@ -3436,8 +3439,9 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
               (goto-char (point-min))
               ($l (t--eval-lisp
                    el
-                   (format "(progn (narrow-to-region 1 2) (set-buffer %S) \"ok\")"
-                           (buffer-name other))
+                   (format
+                    "(progn (narrow-to-region 1 2) (set-buffer %S) \"ok\")"
+                    (buffer-name other))
                    'eval "CTX")
                   "ok")
               ($q (current-buffer) orig)
@@ -3445,8 +3449,10 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
               ($l (point-max) (1+ (buffer-size)))
               ($e!l (t--eval-lisp
                      el
-                     (format "(progn (narrow-to-region 1 2) (set-buffer %S) (error \"boom\"))"
-                             (buffer-name other))
+                     (format
+                      ($c "(progn (narrow-to-region 1 2) "
+                          "(set-buffer %S) (error \"boom\"))")
+                      (buffer-name other))
                      'eval "CTX")
                     '(org-w3ctr-error "CTX at line 2: boom"))
               ($q (current-buffer) orig)
@@ -3689,7 +3695,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   ($q (t--toc-list-type "  \tTABLES\n\r") 'table)
   ($q (t--toc-list-type "listings") 'src-block)
   ($q (t--toc-list-type "\tLISTINGS\n") 'src-block)
-  ;; Independent of the current buffer's syntax table (e.g. \n in elisp).
+  ;; Independent of the current buffer's syntax table (e.g. `\n').
   (with-temp-buffer
     (emacs-lisp-mode)
     ($q (t--toc-list-type "tables\n") 'table)
@@ -3861,8 +3867,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                "Body \\(body\\).\n\n#+CAPTION: C \\(cap\\)\n| x |\n\n"
                "#+NAME: eq1\n\\begin{equation}\nx=1\n\\end{equation}\n")
        'w3ctr nil '(:with-latex mathml-by-mathjax)))
-    ;; Metadata positions refer to Org's parser buffer; environments report
-    ;; their `:post-affiliated' line rather than affiliated keywords.
+    ;; Metadata positions refer to Org's parser buffer; environments
+    ;; report `:post-affiliated' rather than affiliated keywords.
     ($l locations
         '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)
           ("\\begin{equation}\nx=1\n\\end{equation}\n" . 14)))))
@@ -3924,7 +3930,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
               (list 'org-w3ctr-error
                     (format "Invalid MathJax document response: %S"
                             bad)))))
-    ;; Large batches cap the RPC timeout instead of scaling linearly forever.
+    ;; Large batches cap the RPC timeout instead of scaling forever.
     (let (got-timeout
           (large (make-vector 200 '(:tex "x" :display :json-false))))
       (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
@@ -3934,7 +3940,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                    (make-vector 200 "ok"))))
         (t--render-math-document large 'mathml-by-mathjax nil)
         ($s (<= got-timeout (* 12 (t--jrpc--timeout t--jstools))))))
-    ;; A synthetic TOC keyword with nil `:value' does not crash index scanning.
+    ;; A synthetic TOC keyword with nil `:value' must not crash.
     ($n (t--latex-index-contents
          (list (list 'org-data nil (org-element-create 'keyword '(:key "TOC"))))
          nil))))
@@ -3962,7 +3968,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l (t--latex-target-tag "<g id=mjx-eqn:A data-org-eqtarget=2>"
                              'finalize seen)
         "<g id=mjx-eqn:A>")
-    ;; Unquoted attributes on a self-closing tag preserve the trailing `/'.
+    ;; Unquoted attributes on self-closing tags keep trailing `/'.
     ($l (t--latex-target-tag "<g id=mjx-eqn:a/b data-org-eqtarget=3/>"
                              'finalize seen)
         "<g id=mjx-eqn:a/b/>")
@@ -4104,7 +4110,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                                     '(:with-latex mathjax))))
     ($n (string-search "MathJax-script" html))
     ($n (string-search "<div hidden>" html)))
-  ;; Client mode rejects `\)' inside #+LATEX: because it closes the wrapper.
+  ;; Client mode rejects `\)' in #+LATEX: (it closes the wrapper).
   ($e!l (org-export-string-as
          "#+LATEX: % note \\)\n#+LATEX: \\newcommand{\\R}{R}\nBody \\(\\R\\)."
          'w3ctr nil '(:with-latex mathjax))
@@ -4175,8 +4181,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                           (concat src body) 'w3ctr nil opts)))
               ($s (string-match-p "See[ \n]+(1)" html))
               ($s (string-search "id=\"mjx-eqn:body\"" html)))
-            ;; A target is illegal even when no one references it.  A tag
-            ;; alone can generate a target.
+            ;; A target is illegal even with no references.  A tag alone
+            ;; can generate a target.
             (dolist (case (list (list labeled "")
                                 (list labeled "\nSee \\eqref{only}.")
                                 (list "x\\tag{T}" "")))
@@ -4773,8 +4779,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (let ((case-fold-search t))
         ($l (f "#+begin_example\nx (REF:sc)\n#+end_example" 'example-block)
             "x (REF:sc)"))
-      ;; The block's own `-l' format is what is removed, even when it
-      ;; starts with spaces that common-indentation stripping would drop.
+      ;; The block's own `-l' format is removed, even when it starts
+      ;; with spaces that common-indentation stripping would drop.
       ($l (f "#+begin_example -l \"((%s))\"\nx ((sc))\n#+end_example"
              'example-block)
           "x")
@@ -4884,7 +4890,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         (t--pput info :ignore-list (list first))
         ($l (org-element-property :value (t--coderef-block "d" info))
             "y (ref:d)\n")))
-    ;; Duplicate labels across blocks fail even without any coderef link.
+    ;; Duplicate labels across blocks fail even without coderef links.
     ($e!l (org-export-string-as
            ($c "#+begin_example\nx (ref:dup)\n#+end_example\n\n"
                "#+begin_example\ny (ref:dup)\n#+end_example\n")
@@ -5320,7 +5326,7 @@ fresh: the code under test may store its state in it."
   ;; Trailing newline produces a trailing empty line.
   ($l (t--fontify-split-lines '((nil . "a\n")))
       '(((nil . "a")) nil))
-  ;; CRLF, standalone CR, and cross-token CR+LF split cleanly without stray CR.
+  ;; CRLF, standalone CR, and cross-token CR+LF split without stray CR.
   ($l (t--fontify-split-lines '(("c" . "a\r\nb\rc\nd")))
       '((("c" . "a")) (("c" . "b")) (("c" . "c")) (("c" . "d"))))
   ($l (t--fontify-split-lines '(("c" . "hi\r") (nil . "\n") ("k" . "y")))
@@ -5355,10 +5361,11 @@ fresh: the code under test may store its state in it."
       ($q (t--fontify-state info) state)
       ;; Another export gets its own.
       ($nq (t--fontify-state (t-test-fontify-info)) state))
-    ;; A nil or malformed INFO cannot hold `:html-fontify-state' and fails loudly.
+    ;; A nil or malformed INFO cannot hold state and fails loudly.
     (dolist (bad '(nil (:a) (:a . 1) x))
       ($e!l (t--fontify-state bad)
-            '(org-w3ctr-error "Fontify state requires a non-empty info plist")))))
+            '(org-w3ctr-error
+              "Fontify state requires a non-empty info plist")))))
 
 (ert-deftest t--fontify-note ()
   "Tests for `org-w3ctr--fontify-note'."
@@ -5418,7 +5425,7 @@ fresh: the code under test may store its state in it."
                        (funcall create name inhibit-hooks)))))
           (save-window-excursion
             (t-show-fontify-report)
-            ;; A second run replaces the read-only text of the first even
+            ;; A second run replaces read-only text of the first even
             ;; when the report buffer is narrowed.
             (narrow-to-region (point-min) (point-min))
             (t--fontify-note t--fontify-last-state 'decline 'shiki)
@@ -5428,7 +5435,7 @@ fresh: the code under test may store its state in it."
             ($s (derived-mode-p 'special-mode))
             ($s buffer-read-only)
             ($l (point) (point-min))
-            ;; Pressing `g' (`revert-buffer') refreshes live from last state.
+            ;; `g' (`revert-buffer') refreshes live from last state.
             (t--fontify-note t--fontify-last-state 'engine 'font-lock)
             (revert-buffer)
             ($l (buffer-string) (t--fontify-report-text t--fontify-last-state))
@@ -5939,7 +5946,7 @@ fresh: the code under test may store its state in it."
     ($n (with-alist '(("emacs-lisp" :font-lock nil)) "emacs-lisp"))
     ($q (with-alist '(("c" :font-lock fundamental-mode)) "c") 'fundamental-mode)
     ($n (with-alist '(("c" :font-lock no-such-mode)) "c"))
-    ;; A macro, special form, minor mode, or required-arg helper is rejected.
+    ;; Macros, special forms, minor modes, and arg-taking helpers fail.
     ($n (with-alist '(("c" :font-lock when)) "c"))
     ($n (with-alist '(("c" :font-lock if)) "c"))
     ($n (with-alist '(("c" :font-lock electric-pair-mode)) "c"))
@@ -6079,7 +6086,7 @@ fresh: the code under test may store its state in it."
                 ($n (buffer-narrowed-p))
                 ($n (overlays-in (point-min) (point-max)))
                 ($n (buffer-modified-p))))
-            ;; Switching buffers, read-only state, or killing BUF inside FN
+            ;; Switching buffers, read-only mode, or killing BUF in FN
             ;; never wipes another buffer or fails cleanup.
             (with-temp-buffer
               (let ((other (current-buffer)))
@@ -6622,7 +6629,8 @@ COUNTER, a cons cell, has its car incremented on every call."
         ($e!l (t--fontify-chain-for (t-parse1 'src-block) info)
               '(org-w3ctr-error "Invalid :fontify value nil at line 2")))
       (with-temp-buffer
-        (insert "\n#+begin_src emacs-lisp :fontify nil :fontify bogus\nx\n#+end_src\n")
+        (insert ($c "\n#+begin_src emacs-lisp :fontify nil :fontify bogus\n"
+                    "x\n#+end_src\n"))
         (org-mode)
         ($e!l (t--fontify-chain-for (t-parse1 'src-block) info)
               '(org-w3ctr-error "Duplicate :fontify parameter at line 2")))
@@ -6989,7 +6997,7 @@ using `signal' for WINNER when the dispatcher signals an error."
                          nil)
         '(client . "x &lt; y"))
     ;; CRLF and CR line endings are normalized before tokenization so
-    ;; neither numbered nor unnumbered blocks leave stray CR before </span>.
+    ;; no block leaves stray CR before </span>.
     (let* ((info (t-test-fontify-info))
            (crlf (t--fontify-code "// hi\r\nint x = 1;" "c" info nil nil))
            (crlf-n (t--fontify-code "a\r\nb\rc" "text" info nil t)))
@@ -7151,7 +7159,9 @@ using `signal' for WINNER when the dispatcher signals an error."
                      "aria-label=\"source block\"></a>")
              (render (car case)))))
       ;; Duplicate `:self-link' parameters signal `org-w3ctr-error'.
-      ($e!l (render "#+name: nm\n#+begin_src text :self-link nil :self-link bogus\nx\n#+end_src")
+      ($e!l (render ($c "#+name: nm\n"
+                        "#+begin_src text :self-link nil :self-link bogus\n"
+                        "x\n#+end_src"))
             '(org-w3ctr-error "Duplicate :self-link parameter at line 2"))
       ;; The explicit id overrides the name.  The literal percent in it
       ;; must survive URL decoding, regardless of the block's class.
@@ -7247,20 +7257,23 @@ using `signal' for WINNER when the dispatcher signals an error."
           (info (t-test-fontify-info :html-fontify-method 'client)))
       ($e!l (org-export-string-as
              "\n#+begin_src python -n\nx = 1\n#+end_src" 'w3ctr t)
-            '(org-w3ctr-error
-              "Line numbers are not supported with the `client' fontify engine for the python code at line 2"))
+            (list 'org-w3ctr-error
+                  ($c "Line numbers are not supported with the `client' "
+                      "fontify engine for the python code at line 2")))
       ($n (gethash '(engine . client) t--fontify-last-state))
       ($e!l (t--fontify-code "x = 1" "python" info nil t)
-            '(org-w3ctr-error
-              "Line numbers are not supported with the `client' fontify engine for the python code"))
+            (list 'org-w3ctr-error
+                  ($c "Line numbers are not supported with the `client' "
+                      "fontify engine for the python code")))
       ($n (t--pget info :html-client-fontify-langs))
       ($n (gethash '(engine . client) (t--fontify-state info))))
-    ;; Fallback chains reaching `client' reject numbered blocks cleanly too.
+    ;; Fallback chains to `client' reject numbered blocks cleanly too.
     (let ((info (t-test-fontify-info
                  :html-fontify-method '(font-lock client))))
       ($e!l (t--fontify-code "x = 1" "nosuchlang" info nil t)
-            '(org-w3ctr-error
-              "Line numbers are not supported with the `client' fontify engine for the nosuchlang code"))
+            (list 'org-w3ctr-error
+                  ($c "Line numbers are not supported with the `client' "
+                      "fontify engine for the nosuchlang code")))
       ($n (t--pget info :html-client-fontify-langs))
       ($n (gethash '(engine . client) (t--fontify-state info))))))
 
@@ -7288,13 +7301,14 @@ using `signal' for WINNER when the dispatcher signals an error."
           ($l (nreverse offsets)
               '(("code" . -1) ("pre" . 1) ("pre" . 9)
                 ("pre" . 11) ("code" . 12) ("code" . 13))))))
-    ;; An empty numbered block contributes zero lines to a following `+n'.
+    ;; Empty numbered blocks add zero lines to a following `+n'.
     (let ((out (org-export-string-as
                 ($c "#+begin_example -n\n#+end_example\n\n"
                     "#+begin_example +n\na\n#+end_example\n")
                 'w3ctr t)))
       ($s (string-search "<pre class=\"line-numbers\"></pre>" out))
-      ($s (string-search "<pre class=\"line-numbers\">\n<span class=\"line\">" out))
+      ($s (string-search
+           "<pre class=\"line-numbers\">\n<span class=\"line\">" out))
       ($n (string-search "counter-reset" out)))))
 
 (ert-deftest t-src-block-line-numbers-empty-line ()
@@ -7364,13 +7378,16 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (string-match-p "language-&quot;&gt;&lt;img/src=x&gt;" out))
       ($n (string-match-p "<img" out)))
     ;; Client engine marks inline <code> and triggers <head> injection.
-    (let ((doc (org-export-string-as
-                "src_unknown-lang-xyz[:fontify client]{x = 1}" 'w3ctr nil
-                '(:html-include-fixup-js nil
-                                         :html-head-include-style nil
-                                         :html-fontify-client-config "<!-- INLINE-CLIENT -->\n"))))
+    (let* ((opts
+            (list :html-include-fixup-js nil
+                  :html-head-include-style nil
+                  :html-fontify-client-config "<!-- INLINE-CLIENT -->\n"))
+           (doc (org-export-string-as
+                 "src_unknown-lang-xyz[:fontify client]{x = 1}"
+                 'w3ctr nil opts)))
       ($s (string-search
-           "<code class=\"language-unknown-lang-xyz\" data-fontify=\"client\">x = 1</code>"
+           ($c "<code class=\"language-unknown-lang-xyz\" "
+               "data-fontify=\"client\">x = 1</code>")
            doc))
       ($s (string-search "<!-- INLINE-CLIENT -->" doc)))))
 
@@ -8418,7 +8435,7 @@ using `signal' for WINNER when the dispatcher signals an error."
                   ($c "Image attribute :src (\"b.png\") is not allowed "
                       "at line 1; the link sets the image URL, "
                       "so write another link instead")))
-      ;; A node from another buffer must not report a line in the current one.
+      ;; A node from another buffer must not report a line here.
       (with-temp-buffer
         (insert "unrelated buffer content\nline 2\n")
         ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
@@ -8554,7 +8571,7 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--link-to-headline ()
   "Tests for `org-w3ctr--link-to-headline'."
-  ;; Links to headlines emit the explicit description, never the target title.
+  ;; Headline links emit the explicit description, never the title.
   (let ((out (org-export-string-as
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n"
                   "[[#h][go]]")
@@ -8673,7 +8690,7 @@ using `signal' for WINNER when the dispatcher signals an error."
               'w3ctr t)))
     ($s (string-match-p
          "<a href=\"#custom-ex\" class=\"coderef\">sc</a>" out)))
-  ;; Explicit IDs with percent signs survive URL decoding in #href links.
+  ;; Explicit IDs with percent signs survive decoding in #href links.
   (let ((out (org-export-string-as
               ($c "* Head\n:PROPERTIES:\n:CUSTOM_ID: x%41\n:END:\n\n"
                   "See [[#x%41][head]], [[ex][block]], and [[(sc)]].\n\n"
@@ -8780,8 +8797,8 @@ using `signal' for WINNER when the dispatcher signals an error."
        ("#+attr_html: :alt Tile :width 48\n[[file:img.png]]"
         "<img src=\"img.png\" alt=\"Tile\" width=\"48\">")
        ;; Custom ID and same-file ID links to a headline.
-       ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom][Head]]."
-        "<a href=\"#custom\">Head</a>")
+       ("* Head\n:PROPERTIES:\n:CUSTOM_ID: custom\n:END:\n\nSee [[#custom][H]]."
+        "<a href=\"#custom\">H</a>")
        ("* Head\n:PROPERTIES:\n:ID: my-id\n:END:\n\nSee [[id:my-id][Head]]."
         "<a href=\"#ID-my-id\">Head</a>")
        ;; Fuzzy link to a target.
@@ -9879,7 +9896,8 @@ using `signal' for WINNER when the dispatcher signals an error."
             ((symbol-function 't--build-fontify-client-head)
              (lambda (_info) "<script src=\"hl.js\"></script>")))
     ($l (t--build-head '(:html-client-fontify-langs ("rust")))
-        ($c "<head>\n" "META\n" "<script src=\"hl.js\"></script>\n" "</head>\n"))))
+        ($c "<head>\n" "META\n" "<script src=\"hl.js\"></script>\n"
+            "</head>\n"))))
 
 ;;;; Navbar
 
@@ -10430,12 +10448,13 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (t--toc-latex-fragment '(latex-fragment nil) nil
                              '(:with-latex svg-by-mathjax))
       "")
-  ;; Delimited server math strips nested SVG <a> wrappers and MathML hrefs
+  ;; Delimited server math strips SVG <a> wrappers and MathML hrefs
   ;; while preserving <use xlink:href> and literal text.
   (let* ((frag '(latex-fragment (:value "\\(\\eqref{eq1}\\)")))
          (svg ($c "<svg><g><a href=\"#mjx-eqn%3Aeq1\">"
                   "<use xlink:href=\"#MJX-1-A\"></use></a></g></svg>"))
-         (mml "<math><mrow href=\"#mjx-eqn%3Aeq1\"><mtext>href=\"keep\"</mtext></mrow></math>")
+         (mml ($c "<math><mrow href=\"#mjx-eqn%3Aeq1\">"
+                  "<mtext>href=\"keep\"</mtext></mrow></math>"))
          (cache (make-hash-table :test #'eq)))
     (puthash frag svg cache)
     ($l (t--toc-latex-fragment frag nil
@@ -10765,7 +10784,7 @@ that changes them fails here instead of corrupting a TOC silently."
                     "<use href=\"#MJX-1-A\"></use> -->"))
            (scr ($c "<script>const s = '<defs><path id=\"MJX-8-Y\" d=\"M8\">"
                     "</path></defs><use href=\"#MJX-2-C\"></use>';</script>")))
-      ;; One real <defs> plus commented/script <defs> stays below threshold.
+      ;; One real <defs> plus commented/script ones stays below limit.
       ($l (t--hoist-svg-defs (concat cmt scr f1))
           (concat cmt scr f1))
       ;; With two real <defs>, opaque regions stay untouched.

@@ -29,7 +29,8 @@ document.addEventListener("DOMContentLoaded", function () {
     attributeFilter: ['data-theme']
   });
   if (typeof hljs !== "undefined") {
-    document.querySelectorAll('code[data-fontify="client"]').forEach(function (el) {
+    const blocks = document.querySelectorAll('code[data-fontify="client"]');
+    blocks.forEach(function (el) {
       hljs.highlightElement(el);
     });
   }

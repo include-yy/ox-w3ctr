@@ -2306,8 +2306,9 @@ for an invalid value or a requested link without a target."
                      val where))
           (let ((id (or (t--element-id block info named-only)
                         (t-error ":self-link t requires a block id%s" where))))
-            (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
-                    (url-hexify-string id) (t--encode-plain-text* label))))))))
+            (format
+             "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
+             (url-hexify-string id) (t--encode-plain-text* label))))))))
 
 ;;;; JSON-RPC
 
@@ -8432,7 +8433,8 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
                         (while (re-search-forward
                                 "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\""
                                 end-mark t)
-                          (when-let* ((alias (gethash (match-string 1) aliases)))
+                          (when-let* ((alias
+                                       (gethash (match-string 1) aliases)))
                             (replace-match alias t t nil 1)))
                         (goto-char end-mark))
                     (set-marker end-mark nil))))
