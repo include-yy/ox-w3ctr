@@ -3285,7 +3285,8 @@ int a = 1;</code></p>\n</details>")
       "<div><p>Hello</p><p>World</p></div>")
   ;; Symbol as tag name
   ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
-  (dolist (tag '(area base br col embed hr img input link meta param source track wbr))
+  (dolist (tag '(area base br col embed hr img input
+                      link meta param source track wbr))
     ($l (t--sexp2html (list tag nil)) (format "<%s>" tag)))
   ;; Void elements ignore any children (without recursing) and downcase
   ($l (t--sexp2html '(br () "ignored" (nil))) "<br>")
