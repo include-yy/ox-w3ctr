@@ -48,6 +48,28 @@ test('invalid TeX leaves the next document usable', async () => {
     assert.match(await renderOne('svg', 'x^2', false), /^<svg aria-label="x\^2" /)
 })
 
+test('concurrent documents isolate macros and recover after a queued error', async () => {
+    const completed = []
+    const render = (symbol, tex, line) => renderMathDocument({
+        format: 'mathml',
+        preamble: '\\newcommand{\\docmark}{' + symbol + '}',
+        entries: [{ tex, line, display: false }]
+    }).finally(() => completed.push(symbol))
+    // The first document needs an extension. Later jobs must wait for it.
+    const [first, failed, last] = await Promise.allSettled([
+        render('A', '\\require{cancel}\\cancel{\\docmark}', 3),
+        render('X', '\\frac{1', 7),
+        render('B', '\\docmark', 11)
+    ])
+    assert.equal(first.status, 'fulfilled')
+    assert.match(first.value[0], /<mi>A<\/mi>/)
+    assert.equal(failed.status, 'rejected')
+    assert.match(failed.reason.message, /formula at line 7: Missing close brace/)
+    assert.equal(last.status, 'fulfilled')
+    assert.match(last.value[0], /<mi>B<\/mi>/)
+    assert.deepEqual(completed, ['A', 'X', 'B'])
+})
+
 for (const format of ['mathml', 'svg']) {
     test(`${format}: missing references, duplicate labels and safe attributes`, async () => {
         const render = (...entries) => renderMathDocument({ format, entries })

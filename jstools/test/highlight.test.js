@@ -44,8 +44,14 @@ test('python: tokens spell the code and carry the expected slugs', async () => {
     }
 })
 
-test('line breaks of every kind survive', async () => {
-    for (const code of ['a = 1\r\nb = 2\r\n', 'a = 1\rb = 2', 'x', '', '\n\n']) {
+test('line breaks end comments and survive tokenization', async () => {
+    for (const sep of ['\n', '\r\n', '\r']) {
+        const code = ['# header', 'return 1', ''].join(sep)
+        const result = await highlight({ code, lang: 'python' })
+        assert.equal(spell(result), code)
+        assert.equal(slugFor(result, 'return'), 'k')
+    }
+    for (const code of ['x', '', '\n\n']) {
         assert.equal(spell(await highlight({ code, lang: 'python' })), code)
     }
 })

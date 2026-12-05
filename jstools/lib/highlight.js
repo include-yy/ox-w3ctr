@@ -48,7 +48,10 @@ const shiki = () => shikiPromise ??= (async () => {
         engine: lib.createJavaScriptRegexEngine({ forgiving: true })
     })
     return { lib, highlighter }
-})()
+})().catch(err => {
+    shikiPromise = null
+    throw err
+})
 
 // The `highlightLanguages' method: the language names (aliases included)
 // that `highlight' accepts.
@@ -100,6 +103,7 @@ export const highlight = async ({ code, lang }) => {
     if (!highlighter.getLoadedLanguages().includes(lang)) {
         await highlighter.loadLanguage(lang)
     }
-    const lines = highlighter.codeToTokensBase(code, { lang, theme: THEME })
+    const normalized = code.replace(/\r\n?/g, '\n')
+    const lines = highlighter.codeToTokensBase(normalized, { lang, theme: THEME })
     return { tokens: toPairs(code, lines) }
 }

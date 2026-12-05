@@ -27,7 +27,10 @@ const mathjax = () => mathjaxPromise ??= (async () => {
         },
     })
     return MathJax
-})()
+})().catch(err => {
+    mathjaxPromise = null
+    throw err
+})
 
 // Share the lazy MathJax runtime while rendering one document at a time.
 const runSerialized = (fn) => {
