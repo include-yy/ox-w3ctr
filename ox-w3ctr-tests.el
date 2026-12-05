@@ -9483,10 +9483,25 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-fontify-client-head-default-function ()
   "Tests for `org-w3ctr-fontify-client-head-default-function'."
-  ($l (t-fontify-client-head-default-function
-       '(:html-fontify-client-config "<script></script>"))
-      "<script></script>")
-  ($l (t-fontify-client-head-default-function nil) ""))
+  (let ((t--fontify-client-config-cache nil)
+        (reads 0))
+    (cl-letf (((symbol-function 't--load-file)
+               (lambda (file)
+                 ($l file (file-name-concat t--dir "assets"
+                                            "highlight-client.html"))
+                 (cl-incf reads)
+                 "bundled\n")))
+      (cl-flet ((setup (value)
+                  (t-fontify-client-head-default-function
+                   (list :html-fontify-client-config value))))
+        ($l (setup nil) "")
+        ($l (setup "  custom\n") "  custom\n")
+        ($e! (setup 42) 'org-w3ctr-error)
+        ($l reads 0)
+        ($l (setup "") "bundled\n")
+        ($l (setup " \t\n") "bundled\n")
+        ($l (setup "override") "override")
+        ($l reads 1)))))
 
 (ert-deftest t--build-fontify-client-head ()
   "Tests for `org-w3ctr--build-fontify-client-head'."
@@ -10582,9 +10597,11 @@ that changes them fails here instead of corrupting a TOC silently."
 
 (ert-deftest t-clear-js ()
   "Tests for `org-w3ctr-clear-js'."
-  (let ((t--fixup-js-cache "<script>x</script>"))
+  (let ((t--fixup-js-cache "<script>x</script>")
+        (t--fontify-client-config-cache "<script>y</script>"))
     (t-clear-js)
-    ($q t--fixup-js-cache nil)))
+    ($q t--fixup-js-cache nil)
+    ($q t--fontify-client-config-cache nil)))
 
 (ert-deftest t-fixup-js-switch ()
   "The `fixup-js' OPTIONS key controls the shipped script."

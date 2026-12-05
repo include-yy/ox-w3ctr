@@ -715,53 +715,16 @@ A block without a language never counts."
   :type '(choice (const error) (const warn) (const plain))
   :safe (lambda (v) (memq v '(error warn plain))))
 
-(defcustom t-fontify-client-config "\
-<link rel=\"stylesheet\" data-fontify-theme=\"light\"
-  media=\"(prefers-color-scheme: light)\"
-  href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css\">
-<link rel=\"stylesheet\" data-fontify-theme=\"dark\"
-  media=\"(prefers-color-scheme: dark)\"
-  href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github-dark.min.css\">
-<style>
-code.hljs { background: transparent; padding: 0; }
-pre > code.hljs { background: var(--src-bg); padding: 1em; }
-</style>
-<script src=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js\"></script>
-<script>
-document.addEventListener(\"DOMContentLoaded\", function () {
-  const root = document.documentElement;
-  const styles = document.head.querySelectorAll('link[data-fontify-theme]');
-  function syncTheme() {
-    const theme = root.dataset.theme;
-    for (const link of styles) {
-      const variant = link.dataset.fontifyTheme;
-      if (theme === 'light' || theme === 'dark') {
-        link.media = theme === variant ? 'all' : 'not all';
-      } else {
-        link.media = '(prefers-color-scheme: ' + variant + ')';
-      }
-    }
-  }
-  syncTheme();
-  new MutationObserver(syncTheme).observe(root, {
-    attributeFilter: ['data-theme']
-  });
-  document.querySelectorAll('code[data-fontify=\"client\"]').forEach(function (el) {
-    hljs.highlightElement(el);
-  });
-});
-</script>
-"
-  "Configuration for client-side code highlighting in <head>.
+(defcustom t-fontify-client-config ""
+  "HTML to insert in <head> for client-side code highlighting.
 
-Used by `org-w3ctr-fontify-client-head-default-function' when one or
-more blocks in the export used the `client' fontify engine.  The
-default loads highlight.js, follows the page theme, and highlights
-only elements carrying
-`data-fontify=\"client\"', leaving server-fontified and plain blocks
-untouched."
+`org-w3ctr-fontify-client-head-default-function' inserts a non-blank
+string verbatim.  An empty or blank string uses the bundled
+`assets/highlight-client.html' fragment.  Set this option to nil
+to omit the setup.  Run `org-w3ctr-clear-js' after editing the file."
   :group 'org-export-w3ctr
-  :type 'string)
+  :type '(choice (text :tag "HTML override (blank uses bundled setup)")
+                 (const :tag "Omit client setup" nil)))
 
 (defcustom t-fontify-client-head-function
   #'t-fontify-client-head-default-function
@@ -7388,14 +7351,25 @@ nil, a string, nor a function."
                  (t (t-error "Invalid head content: %S" input)))))
     (org-element-normalize-string s)))
 
-(defun t-fontify-client-head-default-function (info)
-  "Return the client-side highlighting setup for <head>, by default.
+(defvar t--fontify-client-config-cache nil
+  "Cached contents of the bundled client-side highlighting fragment.")
 
-INFO is the info plist.  Return `:html-fontify-client-config' (or \"\"
-when nil)."
+(defun t-fontify-client-head-default-function (info)
+  "Return the client-side highlighting setup for <head> using INFO.
+Use a non-blank `:html-fontify-client-config' verbatim.  A blank value
+loads and caches the bundled HTML fragment.  A nil value returns \"\"."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (or (t--pget info :html-fontify-client-config) ""))
+  (let ((config (t--pget info :html-fontify-client-config)))
+    (cond
+     ((null config) "")
+     ((not (stringp config))
+      (t-error "Invalid client highlighting setup: %S" config))
+     ((t--nw-p config) config)
+     (t (or t--fontify-client-config-cache
+            (setq t--fontify-client-config-cache
+                  (t--load-file (file-name-concat
+                                 t--dir "assets" "highlight-client.html"))))))))
 
 (defun t--build-fontify-client-head (info)
   "Return the client-side highlighting setup to insert into <head>.
@@ -8402,13 +8376,12 @@ package directory with `org-w3ctr--load-file', wrap its contents in a
                      (file-name-concat t--dir "assets" "fixup.js"))))))
 
 (defun t-clear-js ()
-  "Clear the cached fixup JavaScript.
+  "Clear the cached fixup script and client-side highlighting setup.
 
-The fixup script is cached after the first export reads it from
-`assets/fixup.js'.  After editing that file, run this command so the
-next export re-reads it."
+The next export that uses either bundled asset reads it from disk."
   (interactive)
-  (setq t--fixup-js-cache nil))
+  (setq t--fixup-js-cache nil
+        t--fontify-client-config-cache nil))
 
 (defun t-template-1 (contents info)
   "Assemble the full HTML document around CONTENTS for INFO.

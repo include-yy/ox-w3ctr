@@ -1,0 +1,35 @@
+<link rel="stylesheet" data-fontify-theme="light"
+  media="(prefers-color-scheme: light)"
+  href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css">
+<link rel="stylesheet" data-fontify-theme="dark"
+  media="(prefers-color-scheme: dark)"
+  href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github-dark.min.css">
+<style>
+code.hljs { background: transparent; padding: 0; }
+pre > code.hljs { background: var(--src-bg); padding: 1em; }
+</style>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const root = document.documentElement;
+  const styles = document.head.querySelectorAll('link[data-fontify-theme]');
+  function syncTheme() {
+    const theme = root.dataset.theme;
+    for (const link of styles) {
+      const variant = link.dataset.fontifyTheme;
+      if (theme === 'light' || theme === 'dark') {
+        link.media = theme === variant ? 'all' : 'not all';
+      } else {
+        link.media = '(prefers-color-scheme: ' + variant + ')';
+      }
+    }
+  }
+  syncTheme();
+  new MutationObserver(syncTheme).observe(root, {
+    attributeFilter: ['data-theme']
+  });
+  document.querySelectorAll('code[data-fontify="client"]').forEach(function (el) {
+    hljs.highlightElement(el);
+  });
+});
+</script>
