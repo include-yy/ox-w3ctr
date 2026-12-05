@@ -254,6 +254,7 @@
     ;; <meta>
     (:html-file-timestamp-function nil nil t-file-timestamp-function)
     (:html-viewport nil nil t-viewport)
+    (:author "AUTHOR" nil user-full-name space)
     (:description "DESCRIPTION" nil nil newline)
     (:keywords "KEYWORDS" nil nil space)
     ;; Math
@@ -3706,8 +3707,7 @@ and `:line', the source line number or nil when unavailable."
 
 (defun t--latex-metadata (info)
   "Return the metadata to scan for math in export INFO, in reading order.
-Scan the default navbar, visible title and subtitle, then the author
-when the default preamble and license formatter emit an attribution.
+Scan the default navbar followed by the visible title and subtitle.
 Body-only exports omit the template."
   (declare (ftype (function (list) list))
            (important-return-value t))
@@ -3720,14 +3720,7 @@ Body-only exports omit the template."
             (proper-list-p navbar)
             (list navbar))
        (when (t--pget info :with-title)
-         (list (t--pget info :title) (t--pget info :subtitle)))
-       (when (and (t--pget info :with-author)
-                  (eq (t--pget info :html-preamble)
-                      #'t-preamble-default-function)
-                  (memq (t--pget info :html-license-format-function)
-                        '(nil t-license-default-format-function))
-                  (cdr (t--license-details (t--pget info :html-license))))
-         (list (t--pget info :author)))))))
+         (list (t--pget info :title) (t--pget info :subtitle)))))))
 
 (defun t--latex-listed-elements (roots info)
   "Return an eq hash table of elements whose short captions need a math scan.
@@ -7035,19 +7028,17 @@ escaped as plain text; return a left-to-right mark (invisible) when
       ;; leaving it empty, which is invalid.
       text "&lrm;"))
 
-(defun t--get-info-author-raw (info)
-  "Return the author from the INFO plist, or nil.
-
-INFO is the info plist.  Return nil when `:with-author' is nil or
-`:author' is absent, empty, or whitespace-only; otherwise interpret
-`:author' as raw Org syntax and trim it."
+(defun t--get-info-author (info)
+  "Return the trimmed author name from export INFO, or nil.
+Return nil when author export is disabled or the name is absent or
+blank.  Signal `org-w3ctr-error' if the supplied name is not a string."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (when-let* (((t--pget info :with-author))
-              (a (t--pget info :author)))
-    ;; Return raw Org syntax.
-    ;; #+author is parsed as Org object.
-    (t--nw-trim (org-element-interpret-data a))))
+  (when (t--pget info :with-author)
+    (let ((name (t--pget info :author)))
+      (unless (string-or-null-p name)
+        (t-error "Invalid :author value: %S" name))
+      (t--nw-trim name))))
 
 (defun t-meta-tags-default (info)
   "Return the default value for `org-w3ctr-meta-tags'.
@@ -7058,7 +7049,7 @@ author, description, keywords, and generator meta tags."
   (declare (ftype (function (list) list))
            (important-return-value t))
   (list
-   (when-let* ((author (t--get-info-author-raw info)))
+   (when-let* ((author (t--get-info-author info)))
      (list "name" "author" author))
    (when-let* ((desc (t--nw-trim (t--pget info :description))))
      (list "name" "description" desc))
@@ -7548,28 +7539,6 @@ string when LICENSE has no icons."
   (let ((f (lambda (x) (t--build-cc-img x (t--load-cc-svg-once x)))))
     (mapconcat f (t--cc-icon-names license))))
 
-(defun t--get-info-author (info)
-  "Return the exported author string from INFO, or nil.
-
-INFO is the export options plist.  Return nil when `:with-author' or
-`:author' is nil, or when the author transcodes to a blank string.
-Unlike `org-w3ctr--get-info-author-raw', the author goes through
-`org-export-data': markup in the author name becomes HTML."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (when-let* (((t--pget info :with-author))
-              (a (t--pget info :author)))
-    (t--nw-trim (org-export-data a info))))
-
-(defun t--license-details (license)
-  "Return the display details for LICENSE.
-A one-item list gives the name alone.  A two-item list gives the name
-and link for a license line that includes the author when enabled.
-Signal `org-w3ctr-error' for an unknown license."
-  (declare (ftype (function (t) cons)) (important-return-value t))
-  (or (cdr (assq license t-public-license-alist))
-      (t-error "Unknown license: %S" license)))
-
 (defun t-license-default-format-function (info)
   "Generate the license line from the export options INFO.
 
@@ -7585,14 +7554,18 @@ Signal `org-w3ctr-error' for an unknown license."
   (declare (ftype (function (list) string))
            (important-return-value t))
   (let ((license (t--pget info :html-license)))
-    (pcase (t--license-details license)
+    (pcase (cdr (assq license t-public-license-alist))
+      ('nil (t-error "Unknown license: %S" license))
       (`(,name) name)
       (`(,name ,link)
        (let ((tag (if (null link) name
                     (format "<a href=\"%s\">%s</a>" link name))))
          (concat
           "This work"
-          (when-let* ((author (t--get-info-author info))) (concat " by " author))
+          (when-let* ((author (t--get-info-author info)))
+            ;; Keep client MathJax from interpreting a literal name.
+            (concat " by <span class=\"mathjax_ignore\">"
+                    (t--encode-plain-text author) "</span>"))
           (pcase license
             ('cc0 (concat " is dedicated to the public domain under " tag))
             ('public-domain-mark

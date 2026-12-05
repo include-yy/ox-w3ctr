@@ -3845,7 +3845,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
           ($s (string-search "Text [outer:x]" outer))
           ($s (string-search "Used [outer:c]" outer))
           ($s (string-search "Text [inner:x]" nested))
-          ($l (reverse requests) '(("outer" "n" "a" "s" "w" "b" "x" "c") ("inner" "x")))))
+          ($l (reverse requests) '(("outer" "n" "a" "s" "b" "x" "c") ("inner" "x")))))
       (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
                             '(:with-latex mathml-by-mathjax))
       (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
@@ -3924,37 +3924,6 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                  "Body " (org-export-string-as
                           hidden 'w3ctr nil
                           (cons :html-navbar-format-function (cons renderer opts)))))))))))
-
-(ert-deftest t--latex-document-cache-license-author ()
-  "Only visible license attributions contribute math to the document."
-  (t-test-with-jstools "mathjax"
-    (let* ((author "#+AUTHOR: /Alice/ \\eqref{energy}\n")
-           (visible (concat author "#+OPTIONS: title:nil\n"
-                            "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}"))
-           ;; Body math starts the batch even when the author is hidden.
-           (hidden (concat author "Body \\(x\\).")))
-      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
-        (let ((opts (list :with-latex mode :with-author t :html-license 'cc-by-4.0)))
-          (dolist (formatter '(t-license-default-format-function nil))
-            (let ((html (org-export-string-as
-                         visible 'w3ctr nil
-                         (append (list :html-license-format-function formatter) opts))))
-              ($s (string-search "<meta name=\"author\" content=\"/Alice/ \\eqref{energy}\">"
-                                 html))
-              ($s (string-search
-                   "This work by <i>Alice</i> <a href=\"#mjx-eqn%3Aenergy\">(1)</a> is licensed"
-                   html))
-              ($s (string-search "id=\"mjx-eqn:energy\"" html))))
-          (dolist (override '((:html-license nil)
-                              (:html-license all-rights-reserved)
-                              (:html-license all-rights-reversed)
-                              (:with-author nil)
-                              (:html-preamble nil)
-                              (:html-preamble (lambda (_info) "<p>Custom</p>"))
-                              (:html-license-format-function (lambda (_info) "Custom"))))
-            ($s (string-search "Body " (org-export-string-as
-                                        hidden 'w3ctr nil (org-combine-plists opts override)))))
-          ($s (string-search "Body " (org-export-string-as hidden 'w3ctr t opts))))))))
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
@@ -8975,24 +8944,44 @@ COUNTER, a cons cell, has its car incremented on every call."
      ("#+TITLE: hello\sworld" "hello world")
      ("#+title: a & b" "a &amp; b"))))
 
-(ert-deftest t--get-info-author-raw ()
-  "Tests for `org-w3ctr--get-info-author-raw'."
-  ($it t--get-info-author-raw
-    ($n (it nil))
-    (let ((info '(:with-author nil)))
-      ($n (it info)))
-    (let ((info '(:with-author nil :author "test")))
-      ($n (it info)))
-    (let ((info '(:with-author t :author "test")))
-      ($l (it info) "test"))
-    (let ((info '(:with-author t :author "  ")))
-      ($n (it info)))
-    (let ((info '(:with-author t :author "a & b")))
-      ($l (it info) "a & b"))))
+(ert-deftest t--get-info-author ()
+  "Tests for `org-w3ctr--get-info-author'."
+  ($n (t--get-info-author '(:with-author nil :author "Alice")))
+  ($n (t--get-info-author '(:with-author t)))
+  ($n (t--get-info-author '(:with-author t :author " \t")))
+  ($l (t--get-info-author '(:with-author t :author "  A & B  ")) "A & B")
+  ($e! (t--get-info-author '(:with-author t :author ("Alice"))) 'org-w3ctr-error))
+
+(ert-deftest t--get-info-author-plain-text ()
+  "Preserve literal author text in metadata and in the license byline."
+  (let* ((name "/Alice/ & <Bob> \"B\" [[https://example.org][Lab]] \\eqref{missing}")
+         (src (concat "#+AUTHOR: /Alice/ & <Bob> \"B\"\n"
+                      "#+AUTHOR: [[https://example.org][Lab]] \\eqref{missing}\n\nBody."))
+         (opts '(:html-license cc-by-4.0 :with-author t :with-latex mathml-by-mathjax))
+         (html (org-export-string-as src 'w3ctr nil opts)))
+    (with-temp-buffer
+      (org-mode)
+      (insert src)
+      ($l (plist-get (org-export-get-environment 'w3ctr) :author) name))
+    ($s (string-search
+         ($c "<meta name=\"author\" content=\"/Alice/ &amp; &lt;Bob&gt; &quot;B&quot; "
+             "[[https://example.org][Lab]] \\eqref{missing}\">")
+         html))
+    ($s (string-search
+         ($c "This work by <span class=\"mathjax_ignore\">/Alice/ &amp; &lt;Bob&gt; "
+             "\"B\" [[https://example.org][Lab]] \\eqref{missing}</span> is licensed")
+         html))
+    (let ((hidden (org-export-string-as (concat "#+OPTIONS: author:nil\n" src)
+                                        'w3ctr nil opts)))
+      ($n (string-search "<meta name=\"author\"" hidden))
+      ($n (string-search "This work by " hidden)))
+    (let ((user-full-name "Default & Co"))
+      ($s (string-search "content=\"Default &amp; Co\""
+                         (org-export-string-as "Body." 'w3ctr nil opts))))))
 
 (ert-deftest t-meta-tags-default ()
   "Tests for `org-w3ctr-meta-tags-default'."
-  (let ((info-with-author '(:with-author t :author ("Alice")))
+  (let ((info-with-author '(:with-author t :author "Alice"))
         (info-with-desc '(:description "Test doc"))
         (info-with-keywords '(:keywords "org, test"))
         (info-empty '()))
@@ -9543,20 +9532,6 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($l (it 'public-domain-mark nil) "pdm")
       ($l (it 'all-rights-reserved nil) ""))))
 
-(ert-deftest t--get-info-author ()
-  "Tests for `org-w3ctr--get-info-author'."
-  (t-check-element-values
-   #'t--get-info-author
-   '(("#+AUTHOR: /hello/" "<i>hello</i>")
-     ("#+AUTHOR: " nil))
-   nil '(:with-author t :html-license cc-by-4.0))
-  ;; The gate and the missing author are direct-call cases: a full
-  ;; export defaults :author to `user-full-name'.
-  (cl-letf (((symbol-function 'org-export-data) (lambda (d _info) d)))
-    ($n (t--get-info-author '(:with-author nil :author "x")))
-    ($n (t--get-info-author '(:with-author t)))
-    ($l (t--get-info-author '(:with-author t :author "x")) "x")))
-
 (ert-deftest t-license-default-format-function ()
   "Tests for `org-w3ctr-license-default-format-function'."
   (cl-letf (((symbol-function 't--get-info-author)
@@ -9594,12 +9569,12 @@ COUNTER, a cons cell, has its car incremented on every call."
         (setq info (plist-put info :html-license 'cc-by-4.0))
         (setq info (plist-put info :author "test"))
         ($l (test info)
-            ($c "This work by test is licensed under "
+            ($c "This work by <span class=\"mathjax_ignore\">test</span> is licensed under "
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
                 "CC BY 4.0</a>"))
         (setq info (plist-put info :html-use-cc-badges t))
         ($l (test info)
-            ($c "This work by test is licensed under "
+            ($c "This work by <span class=\"mathjax_ignore\">test</span> is licensed under "
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
                 "CC BY 4.0</a>"
                 " " (t-cc-badges-default-format-function 'cc-by-4.0 nil)))
@@ -9607,19 +9582,19 @@ COUNTER, a cons cell, has its car incremented on every call."
         ($l (test (append (list :html-cc-badges-format-function
                                 (lambda (lic _i) (format "[%s]" lic)))
                           info))
-            ($c "This work by test is licensed under "
+            ($c "This work by <span class=\"mathjax_ignore\">test</span> is licensed under "
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
                 "CC BY 4.0</a> [cc-by-4.0]"))
         ;; The public-domain tools get their own sentences.
         (setq info (plist-put info :html-license 'cc0))
         ($l (test info)
-            ($c "This work by test is dedicated to the public domain under "
+            ($c "This work by <span class=\"mathjax_ignore\">test</span> is dedicated to the public domain under "
                 "<a href=\"https://creativecommons.org/publicdomain/"
                 "zero/1.0/\">CC0 1.0 Universal</a>"
                 " " (t-cc-badges-default-format-function 'cc0 nil)))
         (setq info (plist-put info :html-license 'public-domain-mark))
         ($l (test info)
-            ($c "This work by test is marked as being in the public domain ("
+            ($c "This work by <span class=\"mathjax_ignore\">test</span> is marked as being in the public domain ("
                 "<a href=\"https://creativecommons.org/publicdomain/"
                 "mark/1.0/\">Public Domain Mark 1.0</a>)"
                 " " (t-cc-badges-default-format-function
