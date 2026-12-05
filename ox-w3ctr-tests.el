@@ -5563,6 +5563,21 @@ fresh: the code under test may store its state in it."
       ($q (t--font-lock-face-attribute (list '(:weight bold) lower) attribute) t)
       ($n (t--font-lock-face-attribute (list (list attribute nil) lower) attribute)))))
 
+(ert-deftest t--font-lock-face-attribute-anonymous-inherit ()
+  "Resolve anonymous face parents before moving to lower-priority faces."
+  ($l (t--font-lock-face-class '(:inherit bold) nil 'inline)
+      (t--font-lock-face-class 'bold nil 'inline))
+  ($l (t--font-lock-face-attribute
+       '((:weight unspecified :inherit (italic bold)) (:weight light)) :weight)
+      'bold)
+  ($l (t--font-lock-face-attribute '((:weight light :inherit bold)) :weight)
+      'light)
+  ($n (t--font-lock-face-attribute
+       '((:underline nil :inherit (:underline t))) :underline))
+  (let ((face (list :inherit nil)))
+    (setf (cadr face) face)
+    ($l (t--font-lock-face-attribute (list face 'bold) :weight) 'bold)))
+
 (ert-deftest t--font-lock-face-attribute-internal ()
   "Inherit is passed as t, never `default', so `default' does not leak."
   (let ((orig (symbol-function 'face-attribute))
@@ -5824,6 +5839,31 @@ fresh: the code under test may store its state in it."
                 ($n (buffer-narrowed-p))
                 ($n (overlays-in (point-min) (point-max)))
                 ($n (buffer-modified-p))))))
+      (t-clear-fontify-buffers))))
+
+(ert-deftest t--font-lock-in-buffer-reentrant ()
+  "A nested call in the same mode leaves the outer buffer intact."
+  (let ((t--font-lock-buffers nil) outer inner)
+    (unwind-protect
+        (progn
+          (t--font-lock-in-buffer
+           'emacs-lisp-mode nil t
+           (lambda ()
+             (setq outer (current-buffer))
+             (insert "outer")
+             (with-temp-buffer
+               ($e! (t--font-lock-in-buffer
+                     'emacs-lisp-mode nil t
+                     (lambda ()
+                       (setq inner (current-buffer))
+                       (insert "inner")
+                       (error "Nested failure")))
+                    'error))
+             ($l (buffer-string) "outer")))
+          ($nq outer inner)
+          ($n (buffer-live-p inner))
+          ($q (t--font-lock-in-buffer 'emacs-lisp-mode nil t #'current-buffer)
+              outer))
       (t-clear-fontify-buffers))))
 
 (ert-deftest t-clear-fontify-buffers ()
@@ -6259,6 +6299,17 @@ COUNTER, a cons cell, has its car incremented on every call."
     (save-restriction
       (narrow-to-region 5 10)
       ($n (t--fontify-line '(src-block (:begin 1)))))))
+
+(ert-deftest t--fontify-line-inline-source ()
+  "Only inline source positions in the export buffer identify lines."
+  (let ((org-export-use-babel nil)
+        (src "src_emacs-lisp[:fontify bogus]{x}"))
+    ($e!l (org-export-string-as (concat "\n\n\n\n#+TITLE: T " src "\n\nBody.")
+                                'w3ctr)
+          '(org-w3ctr-error "Unknown fontify method: bogus"))
+    ($e!l (org-export-string-as (concat "#+TITLE: T\n\n\n\n\n\nBody " src)
+                                'w3ctr)
+          '(org-w3ctr-error "Unknown fontify method: bogus at line 7"))))
 
 (ert-deftest t--fontify-where ()
   "Tests for `org-w3ctr--fontify-where'."

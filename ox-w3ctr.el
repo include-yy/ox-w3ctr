@@ -698,9 +698,11 @@ A block without a language never counts."
   :safe (lambda (v) (memq v '(error warn plain))))
 
 (defcustom t-fontify-client-config "\
-<link rel=\"stylesheet\" media=\"(prefers-color-scheme: light)\"
+<link rel=\"stylesheet\" data-fontify-theme=\"light\"
+  media=\"(prefers-color-scheme: light)\"
   href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github.min.css\">
-<link rel=\"stylesheet\" media=\"(prefers-color-scheme: dark)\"
+<link rel=\"stylesheet\" data-fontify-theme=\"dark\"
+  media=\"(prefers-color-scheme: dark)\"
   href=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/github-dark.min.css\">
 <style>
 code.hljs { background: transparent; padding: 0; }
@@ -709,6 +711,23 @@ pre > code.hljs { background: var(--src-bg); padding: 1em; }
 <script src=\"https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js\"></script>
 <script>
 document.addEventListener(\"DOMContentLoaded\", function () {
+  const root = document.documentElement;
+  const styles = document.head.querySelectorAll('link[data-fontify-theme]');
+  function syncTheme() {
+    const theme = root.dataset.theme;
+    for (const link of styles) {
+      const variant = link.dataset.fontifyTheme;
+      if (theme === 'light' || theme === 'dark') {
+        link.media = theme === variant ? 'all' : 'not all';
+      } else {
+        link.media = '(prefers-color-scheme: ' + variant + ')';
+      }
+    }
+  }
+  syncTheme();
+  new MutationObserver(syncTheme).observe(root, {
+    attributeFilter: ['data-theme']
+  });
   document.querySelectorAll('code[data-fontify=\"client\"]').forEach(function (el) {
     hljs.highlightElement(el);
   });
@@ -719,7 +738,8 @@ document.addEventListener(\"DOMContentLoaded\", function () {
 
 Used by `org-w3ctr-fontify-client-head-default-function' when one or
 more blocks in the export used the `client' fontify engine.  The
-default loads highlight.js and highlights only elements carrying
+default loads highlight.js, follows the page theme, and highlights
+only elements carrying
 `data-fontify=\"client\"', leaving server-fontified and plain blocks
 untouched."
   :group 'org-export-w3ctr
@@ -4808,6 +4828,9 @@ RUN-HOOKS is non-nil).  `org-w3ctr--font-lock-tokens' fills and reuses
 it when `:html-fontify-reuse-buffer' is non-nil; call
 `org-w3ctr-clear-fontify-buffers' to kill the buffers and reset.")
 
+(defvar t--font-lock-busy nil
+  "Cache keys dynamically reserved by active font-lock calls.")
+
 (defconst t--font-lock-css-weights
   '((thin . 100) (ultralight . 200) (extra-light . 200) (ultra-light . 200)
     (light . 300) (semi-light . 350) (demilight . 350) (book . 380)
@@ -4891,18 +4914,23 @@ would otherwise round it to its terminal palette."
 (defun t--font-lock-face-attribute (faces attribute)
   "Return the first specified value of ATTRIBUTE among FACES, or nil.
 
-FACES is a list of face symbols and plists, the first winning; a
-symbol's value includes what it inherits, but not the `default'
-face's.  An explicit nil value takes precedence over later faces."
+FACES is a list of face symbols and plists, the first winning.
+Search a face's inherited attributes before later faces.  An explicit
+nil value takes precedence over inherited values and later faces."
   (declare (ftype (function (list symbol) t))
            (important-return-value t))
-  (let ((value 'unspecified))
+  (let ((value 'unspecified) expanded)
     (while (and faces (eq value 'unspecified))
       (let ((face (pop faces)))
         (cond
          ((consp face)
           (when-let* ((entry (plist-member face attribute)))
-            (setq value (cadr entry))))
+            (setq value (cadr entry)))
+          (when (and (eq value 'unspecified) (not (memq face expanded)))
+            (push face expanded)
+            (let ((parents (t--font-lock-normalize-face
+                            (plist-get face :inherit))))
+              (setq faces (append (remq 'default parents) faces)))))
          ((facep face)
           (setq value (face-attribute face attribute nil t))))))
     (unless (eq value 'unspecified) value)))
@@ -5048,26 +5076,26 @@ without being cached."
 
 RUN-HOOKS selects whether MODE's hooks run.  When REUSE is non-nil,
 use the cached buffer from `org-w3ctr--font-lock-buffer' and wipe its
-contents before and after calling FN; otherwise run FN in a fresh
-temporary buffer."
+contents before and after calling FN.  Use a fresh temporary buffer
+when reuse is disabled or a nested call needs the same cache entry."
   (declare (ftype (function (symbol t t function) t))
            (important-return-value t))
-  (if (not reuse)
-      (with-temp-buffer
-        (if (t--font-lock-mode-init mode run-hooks)
-            (funcall fn)
-          :decline))
-    (if-let* ((buf (t--font-lock-buffer mode run-hooks)))
-        (with-current-buffer buf
-          (let ((reset (lambda ()
-                         (widen)
-                         (delete-all-overlays)
-                         (erase-buffer)
-                         (set-buffer-modified-p nil))))
-            (unwind-protect
-                (progn (funcall reset) (funcall fn))
-              (funcall reset))))
-      :decline)))
+  (let ((key (and reuse (cons mode (and run-hooks t)))))
+    (if (or (null key) (member key t--font-lock-busy))
+        (with-temp-buffer
+          (if (t--font-lock-mode-init mode run-hooks) (funcall fn) :decline))
+      (let ((t--font-lock-busy (cons key t--font-lock-busy)))
+        (if-let* ((buf (t--font-lock-buffer mode run-hooks)))
+            (with-current-buffer buf
+              (let ((reset (lambda ()
+                             (widen)
+                             (delete-all-overlays)
+                             (erase-buffer)
+                             (set-buffer-modified-p nil))))
+                (unwind-protect
+                    (progn (funcall reset) (funcall fn))
+                  (funcall reset))))
+          :decline)))))
 
 (defun t-clear-fontify-buffers ()
   "Kill and clear cached font-lock buffers.
@@ -5312,15 +5340,12 @@ offending value, and when `org-w3ctr-fontify-engines' has no
     (if (memq 'plain names) names (append names '(plain)))))
 
 (defun t--fontify-line (element)
-  "Return the line where ELEMENT starts in the current buffer, or nil.
-Return nil when ELEMENT is nil or its `:begin' is not a valid
-position in the current buffer."
+  "Return ELEMENT's starting line when it belongs to the current buffer.
+Return nil when ELEMENT or its source position is unavailable."
   (declare (ftype (function (t) (or null integer)))
            (important-return-value t))
-  (when-let* ((begin (and element (org-element-property :begin element))))
-    (and (integerp begin)
-         (<= (point-min) begin (point-max))
-         (line-number-at-pos begin))))
+  (and element
+       (t--node-line-number element (org-element-property :begin element))))
 
 (defun t--fontify-where (lang element)
   "Describe the code being fontified, for messages.
