@@ -283,7 +283,7 @@
     (:html-toc-title nil nil t-toc-title)
     (:html-toc-headline-format-function nil nil t-toc-headline-format-function)
     ;; Template
-    (:html-logo "HTML_LOGO" nil t-logo parse)
+    (:html-logo "HTML_LOGO" nil t-logo newline)
     (:html-logo-format-function nil nil t-logo-format-function)
     (:html-include-fixup-js nil "fixup-js" t-include-fixup-js)
     (:html-fixup-js "HTML_FIXUP_JS" nil t-fixup-js newline)
@@ -1461,13 +1461,11 @@ entry markup."
 (defcustom t-logo nil
   "Header logo shown in `<div class=\"head\">', or nil.
 
-Renders inside the document header (not as a <head> favicon).
-Can be:
-- nil: no logo (the default).
-- A list of Org objects from the `#+HTML_LOGO:' keyword, for example
-  `[[./logo.svg]]' or `[[https://example.com][file:./logo.svg]]'.
-- A non-blank image URL string, formatted with
-  `org-w3ctr--format-image'.
+Set this option in Lisp or with the HTML_LOGO keyword.  Supply an
+image source such as `./logo.svg', an Org image link such as
+`[[./logo.svg]]', or a clickable image such as
+`[[https://example.com][file:./logo.svg]]'.  Lisp callers may also
+supply an already parsed list of Org objects.
 
 Formatted by `org-w3ctr-logo-format-function'."
   :group 'org-export-w3ctr
@@ -1480,7 +1478,8 @@ When nil, no header logo is emitted.  Otherwise, the function is
 called with one argument, the INFO plist, and returns a string
 inserted at the top of `<div class=\"head\">' (or \"\" when absent).
 
-See `org-w3ctr-logo-default-format-function' for the default."
+The HTML_LOGO keyword supplies its text in `:html-logo'.  See
+`org-w3ctr-logo-default-format-function' for the default renderer."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Disable" nil) function))
 
@@ -3705,9 +3704,7 @@ and `:line', the source line number or nil when unavailable."
           :line (and (integerp beg) (<= (point-min) beg (point-max))
                      (line-number-at-pos beg)))))
 
-;; FIXME: Consider other template metadata passed to `org-export-data':
-;; HTML_LINK_NAVBAR, HTML_LOGO (rendered from a copy), and AUTHOR in the
-;; license line.
+;; FIXME: Consider HTML_LINK_NAVBAR and AUTHOR in the license line.
 (defun t--latex-metadata (info)
   "Return the visible title and subtitle to scan for math in export INFO."
   (declare (ftype (function (list) list))
@@ -8143,34 +8140,68 @@ the math markup here."
         (t--latex-finalize-body body info)
       body)))
 
+(defun t--logo-image-link (objects info)
+  "Return the single image link in the parsed logo OBJECTS.
+Use the inline image rules in INFO.  For a clickable image, expand
+the image description on a copy of the outer link.
+Signal `org-w3ctr-error' for any other content."
+  (declare (ftype (function (list list) list)) (important-return-value t))
+  (let* ((nodes (seq-remove (lambda (obj) (and (stringp obj) (not (t--nw-p obj))))
+                            objects))
+         (link (and (length= nodes 1) (org-element-type-p (car nodes) 'link)
+                    (car nodes))))
+    ;; Org parses a clickable image description as text.  Expand only
+    ;; plain text so markup cannot be reinterpreted as an image path.
+    (when-let* ((desc (and link (org-element-contents link)))
+                ((seq-every-p #'stringp desc)))
+      (setq link (copy-tree link))
+      (org-export-insert-image-links
+       link info (t--pget info :html-inline-image-rules)))
+    (unless (and link (t-inline-image-p link info))
+      (t-error "Invalid HTML_LOGO: expected one image link, got %s"
+               (or (ignore-errors (org-element-interpret-data objects))
+                   objects)))
+    link))
+
+(defun t--logo-source-p (src)
+  "Return non-nil if SRC is a bare image URL or file path.
+Recognize absolute URLs, image data URLs, paths with a directory, and
+image file names.  A path with spaces can use Org bracket link syntax."
+  (declare (ftype (function (string) t)) (pure t) (important-return-value t))
+  (let ((case-fold-search t))
+    (and (not (string-match-p (rx (or space (any "<>\\") "[[")) src))
+         (or (string-match-p (rx string-start
+                                 (or (seq alpha (* (any alnum "+.-")) "://")
+                                     "data:image/"))
+                             src)
+             (and (not (string-match-p (rx string-start alpha (* (any alnum "+.-")) ":")
+                                       src))
+                  (or (string-match-p (rx string-start (* (any alnum "._~-")) "/") src)
+                      (string-match-p t-inline-image-path-regexp src)))))))
+
 (defun t-logo-default-format-function (info)
   "Return the header logo HTML for export INFO, or \"\".
 
-INFO is the export options plist.  Read `:html-logo':
-- nil yields \"\";
-- a non-blank string is formatted as an image with
-  `org-w3ctr--format-image';
-- a proper list of Org objects (from `#+HTML_LOGO:') runs through
-  `org-export-insert-image-links' (so clickable image links such as
-  `[[url][file:logo.svg]]' work) and `org-export-data'.
+Read `:html-logo' from INFO.  Render a bare image source directly.
+For Org syntax, export the single image link or clickable image.
+A nil or blank value omits the logo.
 
 Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
-`org-w3ctr-error' on any other `:html-logo' type."
+`org-w3ctr-error' for invalid logo input."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (let* ((logo (t--pget info :html-logo))
+  (let* ((value (t--pget info :html-logo))
+         (logo (if (stringp value) (t--nw-trim value) value))
          (body
           (cond
            ((null logo) "")
-           ((stringp logo)
-            (if-let* ((src (t--nw-trim logo)))
-                (t--format-image src)
-              ""))
-           ((proper-list-p logo)
-            (let ((copy (copy-tree logo)))
-              (org-export-insert-image-links
-               copy info (t--pget info :html-inline-image-rules))
-              (t--trim (org-export-data copy info))))
+           ((and (stringp logo) (t--logo-source-p logo)) (t--format-image logo))
+           ((or (stringp logo) (proper-list-p logo))
+            (let ((objects (if (stringp logo)
+                               (org-element-parse-secondary-string
+                                logo (org-element-restriction 'keyword))
+                             logo)))
+              (t--trim (org-export-data (t--logo-image-link objects info) info))))
            (t (t-error "Invalid :html-logo value: %S" logo)))))
     (if (string-empty-p body) ""
       (format "<div class=\"logo\">\n%s\n</div>\n" body))))

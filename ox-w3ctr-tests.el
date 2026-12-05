@@ -10132,6 +10132,27 @@ that changes them fails here instead of corrupting a TOC silently."
       ($s (string-match-p "id=\"MJX-0-X\"" out))
       ($n (string-match-p "MJX-[12]-X" out)))))
 
+(ert-deftest t--logo-image-link ()
+  "Tests for `org-w3ctr--logo-image-link'."
+  (let* ((info '(:html-inline-image-rules (("file" . "\\.logo\\'"))))
+         (image (t-get-element "[[file:brand.logo]]" 'link))
+         (outer (t-get-element "[[https://example.org][file:brand.logo]]" 'link)))
+    ($q (t--logo-image-link (list " " image "\t") info) image)
+    (let ((copy (t--logo-image-link (list outer) info)))
+      ($s (org-element-type-p (car (org-element-contents copy)) 'link))
+      ($s (stringp (car (org-element-contents outer)))))
+    ($e! (t--logo-image-link (list image image) info) 'org-w3ctr-error)
+    ($e! (t--logo-image-link '(42) info) 'org-w3ctr-error)))
+
+(ert-deftest t--logo-source-p ()
+  "Tests for `org-w3ctr--logo-source-p'."
+  (dolist (src '("LOGO.SVG" "assets/brand" "../a.png?v=1" "/img?id=2"
+                 "https://[::1]/logo" "data:image/png;base64,AA=="))
+    ($s (t--logo-source-p src)))
+  (dolist (src '("word" "some words" "[[./a.svg]]" "[[url][file:./a.svg]]"
+                 "file:./a.svg" "./a.svg ./b.svg" "$x/y$" "\\(x/y\\)"))
+    ($n (t--logo-source-p src))))
+
 (ert-deftest t-logo-default-format-function ()
   "Tests for `org-w3ctr-logo-default-format-function'."
   ($l (t-logo-default-format-function nil) "")
@@ -10159,6 +10180,34 @@ that changes them fails here instead of corrupting a TOC silently."
            ($c "<div class=\"logo\">\n<a href=\"https://example\\.com\">"
                "<img src=\"\\./logo\\.svg\" alt=\"\"></a>\n</div>\n")
            out)))
+    ;; Org, Customize and per-export options share the same syntax.
+    (dolist (case '(("./logo.svg" "./logo.svg")
+                    ("brand_v2.svg?v=1&size=2" "brand_v2.svg?v=1&amp;size=2")
+                    ("https://example.org/image?id=123" "https://example.org/image?id=123")))
+      (let ((t-logo (car case))
+            (img (format "<img src=\"%s\" alt=\"\">" (cadr case))))
+        ($s (string-search img (org-export-string-as "Body." 'w3ctr nil opts)))
+        (let ((t-logo nil))
+          ($s (string-search img (org-export-string-as
+                                  "Body." 'w3ctr nil (cons :html-logo (cons (car case) opts)))))
+          ($s (string-search img (org-export-string-as
+                                  (concat "#+HTML_LOGO: " (car case) "\n\nBody.")
+                                  'w3ctr nil opts))))))
+    ;; An explicitly empty file keyword overrides the configured logo.
+    (let ((t-logo "./from-lisp.svg"))
+      ($n (string-search "class=\"logo\""
+                         (org-export-string-as "#+HTML_LOGO:\nBody." 'w3ctr nil opts))))
+    ;; Reject malformed logos before handing any of their nodes to MathJax.
+    (dolist (value '("ordinary text" "$x/y$" "\\(x\\)" "[[./notes.txt]]"
+                     "[[./a.svg]] [[./b.svg]]" "[[./a.svg]] extra"
+                     "[[./a.svg][A]]" "[[https://example.org][\\(x\\)]]"
+                     "[[https://example.org][file:a\\(x\\).svg]]"))
+      (let ((err ($e! (org-export-string-as
+                       (concat "#+HTML_LOGO: " value "\n\nBody.") 'w3ctr nil
+                       (append '(:with-latex mathml-by-mathjax) opts))
+                      'org-w3ctr-error)))
+        ($s (string-search "Invalid HTML_LOGO: expected one image link" (cadr err)))
+        ($s (string-search value (cadr err)))))
     ;; A nil `:html-logo-format-function' suppresses the logo.
     (let ((out (org-export-string-as
                 "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
@@ -10415,7 +10464,7 @@ that changes them fails here instead of corrupting a TOC silently."
       ($l (length mode-sets) 1))))
 
 (ert-deftest t-filter-registration ()
-  "The backend routes both filter slots to both functions."
+  "The backend registers the parse-tree and final-output filters."
   (let ((filters (org-export-backend-filters (org-export-get-backend 'w3ctr))))
     ($l (cdr (assq :filter-parse-tree filters)) 't-image-link-filter)
     ($l (cdr (assq :filter-final-output filters)) 't-final-function)))
