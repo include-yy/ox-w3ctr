@@ -623,10 +623,10 @@ process and loads Shiki."
 
 ;;;; Fontify dispatcher
 (defun t--fontify-engine-name-p (name)
-  "Return non-nil if NAME is a non-boolean symbol."
+  "Return non-nil if NAME is a non-boolean, non-keyword symbol."
   (declare (ftype (function (t) boolean))
            (pure t) (important-return-value t))
-  (and (symbolp name) (not (booleanp name))))
+  (and (symbolp name) (not (booleanp name)) (not (keywordp name))))
 
 (defcustom t-fontify-method 'font-lock
   "Method used to fontify source code.
@@ -645,8 +645,8 @@ it.  The shipped engines are:
 
 An unknown name signals `org-w3ctr-error' during export.  Set it
 per file with `#+OPTIONS: fontify:nil' (or `fontify:(shiki
-font-lock)'), and per block with the `:fontify' header argument, for
-example `#+begin_src python :fontify nil'."
+font-lock)'), and per block with the opening-line `:fontify'
+parameter, for example `#+begin_src python :fontify nil'."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Emacs font-lock" font-lock)
                  (const :tag "Shiki" shiki)
@@ -2291,18 +2291,23 @@ for an invalid value or a requested link without a target."
   (declare (ftype (function (t list string boolean) string))
            (important-return-value t))
   (let* ((params (org-element-property :parameters block))
-         (arg (assq :self-link (org-babel-parse-header-arguments params t))))
-    (if (or (null arg) (equal (cdr arg) "nil")) ""
+         (args (seq-filter (lambda (cell) (eq (car cell) :self-link))
+                           (org-babel-parse-header-arguments params t))))
+    (if (null args) ""
       (let* ((line (t--node-line-number
                     block (org-element-property :post-affiliated block)))
-             (where (if line (format " at line %d" line) "")))
-        (unless (equal (cdr arg) "t")
-          (t-error "Invalid :self-link value %S%s (expected t or nil)"
-                   (cdr arg) where))
-        (let ((id (or (t--element-id block info named-only)
-                      (t-error ":self-link t requires a block id%s" where))))
-          (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
-                  (url-hexify-string id) (t--encode-plain-text* label)))))))
+             (where (if line (format " at line %d" line) ""))
+             (val (cdar args)))
+        (when (cdr args)
+          (t-error "Duplicate :self-link parameter%s" where))
+        (if (equal val "nil") ""
+          (unless (equal val "t")
+            (t-error "Invalid :self-link value %S%s (expected t or nil)"
+                     val where))
+          (let ((id (or (t--element-id block info named-only)
+                        (t-error ":self-link t requires a block id%s" where))))
+            (format "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
+                    (url-hexify-string id) (t--encode-plain-text* label))))))))
 
 ;;;; JSON-RPC
 
@@ -3727,7 +3732,8 @@ and `:line', the source line number or nil when unavailable."
         :display (if (eq kind 'display) t :json-false)
         :reference (if (eq kind 'reference) t :json-false)
         :line (and node (t--node-line-number
-                         node (org-element-property :begin node)))))
+                         node (or (org-element-property :post-affiliated node)
+                                  (org-element-property :begin node))))))
 
 (defun t--latex-metadata (info)
   "Return the metadata to scan for math in export INFO, in reading order.
@@ -3757,7 +3763,7 @@ Look in ROOTS for explicit TOCs and lists of tables or source blocks."
       (org-element-map root 'keyword
         (lambda (keyword)
           (when (equal (org-element-property :key keyword) "TOC")
-            (let* ((value (org-element-property :value keyword))
+            (let* ((value (or (org-element-property :value keyword) ""))
                    (type (t--toc-list-type value)))
               (if type (push type types)
                 (when-let* ((request
@@ -3844,8 +3850,8 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
          (preamble (or (t--pget info :html-latex-preamble) ""))
          (params (list :format format :preamble preamble :entries entries))
          (count (length entries))
-         ;; FIXME: Is one full RPC timeout per entry too long for large batches?
-         (timeout (* (max 1 count) (t--jrpc--timeout t--jstools)))
+         (base (t--jrpc--timeout t--jstools))
+         (timeout (min (* base 12) (+ base (/ count 4))))
          (out
           (condition-case err
               (t--jcall t--jstools 'renderMathDocument params timeout)
@@ -3865,7 +3871,8 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
       (opt (* (any " \t\r\n\f")) "=" (* (any " \t\r\n\f"))
            (or (seq "\"" (group (* (not (any "\"")))) "\"")
                (seq "'" (group (* (not (any "'")))) "'")
-               (group (+ (not (any " \t\r\n\f>")))))))
+               (group (+ (or (not (any " \t\r\n\f/>"))
+                             (seq (+ "/") (not (any " \t\r\n\f/>")))))))))
   "Match a whole HTML attribute, including its leading whitespace.")
 
 (defun t--latex-target-tag (tag action table)
@@ -4300,6 +4307,32 @@ block defines LABEL.  INFO is the info plist."
 ;; attributes replace it (write `[example foo]' to keep it).  Captions
 ;; use an unstyled <span> so W3C's figure counter is not triggered.
 
+(defun t--block-line-offset (element info)
+  "Return the line-number offset before source or example ELEMENT in INFO.
+
+INFO is the export options plist.  Return nil when ELEMENT is not
+numbered.  Like `org-export-get-loc', except an empty numbered block
+contributes zero lines rather than one (since `org-count-lines' returns
+1 on \"\")."
+  (declare (ftype (function (t list) (or null integer)))
+           (important-return-value t))
+  (pcase (org-element-property :number-lines element)
+    (`(new . ,n) n)
+    (`(continued . ,n)
+     (let ((loc 0))
+       (org-element-map (t--pget info :parse-tree) '(src-block example-block)
+         (lambda (el)
+           (if (eq el element) (+ loc n)
+             (when-let* ((linum (org-element-property :number-lines el)))
+               (let* ((val (or (org-element-property :value el) ""))
+                      (lines (if (string-empty-p val) 0
+                               (org-count-lines val))))
+                 (pcase linum
+                   (`(new . ,m) (setq loc (+ m lines)))
+                   (`(continued . ,m) (setq loc (+ loc m lines))))))
+             nil))
+         info 'first-match)))))
+
 (defun t--example-block-pre (block info)
   "Render example BLOCK as a <pre> element using export plist INFO.
 
@@ -4307,7 +4340,7 @@ For a numbered block, wrap each source line in a span.  A blank line
 or a line containing only a code-reference label still counts."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let* ((offset (org-export-get-loc block info))
+  (let* ((offset (t--block-line-offset block info))
          (attrs (if (null offset) ""
                   (concat " class=\"line-numbers\""
                           (unless (zerop offset)
@@ -4640,7 +4673,7 @@ INFO is the info plist; it must be non-empty (otherwise signal
 returned state in `org-w3ctr--fontify-last-state'."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
-  (unless (consp info)
+  (unless (and info (plistp info))
     (t-error "Fontify state requires a non-empty info plist"))
   (setq t--fontify-last-state
         (or (t--pget info :html-fontify-state)
@@ -4860,11 +4893,13 @@ it when `:html-fontify-reuse-buffer' is non-nil; call
   "Cache keys dynamically reserved by active font-lock calls.")
 
 (defconst t--font-lock-css-weights
-  '((thin . 100) (ultralight . 200) (extra-light . 200) (ultra-light . 200)
-    (light . 300) (semi-light . 350) (demilight . 350) (book . 380)
-    (medium . 500) (semi-bold . 600) (demibold . 600) (demi-bold . 600)
+  '((thin . 100) (ultralight . 200) (extralight . 200) (extra-light . 200)
+    (ultra-light . 200) (light . 300) (semi-light . 350) (semilight . 350)
+    (demilight . 350) (book . 380) (medium . 500) (semi-bold . 600)
+    (semibold . 600) (demibold . 600) (demi-bold . 600) (demi . 600)
     (bold . 700) (extra-bold . 800) (extrabold . 800) (ultra-bold . 800)
-    (ultrabold . 800) (black . 900) (heavy . 900) (ultra-heavy . 1000))
+    (ultrabold . 800) (black . 900) (heavy . 900) (ultra-heavy . 1000)
+    (ultraheavy . 1000))
   "Alist of Emacs font weights to CSS `font-weight' values.
 
 Normal weights are absent: they need no declaration.")
@@ -4906,8 +4941,9 @@ else gives nil."
   "Return the slug that TABLE gives FACE, or nil.
 
 FACE is a face symbol or an anonymous face (a plist), and TABLE an
-alist of (FACE . SLUG).  When INHERIT is non-nil, a face without an
-entry is looked up through its `:inherit' chain, depth first, and
+alist of (FACE . SLUG).  Face aliases (see `face-alias') are followed
+before consulting `:inherit'.  When INHERIT is non-nil, a face without
+an entry is looked up through its `:inherit' chain, depth first, and
 the first ancestor with an entry wins; each face is visited at most
 once, so a cycle ends."
   (declare (ftype (function (t list t) (or null string)))
@@ -4918,12 +4954,20 @@ once, so a cycle ends."
         (unless (member f seen)
           (push f seen)
           (setq slug (and (symbolp f) (cdr (assq f table))))
-          (when (and (not slug) inherit)
-            (let ((parent (cond ((consp f) (plist-get f :inherit))
-                                ((facep f) (face-attribute f :inherit)))))
-              (unless (memq parent '(nil unspecified))
-                (setq todo (append (t--font-lock-normalize-face parent)
-                                   todo))))))))
+          (unless slug
+            (let ((alias (and (symbolp f) (get f 'face-alias))))
+              (cond
+               (alias
+                (when (and (symbolp alias)
+                           (not (eq alias t))
+                           (not (keywordp alias)))
+                  (push alias todo)))
+               (inherit
+                (let ((parent (cond ((consp f) (plist-get f :inherit))
+                                    ((facep f) (face-attribute f :inherit)))))
+                  (unless (memq parent '(nil unspecified))
+                    (setq todo (append (t--font-lock-normalize-face parent)
+                                       todo)))))))))))
     slug))
 
 (defun t--font-lock-color (color)
@@ -5154,12 +5198,15 @@ when reuse is disabled or a nested call needs the same cache entry."
           (if (t--font-lock-mode-init mode run-hooks) (funcall fn) :decline))
       (let ((t--font-lock-busy (cons key t--font-lock-busy)))
         (if-let* ((buf (t--font-lock-buffer mode run-hooks)))
-            (with-current-buffer buf
-              (let ((reset (lambda ()
-                             (widen)
-                             (delete-all-overlays)
-                             (erase-buffer)
-                             (set-buffer-modified-p nil))))
+            (let ((reset (lambda ()
+                           (when (buffer-live-p buf)
+                             (with-current-buffer buf
+                               (let ((inhibit-read-only t))
+                                 (widen)
+                                 (delete-all-overlays)
+                                 (erase-buffer)
+                                 (set-buffer-modified-p nil)))))))
+              (with-current-buffer buf
                 (unwind-protect
                     (progn (funcall reset) (funcall fn))
                   (funcall reset))))
@@ -5388,30 +5435,37 @@ or a non-blank string."
   "Return the engine chain for the fontify METHOD.
 
 METHOD is nil (no highlighting, so just `plain'), an engine name, or
-a list of engine names tried in order; `plain' is appended unless
-listed.  Signal `org-w3ctr-error' for anything else, naming the
-offending value, and when `org-w3ctr-fontify-engines' has no
-`plain' engine."
+a list of distinct engine names tried in order; `plain' is appended
+unless listed.  Signal `org-w3ctr-error' for unknown or duplicate
+names, naming the offending value, and when `org-w3ctr-fontify-engines'
+has no `plain' engine."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (let ((names (cond ((null method) nil)
                      ((and (symbolp method) (not (eq method t))) (list method))
                      ((and (consp method) (proper-list-p method)) method)
-                     (t (t-error "Unknown fontify method: %S" method)))))
+                     (t (t-error "Unknown fontify method: %S" method))))
+        seen)
     (dolist (name names)
       (unless (and name (t--fontify-engine name))
-        (t-error "Unknown fontify method: %S" name)))
+        (t-error "Unknown fontify method: %S" name))
+      (when (memq name seen)
+        (t-error "Duplicate fontify engine: %s" name))
+      (push name seen))
     (unless (t--fontify-engine 'plain)
       (t-error "Missing required fontify engine: plain"))
     (if (memq 'plain names) names (append names '(plain)))))
 
 (defun t--fontify-line (element)
   "Return ELEMENT's starting line when it belongs to the current buffer.
-Return nil when ELEMENT or its source position is unavailable."
+Use `:post-affiliated' when present (for source blocks with affiliated
+keywords) and `:begin' otherwise.  Return nil when unavailable."
   (declare (ftype (function (t) (or null integer)))
            (important-return-value t))
   (and element
-       (t--node-line-number element (org-element-property :begin element))))
+       (t--node-line-number
+        element (or (org-element-property :post-affiliated element)
+                    (org-element-property :begin element)))))
 
 (defun t--fontify-where (lang element)
   "Describe the code being fontified, for messages.
@@ -5443,27 +5497,33 @@ available) otherwise."
 (defun t--fontify-chain-for (element info)
   "Return the engine chain for ELEMENT under INFO, the info plist.
 
-ELEMENT's `:fontify' header argument, when present, gives the method
-\(see `org-w3ctr--fontify-read-method'); otherwise INFO's
-`:html-fontify-method' does.  Header arguments are parsed without
-evaluating Lisp.  The method goes through `org-w3ctr--fontify-chain';
-an error about a block's own method gets the block's line when
-available."
+ELEMENT's opening-line `:fontify' parameter, when present, gives the
+method (see `org-w3ctr--fontify-read-method'); otherwise INFO's
+`:html-fontify-method' does.  Parameters are parsed without evaluating
+Lisp, and duplicate `:fontify' parameters signal `org-w3ctr-error'.
+The method goes through `org-w3ctr--fontify-chain'; an error about a
+block's own method gets the block's line when available."
   (declare (ftype (function (t list) list))
            (important-return-value t))
   (let* ((params (and element (org-element-property :parameters element)))
-         (cell (and params
-                    (assq :fontify
-                          (org-babel-parse-header-arguments params t)))))
-    (if (not cell)
-        (t--fontify-chain (t--pget info :html-fontify-method))
-      (let ((method (t--fontify-read-method (cdr cell) element)))
+         (cells (and params
+                     (seq-filter (lambda (cell) (eq (car cell) :fontify))
+                                 (org-babel-parse-header-arguments params t)))))
+    (cond
+     ((null cells)
+      (t--fontify-chain (t--pget info :html-fontify-method)))
+     ((cdr cells)
+      (let ((line (t--fontify-line element)))
+        (t-error "Duplicate :fontify parameter%s"
+                 (if line (format " at line %d" line) ""))))
+     (t
+      (let ((method (t--fontify-read-method (cdar cells) element)))
         (condition-case err
             (t--fontify-chain method)
           (t-error
            (if-let* ((line (t--fontify-line element)))
                (t-error "%s at line %d" (cadr err) line)
-             (signal err))))))))
+             (signal err)))))))))
 
 (defun t--fontify-policy (key choices info)
   "Validate KEY against CHOICES in INFO and return its value.
@@ -5703,7 +5763,7 @@ attribute when applicable."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language block))
-         (offset (org-export-get-loc block info))
+         (offset (t--block-line-offset block info))
          ;; Cleaning a blank or label-only line leaves an empty string.
          (numbered (and offset (length> (org-element-property :value block) 0)))
          (res (t--fontify-code (t--code-text block) lang info block numbered))
@@ -7515,7 +7575,7 @@ block used the `client' engine), the user's `:html-head' and
    (when (t--has-math-p info) (t--build-math-config info))
    ;; Client-side code highlighting config.
    (when (t--pget info :html-client-fontify-langs)
-     (t--build-fontify-client-head info))
+     (org-element-normalize-string (t--build-fontify-client-head info)))
    ;; User defined <head> contents
    (t--normalize-string-or-function (t--pget info :html-head) info)
    (t--normalize-string-or-function (t--pget info :html-head-extra) info)
@@ -8395,7 +8455,13 @@ Hoist repeated SVG glyphs, or prepend the TeX setup for client MathJax."
       ('mathml-by-mathjax (t--latex-equation-targets body 'finalize))
       ((or 'mathjax 't)
        (if-let* ((tex (t--nw-p (t--pget info :html-latex-preamble))))
-           (concat "<div hidden>\\(\n" (t--encode-plain-text tex) "\n\\)</div>\n" body)
+           (progn
+             (when (string-search "\\)" tex)
+               (t-error
+                "#+LATEX preamble must not contain \\) in client MathJax mode"))
+             (concat "<div hidden>\\(\n"
+                     (t--encode-plain-text tex)
+                     "\n\\)</div>\n" body))
          body))
       (_ body))))
 

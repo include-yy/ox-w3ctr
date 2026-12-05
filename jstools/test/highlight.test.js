@@ -61,6 +61,12 @@ test('an unknown language is a distinct JSON-RPC error', async () => {
                          (e) => e.code === UNKNOWN_LANGUAGE)
 })
 
+test('highlight validates params before loading Shiki', async () => {
+    for (const bad of [undefined, null, {}, { code: 1, lang: 'python' }, { code: 'x' }]) {
+        await assert.rejects(highlight(bad), /highlight needs a string code and lang/)
+    }
+})
+
 test('toPairs refuses tokens that do not spell the code', () => {
     assert.throws(() => toPairs('ab', [[{ content: 'x', color: '#000000' }]]))
     assert.throws(() => toPairs('ab', [[{ content: 'a', color: '#000000' }]]))

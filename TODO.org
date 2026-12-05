@@ -115,6 +115,26 @@ focusing on contexts wrapped inside =<a>= or phrasing content:
   link descriptions, clickable images, footnotes inside links) and
   block-level HTML inside =<p>= / =<span>= / headings.
 
+*** Equation target IDs and global ID registry                :review:math:
+
+Server-side MathJax equation targets (=mjx-eqn:*=) currently bypass
+=org-w3ctr--register-id=, so a heading or block with
+=:CUSTOM_ID: mjx-eqn:foo= silently collides with =\label{foo}=.
+Decide how generated math target IDs fit into the export-wide unique
+ID registry (for example, registering non-=index-only= targets or
+reserving the =mjx-eqn:= namespace).
+
+*** Per-package jstools availability checks                     :review:js:
+
+=org-w3ctr--jstools-available-p= currently returns t immediately once
+the shared helper process is running, skipping the
+=node_modules/<package>= existence check.  When MathJax starts the
+helper in an environment that lacks =shiki=,
+=org-w3ctr--shiki-available-p= reports available and fails on the
+first RPC instead of declining cleanly.  Decide whether to always
+verify =node_modules/<package>= or query installed capabilities from
+the helper.
+
 ** Tier 2: Documentation
 
 Self-contained user-facing documentation; zero API risk.

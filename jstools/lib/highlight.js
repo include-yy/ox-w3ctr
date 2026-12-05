@@ -92,11 +92,12 @@ export const toPairs = (code, lines) => {
 }
 
 // The `highlight' method: CODE in LANG as [TEXT, SLUG] pairs.
-export const highlight = async ({ code, lang }) => {
-    const { lib, highlighter } = await shiki()
+export const highlight = async (params) => {
+    const { code, lang } = params ?? {}
     if (typeof code !== 'string' || typeof lang !== 'string') {
         throw new Error('highlight needs a string code and lang')
     }
+    const { lib, highlighter } = await shiki()
     if (!Object.hasOwn(lib.bundledLanguages, lang)) {
         throw new JSONRPCErrorException(`Unknown language: ${lang}`, UNKNOWN_LANGUAGE)
     }

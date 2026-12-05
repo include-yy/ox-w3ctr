@@ -3858,11 +3858,14 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        (concat "\n\n\n\n#+TITLE: T \\(title\\)\n"
                "#+SUBTITLE: S \\(sub\\)\n"
                "#+HTML_LINK_NAVBAR: N \\(nav\\)\n"
-               "Body \\(body\\).\n\n#+CAPTION: C \\(cap\\)\n| x |\n")
+               "Body \\(body\\).\n\n#+CAPTION: C \\(cap\\)\n| x |\n\n"
+               "#+NAME: eq1\n\\begin{equation}\nx=1\n\\end{equation}\n")
        'w3ctr nil '(:with-latex mathml-by-mathjax)))
-    ;; Metadata positions refer to Org's parser buffer.
+    ;; Metadata positions refer to Org's parser buffer; environments report
+    ;; their `:post-affiliated' line rather than affiliated keywords.
     ($l locations
-        '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)))))
+        '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)
+          ("\\begin{equation}\nx=1\n\\end{equation}\n" . 14)))))
 
 (ert-deftest t--latex-nodes ()
   "Tests for `org-w3ctr--latex-nodes'."
@@ -3920,7 +3923,21 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         ($e!l (t--render-math-document entries 'svg-by-mathjax nil)
               (list 'org-w3ctr-error
                     (format "Invalid MathJax document response: %S"
-                            bad)))))))
+                            bad)))))
+    ;; Large batches cap the RPC timeout instead of scaling linearly forever.
+    (let (got-timeout
+          (large (make-vector 200 '(:tex "x" :display :json-false))))
+      (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+                ((symbol-function 't--jcall)
+                 (lambda (_client _method _params &optional timeout)
+                   (setq got-timeout timeout)
+                   (make-vector 200 "ok"))))
+        (t--render-math-document large 'mathml-by-mathjax nil)
+        ($s (<= got-timeout (* 12 (t--jrpc--timeout t--jstools))))))
+    ;; A synthetic TOC keyword with nil `:value' does not crash index scanning.
+    ($n (t--latex-index-contents
+         (list (list 'org-data nil (org-element-create 'keyword '(:key "TOC"))))
+         nil))))
 
 (ert-deftest t--latex-target-tag ()
   "Tests for `org-w3ctr--latex-target-tag'."
@@ -3945,6 +3962,10 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l (t--latex-target-tag "<g id=mjx-eqn:A data-org-eqtarget=2>"
                              'finalize seen)
         "<g id=mjx-eqn:A>")
+    ;; Unquoted attributes on a self-closing tag preserve the trailing `/'.
+    ($l (t--latex-target-tag "<g id=mjx-eqn:a/b data-org-eqtarget=3/>"
+                             'finalize seen)
+        "<g id=mjx-eqn:a/b/>")
     ($l (t--latex-target-tag marked 'omit nil) "<mtd>")))
 
 (ert-deftest t--latex-equation-targets ()
@@ -4081,7 +4102,13 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let ((html (org-export-string-as "#+LATEX: unused\nText." 'w3ctr nil
                                     '(:with-latex mathjax))))
     ($n (string-search "MathJax-script" html))
-    ($n (string-search "<div hidden>" html))))
+    ($n (string-search "<div hidden>" html)))
+  ;; Client mode rejects `\)' inside #+LATEX: because it closes the wrapper.
+  ($e!l (org-export-string-as
+         "#+LATEX: % note \\)\n#+LATEX: \\newcommand{\\R}{R}\nBody \\(\\R\\)."
+         'w3ctr nil '(:with-latex mathjax))
+        '(org-w3ctr-error
+          "#+LATEX preamble must not contain \\) in client MathJax mode")))
 
 (defmacro t-test-with-jstools (package &rest body)
   "Run BODY with a private jstools client for PACKAGE and clean it up."
@@ -5316,9 +5343,10 @@ fresh: the code under test may store its state in it."
       ($q (t--fontify-state info) state)
       ;; Another export gets its own.
       ($nq (t--fontify-state (t-test-fontify-info)) state))
-    ;; A nil INFO cannot hold `:html-fontify-state' and fails loudly.
-    ($e!l (t--fontify-state nil)
-          '(org-w3ctr-error "Fontify state requires a non-empty info plist"))))
+    ;; A nil or malformed INFO cannot hold `:html-fontify-state' and fails loudly.
+    (dolist (bad '(nil (:a) (:a . 1) x))
+      ($e!l (t--fontify-state bad)
+            '(org-w3ctr-error "Fontify state requires a non-empty info plist")))))
 
 (ert-deftest t--fontify-note ()
   "Tests for `org-w3ctr--fontify-note'."
@@ -5679,7 +5707,27 @@ fresh: the code under test may store its state in it."
             ((symbol-function 'face-attribute)
              (lambda (f _a &rest _) (if (eq f 'a) 'c 'unspecified))))
     ($l (t--font-lock-face-slug '(:inherit (a b)) '((b . "B") (c . "C")) t)
-        "C")))
+        "C"))
+  ;; Face aliases are followed even when INHERIT is nil, and cycles end.
+  (let ((table '((font-lock-keyword-face . "k")
+                 (font-lock-variable-name-face . "v")
+                 (t-test-direct-alias . "d"))))
+    (unwind-protect
+        (progn
+          (put 't-test-kw-alias 'face-alias 'font-lock-keyword-face)
+          (put 't-test-direct-alias 'face-alias 'font-lock-keyword-face)
+          (put 't-test-prop-alias 'face-alias 'font-lock-property-use-face)
+          (put 't-test-cyc-a 'face-alias 't-test-cyc-b)
+          (put 't-test-cyc-b 'face-alias 't-test-cyc-a)
+          ($l (t--font-lock-face-slug 't-test-kw-alias table nil) "k")
+          ($l (t--font-lock-face-slug 't-test-kw-alias table t) "k")
+          ($l (t--font-lock-face-slug 't-test-direct-alias table t) "d")
+          ($l (t--font-lock-face-slug 't-test-prop-alias table t) "v")
+          ($n (t--font-lock-face-slug 't-test-prop-alias table nil))
+          ($n (t--font-lock-face-slug 't-test-cyc-a table t)))
+      (dolist (s '(t-test-kw-alias t-test-direct-alias t-test-prop-alias
+                                   t-test-cyc-a t-test-cyc-b))
+        (put s 'face-alias nil)))))
 
 (ert-deftest t--font-lock-color ()
   "Tests for `org-w3ctr--font-lock-color'."
@@ -5765,6 +5813,10 @@ fresh: the code under test may store its state in it."
           " font-style: italic; text-decoration: underline line-through;"))
   ($l (t--font-lock-inline-style '((:weight semi-bold) (:slant oblique)))
       "font-weight: 600; font-style: italic;")
+  (dolist (pair '((extralight . 200) (semilight . 350) (semibold . 600)
+                  (demi . 600) (ultraheavy . 1000)))
+    ($l (t--font-lock-inline-style (list (list :weight (car pair))))
+        (format "font-weight: %d;" (cdr pair))))
   ($l (t--font-lock-inline-style '((:underline t)))
       "text-decoration: underline;")
   ($l (t--font-lock-inline-style '((:strike-through t)))
@@ -6014,7 +6066,31 @@ fresh: the code under test may store its state in it."
                 ($l (buffer-size) 0)
                 ($n (buffer-narrowed-p))
                 ($n (overlays-in (point-min) (point-max)))
-                ($n (buffer-modified-p))))))
+                ($n (buffer-modified-p))))
+            ;; Switching buffers, read-only state, or killing BUF inside FN
+            ;; never wipes another buffer or fails cleanup.
+            (with-temp-buffer
+              (let ((other (current-buffer)))
+                (insert "keep")
+                ($e! (t--font-lock-in-buffer
+                      'emacs-lisp-mode nil t
+                      (lambda ()
+                        (insert "ro")
+                        (setq buffer-read-only t)
+                        (set-buffer other)
+                        (error "Switched")))
+                     'error)
+                ($l (with-current-buffer other (buffer-string)) "keep")
+                (let ((buf (cdr (assoc '(emacs-lisp-mode . nil)
+                                       t--font-lock-buffers))))
+                  (with-current-buffer buf
+                    ($l (buffer-size) 0)))))
+            ($e! (t--font-lock-in-buffer
+                  'emacs-lisp-mode nil t
+                  (lambda ()
+                    (kill-buffer (current-buffer))
+                    (error "Killed")))
+                 'error)))
       (t-clear-fontify-buffers))))
 
 (ert-deftest t--font-lock-in-buffer-reentrant ()
@@ -6452,6 +6528,9 @@ COUNTER, a cons cell, has its car incremented on every call."
     ($e!l (t--fontify-chain (car case))
           (list 'org-w3ctr-error
                 (format "Unknown fontify method: %S" (cdr case)))))
+  ;; Duplicate `:fontify' engines fail loudly.
+  ($e!l (t--fontify-chain '(font-lock font-lock))
+        '(org-w3ctr-error "Duplicate fontify engine: font-lock"))
   ;; Without a `plain' engine the registry is blamed, not the method.
   (let ((t-fontify-engines '((font-lock :fontify ignore :available always))))
     (dolist (method '(nil font-lock (font-lock)))
@@ -6465,9 +6544,9 @@ COUNTER, a cons cell, has its car incremented on every call."
   ($n (t--fontify-line nil))
   ($n (t--fontify-line '(src-block nil)))
   (with-temp-buffer
-    (insert "a\nb\n#+begin_src c\nx\n#+end_src\n")
+    (insert "a\nb\n#+name: blk\n#+begin_src c\nx\n#+end_src\n")
     (org-mode)
-    ($l (t--fontify-line (t-parse1 'src-block)) 3)))
+    ($l (t--fontify-line (t-parse1 'src-block)) 4)))
 
 (ert-deftest t--fontify-where ()
   "Tests for `org-w3ctr--fontify-where'."
@@ -6530,6 +6609,11 @@ COUNTER, a cons cell, has its car incremented on every call."
         (org-mode)
         ($e!l (t--fontify-chain-for (t-parse1 'src-block) info)
               '(org-w3ctr-error "Invalid :fontify value nil at line 2")))
+      (with-temp-buffer
+        (insert "\n#+begin_src emacs-lisp :fontify nil :fontify bogus\nx\n#+end_src\n")
+        (org-mode)
+        ($e!l (t--fontify-chain-for (t-parse1 'src-block) info)
+              '(org-w3ctr-error "Duplicate :fontify parameter at line 2")))
       ($e!l (t--fontify-chain-for
              '(src-block (:parameters ":fontify bogus")) info)
             '(org-w3ctr-error "Unknown fontify method: bogus")))
@@ -6556,7 +6640,8 @@ COUNTER, a cons cell, has its car incremented on every call."
   (pcase-dolist (`(,var ,good ,bad)
                  '((t-fontify-method
                     (nil font-lock shiki client plain my-engine (my-engine plain))
-                    (t (font-lock nil) (font-lock t) (shiki . plain) "shiki" (42)))
+                    (t :foo (:foo) (font-lock nil) (font-lock t)
+                       (shiki . plain) "shiki" (42)))
                    (t-fontify-face-fallback (inherit inline none) (bogus nil))
                    (t-fontify-run-mode-hooks (t nil) (yes 1))
                    (t-fontify-reuse-buffer (t nil) (yes 1))
@@ -7053,6 +7138,9 @@ using `signal' for WINNER when the dispatcher signals an error."
                      ">\n<a class=\"self-link\" href=\"#\\1\" "
                      "aria-label=\"source block\"></a>")
              (render (car case)))))
+      ;; Duplicate `:self-link' parameters signal `org-w3ctr-error'.
+      ($e!l (render "#+name: nm\n#+begin_src text :self-link nil :self-link bogus\nx\n#+end_src")
+            '(org-w3ctr-error "Duplicate :self-link parameter at line 2"))
       ;; The explicit id overrides the name.  The literal percent in it
       ;; must survive URL decoding, regardless of the block's class.
       (dolist (attrs '("#+attr_html: :id x%41 :class foo\n"
@@ -7187,7 +7275,15 @@ using `signal' for WINNER when the dispatcher signals an error."
                   offsets))
           ($l (nreverse offsets)
               '(("code" . -1) ("pre" . 1) ("pre" . 9)
-                ("pre" . 11) ("code" . 12) ("code" . 13))))))))
+                ("pre" . 11) ("code" . 12) ("code" . 13))))))
+    ;; An empty numbered block contributes zero lines to a following `+n'.
+    (let ((out (org-export-string-as
+                ($c "#+begin_example -n\n#+end_example\n\n"
+                    "#+begin_example +n\na\n#+end_example\n")
+                'w3ctr t)))
+      ($s (string-search "<pre class=\"line-numbers\"></pre>" out))
+      ($s (string-search "<pre class=\"line-numbers\">\n<span class=\"line\">" out))
+      ($n (string-search "counter-reset" out)))))
 
 (ert-deftest t-src-block-line-numbers-empty-line ()
   "Both numbered block types count a blank or label-only line."
@@ -9741,7 +9837,15 @@ using `signal' for WINNER when the dispatcher signals an error."
             ((symbol-function 't--has-math-p)
              (lambda (_info) nil)))
     ($l (t--build-head '(:html-head (lambda (_info) "FN\n")))
-        ($c "<head>\n" "META\n" "FN\n" "</head>\n"))))
+        ($c "<head>\n" "META\n" "FN\n" "</head>\n")))
+  ;; Client highlighting head without a trailing newline is normalized.
+  (cl-letf (((symbol-function 't--build-meta-info) (lambda (_info) "META\n"))
+            ((symbol-function 't--use-default-style-p) (lambda (_info) nil))
+            ((symbol-function 't--has-math-p) (lambda (_info) nil))
+            ((symbol-function 't--build-fontify-client-head)
+             (lambda (_info) "<script src=\"hl.js\"></script>")))
+    ($l (t--build-head '(:html-client-fontify-langs ("rust")))
+        ($c "<head>\n" "META\n" "<script src=\"hl.js\"></script>\n" "</head>\n"))))
 
 ;;;; Navbar
 
