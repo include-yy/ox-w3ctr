@@ -3778,7 +3778,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                  '(("$x$" t inline) ("$$x$$" nil display)
                    ("\\(\\ref{x}\\)" nil inline)
                    ("\\begin{align}x\\end{align}" t display)
-                   ("\\ref{x}" nil reference) ("\\eqref{x}" nil reference)
+                   ("\\ref{x}" nil reference)
+                   ("\\eqref{x}" nil reference)
                    ("\\REF{x}" nil nil) ("\\Users" nil nil)
                    ("\\(\\)" nil nil) ("\\[ \t\\]" t nil) ("" t nil)))
     ($q (t--latex-kind (t--split-latex frag) env) expected)))
@@ -3795,17 +3796,20 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                  (vconcat (mapcar #'car locations)))))
       (org-export-string-as
        (concat "\n\n\n\n#+TITLE: T \\(title\\)\n"
-               "#+SUBTITLE: S \\(sub\\)\n#+HTML_LINK_NAVBAR: N \\(nav\\)\n"
+               "#+SUBTITLE: S \\(sub\\)\n"
+               "#+HTML_LINK_NAVBAR: N \\(nav\\)\n"
                "Body \\(body\\).\n\n#+CAPTION: C \\(cap\\)\n| x |\n")
        'w3ctr nil '(:with-latex mathml-by-mathjax)))
-    ;; Metadata positions are in range but belong to Org's parser buffer.
-    ($l locations '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)))))
+    ;; Metadata positions refer to Org's parser buffer.
+    ($l locations
+        '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)))))
 
 (ert-deftest t--latex-nodes ()
   "Tests for `org-w3ctr--latex-nodes'."
   (with-temp-buffer
     (insert "Before \\(a\\).\n\n"
-            "#+CAPTION[\\(short\\)]: *Table \\(long\\)*\n| \\(cell\\) |\n\n"
+            "#+CAPTION[\\(short\\)]: *Table \\(long\\)*\n"
+            "| \\(cell\\) |\n\n"
             "#+CAPTION: \\(ignored\\)\nOrdinary paragraph.\n\n"
             "#+CAPTION: \\(figure\\)\n[[file:image.png]]\n\n"
             "After \\(b\\).")
@@ -3817,34 +3821,45 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (puthash (car (org-export-collect-tables info)) t listed)
       ($l (mapcar (lambda (node) (org-element-property :value node))
                   (t--latex-nodes root info))
-          '("\\(a\\)" "\\(long\\)" "\\(cell\\)" "\\(figure\\)" "\\(b\\)")))))
+          '("\\(a\\)" "\\(long\\)" "\\(cell\\)"
+            "\\(figure\\)" "\\(b\\)")))))
 
 (ert-deftest t--render-math-document ()
   "Tests for `org-w3ctr--render-math-document'."
   (let ((entries [(:tex "x" :display :json-false)]))
-    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) nil))
-              ((symbol-function 't--jcall) (lambda (&rest _) (ert-fail "Unexpected RPC"))))
+    (cl-letf (((symbol-function 't--jstools-available-p)
+               (lambda (_) nil))
+              ((symbol-function 't--jcall)
+               (lambda (&rest _) (ert-fail "Unexpected RPC"))))
       ($e!l (t--render-math-document entries 'mathml-by-mathjax nil)
             '(org-w3ctr-error "Server-side MathJax is unavailable")))
-    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+    (cl-letf (((symbol-function 't--jstools-available-p)
+               (lambda (_) t))
               ((symbol-function 't--jcall)
                (lambda (&rest _)
-                 (signal 'jsonrpc-error '((jsonrpc-error-message . "Invalid TeX"))))))
+                 (signal 'jsonrpc-error
+                         '((jsonrpc-error-message . "Invalid TeX"))))))
       ($e!l (t--render-math-document entries 'mathml-by-mathjax nil)
             '(org-w3ctr-error "MathJax document failed: Invalid TeX")))
-    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+    (cl-letf (((symbol-function 't--jstools-available-p)
+               (lambda (_) t))
               ((symbol-function 't--jcall)
                (lambda (&rest _)
-                 (signal 'jsonrpc-error '((jsonrpc-error-code . -32603))))))
-      (let ((err ($e! (t--render-math-document entries 'mathml-by-mathjax nil)
+                 (signal 'jsonrpc-error
+                         '((jsonrpc-error-code . -32603))))))
+      (let ((err ($e! (t--render-math-document
+                       entries 'mathml-by-mathjax nil)
                       'org-w3ctr-error)))
         ($s (string-prefix-p "MathJax document failed: " (cadr err)))
         ($s (string-search "-32603" (cadr err)))))
     (dolist (bad '(nil 42 [] ["a" "b"] [42]))
-      (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+      (cl-letf (((symbol-function 't--jstools-available-p)
+                 (lambda (_) t))
                 ((symbol-function 't--jcall) (lambda (&rest _) bad)))
         ($e!l (t--render-math-document entries 'svg-by-mathjax nil)
-              (list 'org-w3ctr-error (format "Invalid MathJax document response: %S" bad)))))))
+              (list 'org-w3ctr-error
+                    (format "Invalid MathJax document response: %S"
+                            bad)))))))
 
 (ert-deftest t--latex-target-tag ()
   "Tests for `org-w3ctr--latex-target-tag'."
@@ -3858,12 +3873,16 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l (t--latex-target-tag "<g id='mjx-eqn:A'/>" 'mark numbers)
         "<g id='mjx-eqn:A' data-org-eqtarget=\"2\"/>")
     ($l (t--latex-target-tag plain 'finalize seen) plain)
-    ($l (t--latex-target-tag "<g data-org-eqtarget='1'>" 'finalize seen) "<g>")
+    ($l (t--latex-target-tag "<g data-org-eqtarget='1'>" 'finalize seen)
+        "<g>")
     ($l (t--latex-target-tag marked 'finalize seen) plain)
     ($l (t--latex-target-tag
-         "<g DATA-ORG-EQTARGET='1' title='a > b' ID = 'mjx-eqn&#58;a'/>" 'finalize seen)
+         (concat "<g DATA-ORG-EQTARGET='1' title='a > b'"
+                 " ID = 'mjx-eqn&#58;a'/>")
+         'finalize seen)
         "<g title='a > b'/>")
-    ($l (t--latex-target-tag "<g id=mjx-eqn:A data-org-eqtarget=2>" 'finalize seen)
+    ($l (t--latex-target-tag "<g id=mjx-eqn:A data-org-eqtarget=2>"
+                             'finalize seen)
         "<g id=mjx-eqn:A>")
     ($l (t--latex-target-tag marked 'omit nil) "<mtd>")))
 
@@ -3872,37 +3891,54 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let* ((numbers (make-hash-table :test #'equal))
          (plain "<mtd id=\"mjx-eqn:x\">")
          (marked "<mtd id=\"mjx-eqn:x\" data-org-eqtarget=\"1\">")
-         (opaque (concat "<!-- " marked " --><script>const s='" marked "';</script>"
-                         "<style>/* " marked " */</style><textarea>" marked "</textarea>"
-                         "<![CDATA[" marked "]]><span title='" marked "'></span>"))
+         (opaque (concat "<!-- " marked " -->"
+                         "<script>const s='" marked "';</script>"
+                         "<style>/* " marked " */</style>"
+                         "<textarea>" marked "</textarea>"
+                         "<![CDATA[" marked "]]>"
+                         "<span title='" marked "'></span>"))
          (literal " text id=\"mjx-eqn:x\" data-org-eqtarget=\"1\" "))
-    ($l (t--latex-equation-targets (concat literal plain) 'mark numbers) (concat literal marked))
-    ($l (t--latex-equation-targets (concat opaque literal plain marked marked) 'finalize)
+    ($l (t--latex-equation-targets (concat literal plain) 'mark numbers)
+        (concat literal marked))
+    ($l (t--latex-equation-targets
+         (concat opaque literal plain marked marked) 'finalize)
         (concat opaque literal plain plain "<mtd>"))
-    ($l (t--latex-equation-targets (concat "<svg><title/>" marked "</svg>") 'omit)
+    ($l (t--latex-equation-targets
+         (concat "<svg><title/>" marked "</svg>") 'omit)
         "<svg><title/><mtd></svg>")))
 
 (ert-deftest t--latex-equation-targets-numbered-copies ()
-  "Number each target across the batch and retain the first emitted copy."
+  "Number targets across the batch and keep the first emitted copy."
   (let* ((numbers (make-hash-table :test #'equal))
          (rows (t--latex-equation-targets
-                "<mtd id='mjx-eqn:ab'></mtd><mtd id='mjx-eqn:cd'></mtd>" 'mark numbers))
-         (other (t--latex-equation-targets "<g id='mjx-eqn:e'/>" 'mark numbers))
-         (copy (string-replace "mjx-eqn:ab" "mjx-eqn&colon;a&#98;" rows)))
+                (concat "<mtd id='mjx-eqn:ab'></mtd>"
+                        "<mtd id='mjx-eqn:cd'></mtd>")
+                'mark numbers))
+         (other (t--latex-equation-targets
+                 "<g id='mjx-eqn:e'/>" 'mark numbers))
+         (encoded-id "mjx-eqn&colon;a&#98;")
+         (copy (string-replace "mjx-eqn:ab" encoded-id rows)))
     ($s (string-search "data-org-eqtarget=\"1\"" rows))
     ($s (string-search "data-org-eqtarget=\"2\"" rows))
     ($s (string-search "data-org-eqtarget=\"3\"" other))
-    ($l (t--latex-equation-targets copy 'omit) "<mtd></mtd><mtd></mtd>")
+    ($l (t--latex-equation-targets copy 'omit)
+        "<mtd></mtd><mtd></mtd>")
     (dolist (order (list (list rows copy) (list copy rows)))
-      (let* ((out (t--latex-equation-targets (apply #'concat other order) 'finalize))
-             (first (if (equal (car order) rows) "mjx-eqn:ab" "mjx-eqn&colon;a&#98;")))
-        ($l out (concat "<g id='mjx-eqn:e'/><mtd id='" first "'></mtd>"
-                        "<mtd id='mjx-eqn:cd'></mtd><mtd></mtd><mtd></mtd>"))))))
+      (let ((out (t--latex-equation-targets
+                  (apply #'concat other order) 'finalize))
+            (first (if (equal (car order) rows)
+                       "mjx-eqn:ab"
+                     encoded-id)))
+        ($l out (concat "<g id='mjx-eqn:e'/>"
+                        "<mtd id='" first "'></mtd>"
+                        "<mtd id='mjx-eqn:cd'></mtd>"
+                        "<mtd></mtd><mtd></mtd>"))))))
 
 (ert-deftest t--latex-document-cache-nested-export ()
   "Batch math once per export, including metadata and referenced notes."
   (let (requests nested)
-    (cl-letf (((symbol-function 't--jstools-available-p) (lambda (&rest _) t))
+    (cl-letf (((symbol-function 't--jstools-available-p)
+               (lambda (&rest _) t))
               ((symbol-function 't--jcall)
                (lambda (_client method params &optional _timeout)
                  ($q method 'renderMathDocument)
@@ -3910,50 +3946,76 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                         (inputs (mapcar (lambda (e) (plist-get e :tex))
                                         (plist-get params :entries))))
                    (push (cons prefix inputs) requests)
-                   (vconcat (mapcar (lambda (s) (concat "[" prefix ":" s "]"))
-                                    inputs))))))
+                   (vconcat (mapcar
+                             (lambda (s) (concat "[" prefix ":" s "]"))
+                             inputs))))))
       (let ((org-export-filter-latex-fragment-functions
              (list (lambda (html _backend _info)
                      (unless nested
-                       (let ((org-export-filter-latex-fragment-functions nil))
-                         (setq nested (org-export-string-as
-                                       "#+LATEX: inner\nText \\(x\\)." 'w3ctr t
-                                       '(:with-latex mathml-by-mathjax)))))
+                       (let ((org-export-filter-latex-fragment-functions
+                              nil))
+                         (setq nested
+                               (org-export-string-as
+                                "#+LATEX: inner\nText \\(x\\)."
+                                'w3ctr t
+                                '(:with-latex mathml-by-mathjax)))))
                      html))))
-        (let ((outer (org-export-string-as
-                      (concat "#+HTML_LINK_NAVBAR: [[https://example.org][Go \\(n\\)]]\n"
-                              "#+TITLE: Title \\(a\\)\n#+SUBTITLE: \\(s\\)\n"
-                              "#+AUTHOR: Writer \\(w\\)\n#+LATEX: outer\n"
-                              "* Heading \\(b\\)\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
-                              "Text \\(x\\)[fn:n].\n\n[fn:n] Used \\(c\\).\n\n"
-                              "[fn:unused] Ignored \\(d\\).")
-                      'w3ctr nil
-                      '( :with-latex mathml-by-mathjax :with-author t
-                         :html-license cc-by-4.0))))
+        (let ((outer
+               (org-export-string-as
+                (concat
+                 "#+HTML_LINK_NAVBAR: "
+                 "[[https://example.org][Go \\(n\\)]]\n"
+                 "#+TITLE: Title \\(a\\)\n"
+                 "#+SUBTITLE: \\(s\\)\n"
+                 "#+AUTHOR: Writer \\(w\\)\n"
+                 "#+LATEX: outer\n"
+                 "* Heading \\(b\\)\n"
+                 ":PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
+                 "Text \\(x\\)[fn:n].\n\n"
+                 "[fn:n] Used \\(c\\).\n\n"
+                 "[fn:unused] Ignored \\(d\\).")
+                'w3ctr nil
+                '( :with-latex mathml-by-mathjax :with-author t
+                   :html-license cc-by-4.0))))
           ($s (string-search "Go [outer:n]</a>" outer))
           ($s (string-search "Title [outer:a]" outer))
           ($s (string-search "Text [outer:x]" outer))
           ($s (string-search "Used [outer:c]" outer))
           ($s (string-search "Text [inner:x]" nested))
-          ($l (reverse requests) '(("outer" "n" "a" "s" "b" "x" "c") ("inner" "x")))))
-      (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
-                            '(:with-latex mathml-by-mathjax))
-      (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
-                            '(:with-latex mathml-by-mathjax :html-postamble nil))
+          ($l (reverse requests)
+              '(("outer" "n" "a" "s" "b" "x" "c") ("inner" "x")))))
+      (org-export-string-as
+       "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
+       '(:with-latex mathml-by-mathjax))
+      (org-export-string-as
+       "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText."
+       'w3ctr nil
+       '(:with-latex mathml-by-mathjax
+                     :html-postamble nil))
       (let ((err ($e! (org-export-string-as
-                       "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
-                       (list :with-latex 'mathml-by-mathjax :html-postamble
-                             (lambda (i) (org-export-data (t--pget i :title) i))))
+                       "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText."
+                       'w3ctr nil
+                       (list :with-latex 'mathml-by-mathjax
+                             :html-postamble
+                             (lambda (i)
+                               (org-export-data (t--pget i :title) i))))
                       'org-w3ctr-error)))
-        ($s (string-search "outside the document math scan" (cadr err))))
+        ($s (string-search "outside the document math scan"
+                           (cadr err))))
       ($l (length requests) 2))))
 
 (ert-deftest t-latex-client-document-setup ()
-  "Repeated #+LATEX lines precede even a title-only formula in client mode."
-  (let* ((doc "#+TITLE: \\(\\myR\\)\n#+LATEX: \\newcommand{\\myR}{R}\n#+LATEX: % <&")
-         (html (org-export-string-as doc 'w3ctr nil '(:with-latex mathjax))))
+  "Put repeated #+LATEX lines before client-side math in the title."
+  (let* ((doc (concat "#+TITLE: \\(\\myR\\)\n"
+                      "#+LATEX: \\newcommand{\\myR}{R}\n"
+                      "#+LATEX: % <&"))
+         (html (org-export-string-as
+                doc 'w3ctr nil '(:with-latex mathjax))))
     ($s (< (string-search "<body>" html)
-           (string-search "<div hidden>\\(\n\\newcommand{\\myR}{R}\n% &lt;&amp;\n\\)</div>" html)
+           (string-search
+            (concat "<div hidden>\\(\n\\newcommand{\\myR}{R}\n"
+                    "% &lt;&amp;\n\\)</div>")
+            html)
            (string-search "<h1 id=\"title\">\\(\\myR\\)</h1>" html))))
   (let ((html (org-export-string-as "#+LATEX: unused\nText." 'w3ctr nil
                                     '(:with-latex mathjax))))
@@ -3964,12 +4026,14 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   "Run BODY with a private jstools client for PACKAGE and clean it up."
   (declare (indent 1) (debug (form body)))
   `(let* ((name (make-temp-name "ox-w3ctr-test-jstools-"))
-          (t--jstools (t--jrpc-make name (t--jrpc--command t--jstools))))
+          (t--jstools (t--jrpc-make
+                       name (t--jrpc--command t--jstools))))
      (skip-unless (t--jstools-available-p ,package))
      (unwind-protect
          (progn ,@body)
        (t--jrpc-shutdown t--jstools)
-       (dolist (pattern '("*%s events*" "*%s stderr*" " *%s stderr*" " *%s output*"))
+       (dolist (pattern '("*%s events*" "*%s stderr*"
+                          " *%s stderr*" " *%s output*"))
          (when-let* ((buffer (get-buffer (format pattern name))))
            (kill-buffer buffer))))))
 
@@ -3977,78 +4041,99 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   "Send short-caption math to MathJax only for the requested list."
   (t-test-with-jstools "mathjax"
     (dolist (case '(("tables" "listings" "| x |")
-                    ("listings" "tables" "#+begin_src text\nx\n#+end_src")))
+                    ("listings" "tables"
+                     "#+begin_src text\nx\n#+end_src")))
       (pcase-let* ((`(,requested ,other ,block) case)
                    (doc (concat "Body \\(x\\).\n\n"
-                                "#+CAPTION[\\eqref{missing}]: Visible caption\n"
+                                "#+CAPTION[\\eqref{missing}]: "
+                                "Visible caption\n"
                                 block "\n"))
                    (info '(:with-latex mathml-by-mathjax)))
         (dolist (prefix (list "" (format "#+TOC: %s\n" other)))
           ($s (string-search "Visible caption"
-                             (org-export-string-as (concat prefix doc) 'w3ctr t info))))
+                             (org-export-string-as
+                              (concat prefix doc) 'w3ctr t info))))
         ($s (string-search
              "unresolved equation reference"
              (error-message-string
-              ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
+              ($e! (org-export-string-as
+                    (concat doc "#+TOC: " requested "\n")
+                    'w3ctr t info)
                    'org-w3ctr-error))))))))
 
 (ert-deftest t--latex-document-cache-index-labels ()
   "Reject equation targets, but allow math and references in indexes."
   (t-test-with-jstools "mathjax"
-    (let ((body "\n\\begin{equation}\nx=1\\label{body}\n\\end{equation}\n")
+    (let ((body (concat "\n\\begin{equation}\n"
+                        "x=1\\label{body}\n\\end{equation}\n"))
           (labeled "x\\tag{T}\\label{only}"))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
         (let ((opts (list :with-latex mode :with-toc nil)))
           (dolist (template
-                   (list (concat "#+TOC: headlines\n* Plain\n:PROPERTIES:\n"
-                                 ":CUSTOM_ID: h\n:ALT_TITLE: %s\n:END:\n")
+                   (list (concat
+                          "#+TOC: headlines\n* Plain\n"
+                          ":PROPERTIES:\n"
+                          ":CUSTOM_ID: h\n"
+                          ":ALT_TITLE: %s\n:END:\n")
                          "#+TOC: tables\n#+CAPTION[%s]: Full\n| x |\n"
-                         (concat "#+TOC: listings\n#+CAPTION[%s]: Full\n"
-                                 "#+begin_src text\nx\n#+end_src\n")))
+                         (concat
+                          "#+TOC: listings\n#+CAPTION[%s]: Full\n"
+                          "#+begin_src text\nx\n#+end_src\n")))
             (let* ((src (format template "\\(u+v\\) See \\eqref{body}"))
-                   (html (org-export-string-as (concat src body) 'w3ctr nil opts)))
+                   (html (org-export-string-as
+                          (concat src body) 'w3ctr nil opts)))
               ($s (string-match-p "See[ \n]+(1)" html))
               ($s (string-search "id=\"mjx-eqn:body\"" html)))
             ;; A target is illegal even when no one references it.  An
-            ;; explicit tag can generate a target without a label command.
+            ;; A tag alone can generate a target.
             (dolist (case (list (list labeled "")
                                 (list labeled "\nSee \\eqref{only}.")
                                 (list "x\\tag{T}" "")))
               (pcase-let* ((`(,tex ,suffix) case)
-                           (field (format template (concat "$$" tex "$$")))
+                           (field (format
+                                   template (concat "$$" tex "$$")))
                            (doc (concat field body suffix))
-                           (err ($e! (org-export-string-as doc 'w3ctr nil opts)
+                           (err ($e! (org-export-string-as
+                                      doc 'w3ctr nil opts)
                                      'org-w3ctr-error)))
-                ($s (string-search "Equation target in index-only math" (cadr err)))
+                ($s (string-search "Equation target in index-only math"
+                                   (cadr err)))
                 ($s (string-search tex (cadr err)))))))))))
 
 (ert-deftest t--latex-document-cache-alt-title-visibility ()
-  "Only headings reached by an automatic or explicit TOC supply ALT_TITLE."
+  "Use ALT_TITLE only for headings in an automatic or explicit TOC."
   (t-test-with-jstools "mathjax"
-    (let* ((doc (concat "* First\n:PROPERTIES:\n:CUSTOM_ID: one\n:END:\n"
+    (let* ((doc (concat "* First\n:PROPERTIES:\n"
+                        ":CUSTOM_ID: one\n:END:\n"
                         "** Nested\n:PROPERTIES:\n:CUSTOM_ID: two\n"
-                        ":ALT_TITLE: \\eqref{missing}\n:END:\nBody \\(x\\).\n"))
+                        ":ALT_TITLE: \\eqref{missing}\n:END:\n"
+                        "Body \\(x\\).\n"))
            (opts '(:with-latex mathml-by-mathjax)))
       (dolist (request '("#+OPTIONS: toc:nil" "#+OPTIONS: toc:1"
                          "#+OPTIONS: toc:nil\n#+TOC: headlines 1"))
         ($s (string-search "Body " (org-export-string-as
-                                    (concat request "\n" doc) 'w3ctr nil opts))))
+                                    (concat request "\n" doc)
+                                    'w3ctr nil opts))))
       (let ((local (concat "#+OPTIONS: toc:nil\n" doc
-                           "* Other\n:PROPERTIES:\n:CUSTOM_ID: other\n:END:\n"
+                           "* Other\n:PROPERTIES:\n"
+                           ":CUSTOM_ID: other\n:END:\n"
                            "#+TOC: headlines local\n"
                            "** Child\n:PROPERTIES:\n:CUSTOM_ID: child\n"
                            ":ALT_TITLE: Local \\(y\\)\n:END:\n")))
-        ($s (string-search "Local <math" (org-export-string-as local 'w3ctr nil opts))))
+        ($s (string-search
+             "Local <math"
+             (org-export-string-as local 'w3ctr nil opts))))
       (dolist (request '("#+OPTIONS: toc:t"
                          "#+OPTIONS: toc:nil\n#+TOC: headlines 2"))
         ($s (string-search "unresolved equation reference"
                            (error-message-string
                             ($e! (org-export-string-as
-                                  (concat request "\n" doc) 'w3ctr nil opts)
+                                  (concat request "\n" doc)
+                                  'w3ctr nil opts)
                                  'org-w3ctr-error))))))))
 
 (ert-deftest t--latex-document-cache-table-el-caption ()
-  "Only the caption displayed in a table.el index enters the math batch."
+  "Scan only the caption displayed in the table.el index."
   (t-test-with-jstools "mathjax"
     (let ((table "+-----+-----+\n| a   | b   |\n+-----+-----+\n")
           (full ": Hidden \\eqref{missing}\n")
@@ -4058,22 +4143,28 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                                     (concat index "Body \\(x\\).\n\n"
                                             "#+CAPTION" full table)
                                     'w3ctr t opts))))
-      (let ((src (concat "#+TOC: tables\n#+CAPTION[Short \\(x\\)]" full table)))
-        ($s (string-search "Short <math" (org-export-string-as src 'w3ctr t opts))))
+      (let ((src (concat
+                  "#+TOC: tables\n#+CAPTION[Short \\(x\\)]"
+                  full table)))
+        ($s (string-search "Short <math"
+                           (org-export-string-as src 'w3ctr t opts))))
       ($s (string-search "unresolved equation reference"
                          (error-message-string
                           ($e! (org-export-string-as
-                                (concat "#+TOC: tables\n#+CAPTION" full table)
+                                (concat
+                                 "#+TOC: tables\n#+CAPTION" full table)
                                 'w3ctr t opts)
                                'org-w3ctr-error)))))))
 
 (ert-deftest t--latex-document-cache-navbar ()
-  "Resolve a navbar reference to a body equation only for a visible navbar."
+  "Resolve a navbar reference only when the navbar is visible."
   (t-test-with-jstools "mathjax"
     (let ((doc (concat "#+OPTIONS: title:nil\n"
                        "#+HTML_LINK_NAVBAR: See \\eqref{energy}\n"
-                       "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}"))
-          (hidden "#+HTML_LINK_NAVBAR: \\eqref{missing}\nBody \\(x\\)."))
+                       "\\begin{equation}\n"
+                       "x=1 \\label{energy}\n\\end{equation}"))
+          (hidden (concat "#+HTML_LINK_NAVBAR: \\eqref{missing}\n"
+                          "Body \\(x\\).")))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
         (let* ((opts (list :with-latex mode))
                (html (org-export-string-as doc 'w3ctr nil opts)))
@@ -4082,85 +4173,107 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                        "<a href=\"#mjx-eqn%3Aenergy\">(1)</a>")
                html))
           ($s (string-search "id=\"mjx-eqn:energy\"" html))
-          ;; A missing label would abort the RPC if the navbar were scanned.
-          ($s (string-search "Body " (org-export-string-as hidden 'w3ctr t opts)))
+          ;; Scanning the hidden navbar would fail on its missing label.
+          ($s (string-search
+               "Body " (org-export-string-as hidden 'w3ctr t opts)))
           (dolist (renderer '(nil (lambda (_i) "<nav>Custom</nav>")))
             ($s (string-search
                  "Body " (org-export-string-as
                           hidden 'w3ctr nil
-                          (cons :html-navbar-format-function (cons renderer opts)))))))))))
+                          (cons :html-navbar-format-function
+                                (cons renderer opts)))))))))))
 
 (ert-deftest t--latex-document-cache-live ()
-  "Resolve a forward reference and reuse title math through the live helper."
+  "Resolve a forward reference and reuse title math via the helper."
   (t-test-with-jstools "mathjax"
-    (let ((doc (concat "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
-                       "Before \\eqref{energy}.\n"
-                       "#+LATEX: \\newcommand{\\docmark}{X}\n"
-                       "* Heading \\ref{energy}\n:PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
-                       "\\begin{equation}\n\\docmark=1 \\label{energy}\n\\end{equation}")))
+    (let ((doc (concat
+                "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
+                "Before \\eqref{energy}.\n"
+                "#+LATEX: \\newcommand{\\docmark}{X}\n"
+                "* Heading \\ref{energy}\n"
+                ":PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
+                "\\begin{equation}\n"
+                "\\docmark=1 \\label{energy}\n"
+                "\\end{equation}")))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
-        (let ((html (org-export-string-as doc 'w3ctr nil
-                                          (list :with-latex mode :html-postamble
-                                                (lambda (i) (org-export-data (t--pget i :title) i))))))
-          ($s (string-search "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
+        (let ((html (org-export-string-as
+                     doc 'w3ctr nil
+                     (list :with-latex mode
+                           :html-postamble
+                           (lambda (i)
+                             (org-export-data (t--pget i :title) i))))))
+          ($s (string-search
+               "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
           ($s (string-search "id=\"mjx-eqn:energy\"" html))
           (with-temp-buffer
             (insert html)
-            ($l (count-matches "id=\"mjx-eqn:title-tag\"" (point-min) (point-max)) 1))
+            ($l (count-matches "id=\"mjx-eqn:title-tag\""
+                               (point-min) (point-max))
+                1))
           ($s (string-search "Heading 1</a>" html))
           ($s (string-search "Undefined control sequence"
                              (error-message-string
-                              ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t
-                                                         (list :with-latex mode))
+                              ($e! (org-export-string-as
+                                    "Text \\(\\docmark\\)." 'w3ctr t
+                                    (list :with-latex mode))
                                    'org-w3ctr-error)))))))))
 
 (ert-deftest t--latex-document-cache-copied-target ()
-  "A copied heading keeps its equation target only on the visible heading."
+  "Keep a copied equation target on the visible heading only."
   (skip-unless (libxml-available-p))
   (t-test-with-jstools "mathjax"
     (let ((doc (concat "#+OPTIONS: toc:t\nSee \\eqref{proof}.\n"
                        "* Result $$x\\tag{A}\\label{proof}$$\n"
-                       ":PROPERTIES:\n:CUSTOM_ID: result\n:END:\nText."))
+                       ":PROPERTIES:\n"
+                       ":CUSTOM_ID: result\n:END:\nText."))
           (id "mjx-eqn:proof")
           (postamble
            (lambda (info)
-             (let* ((head (org-element-map (t--pget info :parse-tree) 'headline
+             (let* ((head (org-element-map
+                              (t--pget info :parse-tree) 'headline
                             #'identity nil t))
                     (copy (substring-no-properties
-                           (org-export-data (org-element-property :title head) info))))
-               ;; A callback can still query the ordinary HTML id before finalization.
+                           (org-export-data
+                            (org-element-property :title head) info))))
+               ;; The callback sees the id before finalization.
                ($s (with-temp-buffer
                      (insert copy)
-                     (dom-by-id (libxml-parse-html-region (point-min) (point-max))
-                                "^mjx-eqn:proof$")))
-               (concat "<footer>" (string-replace "mjx-eqn:proof" "mjx-eqn:pro&#111;f" copy)
+                     (dom-by-id
+                      (libxml-parse-html-region (point-min) (point-max))
+                      "^mjx-eqn:proof$")))
+               (concat "<footer>"
+                       (string-replace
+                        "mjx-eqn:proof" "mjx-eqn:pro&#111;f" copy)
                        "</footer>")))))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
-        (let* ((html (org-export-string-as doc 'w3ctr nil
-                                           (list :with-latex mode :html-postamble postamble)))
+        (let* ((html (org-export-string-as
+                      doc 'w3ctr nil
+                      (list :with-latex mode
+                            :html-postamble postamble)))
                (tree (with-temp-buffer
                        (insert html)
-                       (libxml-parse-html-region (point-min) (point-max))))
+                       (libxml-parse-html-region (point-min)
+                                                 (point-max))))
                (targets (dom-by-id tree (concat "^" id "$")))
                (link (seq-find (lambda (a) (equal (dom-text a) "(A)"))
                                (dom-by-tag tree 'a))))
           ($l (length targets) 1)
           ($l (url-unhex-string (dom-attr link 'href)) (concat "#" id))
-          ($s (seq-some (lambda (h) (memq (car targets) (dom-by-id h ".")))
+          ($s (seq-some (lambda (h)
+                          (memq (car targets) (dom-by-id h ".")))
                         (dom-by-tag tree 'h2)))
-          ($s (string-search "Result" (dom-texts (car (dom-by-tag tree 'footer)))))
+          ($s (string-search
+               "Result" (dom-texts (car (dom-by-tag tree 'footer)))))
           ($n (string-search "data-org-eqtarget" html)))))))
 
 (ert-deftest t--format-latex ()
   "Tests for `org-w3ctr--format-latex'."
   ;; nil and verbatim return nil: ox.el handles both modes before the
-  ;; back-end runs -- it prunes the math under nil (`org-export--skip-p')
-  ;; and expands it into plain text under `verbatim'
-  ;; (`org-export--remove-uninterpreted-data') -- so only a direct call
-  ;; reaches these two cases, and the export drops the math.
+  ;; back-end runs.  Org prunes math under nil and expands it into
+  ;; plain text under `verbatim'.  Direct calls exercise both cases.
   ($n (t--format-latex "$x$" nil nil))
   ($n (t--format-latex "$x$" 'verbatim nil))
-  ;; `org-w3ctr-with-latex' `:safe' predicate admits the 7 valid modes only.
+  ;; Only the seven supported modes are safe file-local values.
   (let ((pred (get 't-with-latex 'safe-local-variable)))
     (dolist (v '(nil verbatim mathjax t mathml-by-mathjax
                      svg-by-mathjax custom))
@@ -4181,20 +4294,25 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   ;; a custom nil or blank result is kept without incrementing
   ;; `:html-math-count', an absent option falls back to the default,
   ;; and any other result type signals
-  (let ((info (list :html-math-custom-format-function (lambda (_f _i) nil))))
+  (let ((info (list :html-math-custom-format-function
+                    (lambda (_f _i) nil))))
     ($n (t--format-latex "$x$" 'custom info))
     ($n (t--pget info :html-math-count)))
-  (let ((info (list :html-math-custom-format-function (lambda (_f _i) "  "))))
+  (let ((info (list :html-math-custom-format-function
+                    (lambda (_f _i) "  "))))
     ($l (t--format-latex "$x$" 'custom info) "  ")
     ($n (t--pget info :html-math-count)))
   ($l (t--format-latex "$a<b$" 'custom nil) "$a&lt;b$")
-  (let ((info (list :html-math-custom-format-function (lambda (_f _i) 42))))
+  (let ((info (list :html-math-custom-format-function
+                    (lambda (_f _i) 42))))
     ($e!l (t--format-latex "$x$" 'custom info)
-          '(org-w3ctr-error "Custom LaTeX renderer returned a non-string: 42")))
+          '(org-w3ctr-error
+            "Custom LaTeX renderer returned a non-string: 42")))
   ;; Without a parse tree, render an independent one-entry document.
   (cl-flet ((request (mode frag &optional display)
               (let ((info (list :html-latex-preamble "setup")) got)
-                (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+                (cl-letf (((symbol-function 't--jstools-available-p)
+                           (lambda (_) t))
                           ((symbol-function 't--jcall)
                            (lambda (client method params _timeout)
                              ($q client t--jstools)
@@ -4205,20 +4323,23 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                 got)))
     ($l (request 'mathml-by-mathjax "$a < b$" t)
         '(:format "mathml" :preamble "setup"
-                  :entries [(:tex "a < b" :display :json-false :reference :json-false :line nil)]))
-    ($l (request 'svg-by-mathjax "\\begin{equation}\nx=1\n\\end{equation}" t)
+                  :entries [(:tex "a < b" :display :json-false
+                                  :reference :json-false :line nil)]))
+    ($l (request 'svg-by-mathjax
+                 "\\begin{equation}\nx=1\n\\end{equation}" t)
         '(:format "svg" :preamble "setup"
-                  :entries [(:tex "\\begin{equation}\nx=1\n\\end{equation}"
-                                  :display t :reference :json-false :line nil)])))
+                  :entries
+                  [(:tex "\\begin{equation}\nx=1\n\\end{equation}"
+                         :display t :reference :json-false
+                         :line nil)])))
   ;; any other mode signals org-w3ctr-error
   ($e!l (t--format-latex "$x$" 'bogus nil)
         '(org-w3ctr-error "Unknown LaTeX mode: bogus")))
 
 (ert-deftest t--format-latex-math-count ()
-  "Non-math and failed RPC leave `:html-math-count' untouched; math bumps it."
-  ;; A delimiter-less inline fragment (such as `\Users' from `C:\Users\foo')
-  ;; or empty/blank delimiters are HTML-escaped as plain text without calling
-  ;; the RPC, the custom renderer, or incrementing `:html-math-count'.
+  "Count rendered math, excluding plain text and failed RPCs."
+  ;; Bare commands and blank delimiters are plain text.  They bypass
+  ;; the renderers and leave the math count unchanged.
   (let* (called
          (info (list :with-latex 'mathjax
                      :html-math-custom-format-function
@@ -4235,13 +4356,14 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ($l (t--format-latex "\\cmd{a < b}" 'custom info)
           "\\cmd{a &lt; b}")
       ($l (t--format-latex "\\(\\)" 'mathjax info) "\\(\\)")
-      ($l (t--format-latex "\\[  \\]" 'mathml-by-mathjax info) "\\[  \\]")
+      ($l (t--format-latex "\\[  \\]" 'mathml-by-mathjax info)
+          "\\[  \\]")
       ($l (t--format-latex "$$$$" 'svg-by-mathjax info) "$$$$")
       ($l (t--format-latex "\\(\\)" 'custom info) "\\(\\)")
       ($l (t--format-latex "  " 'custom info t) "  ")
       ($n called)
       ($n (t--pget info :html-math-count))
-      ;; Real math fragments and environments increment `:html-math-count'.
+      ;; Count both fragments and environments.
       ($l (t--format-latex "$x$" 'mathjax info) "\\(x\\)")
       ($l (t--pget info :html-math-count) 1)
       ($l (t--format-latex "$x$" 'mathml-by-mathjax info) "<M>")
@@ -6554,79 +6676,72 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($l (t-test-fontify-count info 'decline 'nope) 2)
       ($l (t-test-fontify-count info 'unknown-language "l") 1))))
 
+(defun t-test-dispatch-model (steps on-error unknown)
+  "Predict (WINNER WARNINGS) for STEPS under ON-ERROR and UNKNOWN.
+STEPS lists (ENGINE . BEHAVIOR) pairs in dispatch order.  A signal
+takes the place of the winner."
+  (let ((warnings 0)
+        (available (delq 'unavailable (mapcar #'cdr steps))))
+    (catch 'outcome
+      (pcase-dolist (`(,name . ,behavior) steps)
+        (pcase behavior
+          ('tokens (throw 'outcome (list name warnings)))
+          ('decline nil)
+          (_ (pcase on-error
+               ('error (throw 'outcome (list 'signal warnings)))
+               ('warn (cl-incf warnings))))))
+      (when (and available
+                 (seq-every-p (lambda (b) (eq b 'decline)) available))
+        (pcase unknown
+          ('error (throw 'outcome (list 'signal warnings)))
+          ('warn (cl-incf warnings))))
+      (list 'plain warnings))))
+
+(defun t-test-dispatch-outcome (steps on-error unknown)
+  "Run stub engines A and B under ON-ERROR and UNKNOWN.
+STEPS maps each engine to its behavior.  Return (WINNER WARNINGS),
+using `signal' for WINNER when the dispatcher signals an error."
+  (let ((t-fontify-engines
+         '((plain :fontify t--plain-tokens :available always)))
+        (info (t-test-fontify-info
+               :html-fontify-on-error on-error
+               :html-fontify-unknown-language unknown))
+        (warnings 0))
+    (pcase-dolist (`(,name . ,behavior) steps)
+      (let ((available (pcase behavior
+                         ('unavailable #'ignore)
+                         ('available-error
+                          (lambda (_) (error "unready")))
+                         (_ #'always)))
+            (stub (if (memq behavior '(unavailable available-error))
+                      'tokens behavior)))
+        (push (list name :available available
+                    :fontify (t-test-fontify-stub stub))
+              t-fontify-engines)))
+    (cl-letf (((symbol-function 'display-warning)
+               (lambda (&rest _) (cl-incf warnings))))
+      (let ((winner (condition-case nil
+                        (car (t--fontify-dispatch "x" "l" '(a b plain)
+                                                  info nil))
+                      (org-w3ctr-error 'signal))))
+        (list winner warnings)))))
+
 (ert-deftest t--fontify-dispatch-matrix ()
-  "Exhaustive sweep of the dispatcher against a model of its rules."
-  ;; Two stub engines A and B are chained before `plain', under every
-  ;; `:html-fontify-on-error' and `:html-fontify-unknown-language'
-  ;; value: 6 x 6 x 3 x 3 = 324 cases.  Each engine returns tokens,
-  ;; declines, fails with an error, returns tokens that miss the code,
-  ;; is unavailable, or fails in its `:available' function.  The model
-  ;; walks A then B: tokens win; a decline passes on; a failure or an
-  ;; unavailable engine signals under `error', warns under `warn' and
-  ;; passes on.  With no winner `plain' takes the block, and when
-  ;; every engine tried (an unavailable one is not) declined, the
-  ;; unknown-language policy signals or warns.  Each case compares
-  ;; the winner (or `signal') and the number of warnings.
+  "Compare the dispatcher's winner and warning count with the model."
   (let ((t--fontify-last-state nil)
-        (behaviors '(tokens decline error bad unavailable available-error))
+        (behaviors '(tokens decline error bad
+                            unavailable available-error))
         (cases 0))
-    (dolist (ba behaviors)
-      (dolist (bb behaviors)
+    (dolist (a behaviors)
+      (dolist (b behaviors)
         (dolist (on-error '(error warn silent))
           (dolist (unknown '(error warn plain))
-            (setq cases (1+ cases))
-            (let ((winner nil) (warned 0) (signaled nil)
-                  (available (remq 'unavailable (list ba bb))))
-              ;; The model.
-              (catch 'done
-                (dolist (step (list (cons 'a ba) (cons 'b bb)))
-                  (pcase (cdr step)
-                    ('tokens (setq winner (car step)) (throw 'done nil))
-                    ('decline nil)
-                    (_ (pcase on-error
-                         ('error (setq signaled t) (throw 'done nil))
-                         ('warn (setq warned (1+ warned))))))))
-              (unless (or winner signaled)
-                (setq winner 'plain)
-                (when (and available (seq-every-p (lambda (b) (eq b 'decline)) available))
-                  (pcase unknown
-                    ('error (setq signaled t))
-                    ('warn (setq warned (1+ warned))))))
-              ;; The implementation.
-              (let* ((warnings 0)
-                     (engine
-                      (lambda (name behavior)
-                        (list name
-                              :fontify
-                              (t-test-fontify-stub
-                               (if (memq behavior
-                                         '(unavailable available-error))
-                                   'tokens
-                                 behavior))
-                              :available
-                              (pcase behavior
-                                ('unavailable #'ignore)
-                                ('available-error
-                                 (lambda (_) (error "unready")))
-                                (_ #'always)))))
-                     (t-fontify-engines
-                      (list (funcall engine 'a ba) (funcall engine 'b bb)
-                            '(plain :fontify t--plain-tokens
-                                    :available always)))
-                     (info (t-test-fontify-info
-                            :html-fontify-on-error on-error
-                            :html-fontify-unknown-language unknown))
-                     (outcome
-                      (cl-letf (((symbol-function 'display-warning)
-                                 (lambda (&rest _)
-                                   (setq warnings (1+ warnings)))))
-                        (condition-case nil
-                            (car (t--fontify-dispatch "x" "l" '(a b plain)
-                                                      info nil))
-                          (org-w3ctr-error 'signal)))))
-                ($l (list ba bb on-error unknown outcome warnings)
-                    (list ba bb on-error unknown
-                          (if signaled 'signal winner) warned))))))))
+            (let ((steps (list (cons 'a a) (cons 'b b))))
+              (ert-info ((format "A=%s B=%s on-error=%s unknown=%s"
+                                 a b on-error unknown))
+                ($l (t-test-dispatch-outcome steps on-error unknown)
+                    (t-test-dispatch-model steps on-error unknown))))
+            (cl-incf cases)))))
     ($l cases 324)))
 
 ;;;; Source block
