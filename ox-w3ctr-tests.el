@@ -4710,10 +4710,17 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (let ((case-fold-search t))
         ($l (f "#+begin_example\nx (REF:sc)\n#+end_example" 'example-block)
             "x (REF:sc)"))
-      ;; The block's own `-l' format is what is removed.
+      ;; The block's own `-l' format is what is removed, even when it
+      ;; starts with spaces that common-indentation stripping would drop.
       ($l (f "#+begin_example -l \"((%s))\"\nx ((sc))\n#+end_example"
              'example-block)
           "x")
+      ($l (f "#+begin_example -l \"  (ref:%s)\"\n  (ref:a)\n#+end_example"
+             'example-block)
+          "")
+      ($l (f "#+begin_example\n    a\n  (ref:b)\n    c\n#+end_example"
+             'example-block)
+          "a\n\nc")
       ;; Source blocks are handled the same way.
       ($l (f "#+begin_src text\n  x (ref:sc)\n#+end_src" 'src-block) "x"))
     ;; A synthetic element with nil `:value' yields "".
@@ -4813,7 +4820,18 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (let ((first (car (org-element-map tree 'example-block #'identity))))
         (t--pput info :ignore-list (list first))
         ($l (org-element-property :value (t--coderef-block "d" info))
-            "y (ref:d)\n")))))
+            "y (ref:d)\n")))
+    ;; Duplicate labels across blocks fail even without any coderef link.
+    ($e!l (org-export-string-as
+           ($c "#+begin_example\nx (ref:dup)\n#+end_example\n\n"
+               "#+begin_example\ny (ref:dup)\n#+end_example\n")
+           'w3ctr t)
+          '(org-w3ctr-error "Duplicate code reference label: dup"))
+    ($e!l (org-export-string-as
+           ($c "#+begin_src text\nx (ref:dup)\n#+end_src\n\n"
+               "#+begin_src text\ny (ref:dup)\n#+end_src\n")
+           'w3ctr t '(:html-fontify-method nil))
+          '(org-w3ctr-error "Duplicate code reference label: dup"))))
 
 (ert-deftest t--coderef-table-footnotes ()
   "Index a code block in a footnote only when the note is referenced."
@@ -7047,12 +7065,28 @@ using `signal' for WINNER when the dispatcher signals an error."
          (t-src-block '(src-block (:language nil :number-lines (new . 0)
                                              :value "a\n"))
                       nil (t-test-fontify-info))))
-    ;; `client' engine rejects line numbers loudly.
-    (let ((t-fontify-method 'client))
+    ;; `client' engine rejects line numbers loudly with location context
+    ;; and without mutating client language or report state.
+    (let ((t-fontify-method 'client)
+          (info (t-test-fontify-info :html-fontify-method 'client)))
       ($e!l (org-export-string-as
-             "#+begin_src python -n\nx = 1\n#+end_src" 'w3ctr t)
+             "\n#+begin_src python -n\nx = 1\n#+end_src" 'w3ctr t)
             '(org-w3ctr-error
-              "Line numbers are not supported with the `client' fontify engine")))))
+              "Line numbers are not supported with the `client' fontify engine for the python code at line 2"))
+      ($n (gethash '(engine . client) t--fontify-last-state))
+      ($e!l (t--fontify-code "x = 1" "python" info nil t)
+            '(org-w3ctr-error
+              "Line numbers are not supported with the `client' fontify engine for the python code"))
+      ($n (t--pget info :html-client-fontify-langs))
+      ($n (gethash '(engine . client) (t--fontify-state info))))
+    ;; Fallback chains reaching `client' reject numbered blocks cleanly too.
+    (let ((info (t-test-fontify-info
+                 :html-fontify-method '(font-lock client))))
+      ($e!l (t--fontify-code "x = 1" "nosuchlang" info nil t)
+            '(org-w3ctr-error
+              "Line numbers are not supported with the `client' fontify engine for the nosuchlang code"))
+      ($n (t--pget info :html-client-fontify-langs))
+      ($n (gethash '(engine . client) (t--fontify-state info))))))
 
 (ert-deftest t-src-block-line-numbers-continuation ()
   "Continue numbering across source and example blocks, including from zero."
@@ -8445,6 +8479,16 @@ using `signal' for WINNER when the dispatcher signals an error."
               'w3ctr t)))
     ($s (string-match-p
          "<a href=\"#custom-ex\" class=\"coderef\">sc</a>" out)))
+  ;; Explicit IDs with percent signs survive URL decoding in #href links.
+  (let ((out (org-export-string-as
+              ($c "* Head\n:PROPERTIES:\n:CUSTOM_ID: x%41\n:END:\n\n"
+                  "See [[#x%41][head]], [[ex][block]], and [[(sc)]].\n\n"
+                  "#+name: ex\n#+attr__: (id \"x%42\")\n"
+                  "#+begin_example\nx (ref:sc)\n#+end_example\n")
+              'w3ctr t)))
+    ($s (string-search "<a href=\"#x%2541\">head</a>" out))
+    ($s (string-search "<a href=\"#x%2542\">block</a>" out))
+    ($s (string-search "<a href=\"#x%2542\" class=\"coderef\">sc</a>" out)))
   ;; Invalid characters in the defining block's explicit id signal.
   ($e! (org-export-string-as
         ($c "#+attr__: (id \"a&b\")\n#+begin_example\nx (ref:sc)\n"

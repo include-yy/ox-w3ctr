@@ -4220,17 +4220,16 @@ for an invalid label."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let* ((value (or (org-element-property :value element) ""))
+         (regexp (t--coderef-regexp element))
+         (stripped (mapconcat (lambda (line)
+                                (if (t--match-coderef-label line regexp)
+                                    (replace-match "" nil nil line 1)
+                                  line))
+                              (split-string value "\n") "\n"))
          (code (if (org-src-preserve-indentation-p element)
-                   value
-                 (org-remove-indentation value)))
-         (regexp (t--coderef-regexp element)))
-    (replace-regexp-in-string
-     "\n\\'" ""
-     (mapconcat (lambda (line)
-                  (if (t--match-coderef-label line regexp)
-                      (replace-match "" nil nil line 1)
-                    line))
-                (split-string code "\n") "\n"))))
+                   stripped
+                 (org-remove-indentation stripped))))
+    (replace-regexp-in-string "\n\\'" "" code)))
 
 (defun t--coderef-labels (element)
   "Return the code-reference labels defined in ELEMENT, in order.
@@ -4322,12 +4321,14 @@ for an automatic id.  A non-blank caption appears in an unstyled <span>
 before <pre>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (let* ((attrs (if (or (org-element-property :attr__ example-block)
+  (let* ((labels (t--coderef-labels example-block))
+         (_ (when (and labels info (t--pget info :parse-tree))
+              (t--coderef-table info)))
+         (attrs (if (or (org-element-property :attr__ example-block)
                         (org-element-property :attr_html example-block))
                     (t--parse-element-attrs example-block)
                   '(("class" . "example"))))
-         (html-attrs (t--format-ir-attrs attrs example-block info
-                                         (not (t--coderef-labels example-block))))
+         (html-attrs (t--format-ir-attrs attrs example-block info (not labels)))
          (pre (t--example-block-pre example-block info))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
@@ -5482,13 +5483,15 @@ or carry on."
                (display-warning 'ox-w3ctr msg))))
     nil))
 
-(defun t--fontify-dispatch (code lang chain info element)
+(defun t--fontify-dispatch (code lang chain info element &optional numbered)
   "Fontify CODE in LANG along CHAIN until an engine returns tokens.
 
 CODE and LANG are strings, CHAIN a list of engine names, INFO the
 info plist (whose fontify options the caller has already checked via
 `org-w3ctr--fontify-check-options'), and ELEMENT the block (or nil)
-for messages.
+for messages.  When NUMBERED is non-nil, signal `org-w3ctr-error' if
+dispatch reaches the `client' engine, before invoking it or mutating
+client state.
 
 Skip any engine already broken in INFO's fontify state.  Otherwise
 handle an `:available' nil via `org-w3ctr--fontify-unavailable', a
@@ -5498,7 +5501,7 @@ or `org-w3ctr--fontify-check-tokens') via `org-w3ctr--fontify-failure'.
 Call `org-w3ctr--fontify-unknown' when every non-`plain' engine that
 was tried declined, and count each step in INFO's fontify state.
 Return (ENGINE . TOKENS), falling back to `plain' if none succeeds."
-  (declare (ftype (function (string string list list t) cons))
+  (declare (ftype (function (string string list list t &optional boolean) cons))
            (important-return-value t))
   (let ((state (t--fontify-state info))
         (tried 0) (declined 0) result)
@@ -5506,6 +5509,11 @@ Return (ENGINE . TOKENS), falling back to `plain' if none succeeds."
       (let* ((name (pop chain))
              (engine (t--fontify-engine name)))
         (unless (gethash (cons 'broken name) state)
+          (when (and numbered (eq name 'client))
+            (t-error
+             (concat "Line numbers are not supported with the `client' "
+                     "fontify engine for %s")
+             (t--fontify-where lang element)))
           (let ((tokens
                  (condition-case err
                      (if (not (funcall (plist-get engine :available) info))
@@ -5572,13 +5580,10 @@ non-nil, wrap each line in `<span class=\"line\">' via
               (if numbered
                   (t--fontify-render-lines (list (cons nil code)))
                 (t--encode-plain-text code)))
-      (let ((res (t--fontify-dispatch code lang chain info element)))
-        (when (and numbered (eq (car res) 'client))
-          (t-error
-           "Line numbers are not supported with the `client' fontify engine"))
-        (let ((tokens (t--fontify-merge (cdr res))))
-          (cons (car res) (if numbered (t--fontify-render-lines tokens)
-                            (t--fontify-render tokens))))))))
+      (let* ((res (t--fontify-dispatch code lang chain info element numbered))
+             (tokens (t--fontify-merge (cdr res))))
+        (cons (car res) (if numbered (t--fontify-render-lines tokens)
+                          (t--fontify-render tokens)))))))
 
 (defun t-fontify-code (code lang &optional info element)
   "Return CODE fontified for LANG as bare HTML without a <code> tag.
@@ -5638,10 +5643,13 @@ line parameter `:self-link t' links to the <div> id.  The default is
 `:self-link nil'.  The `client' engine adds `data-fontify=\"client\"' to <code>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (let* ((code (t--src-block-code src-block info))
+  (let* ((labels (t--coderef-labels src-block))
+         (_ (when (and labels info (t--pget info :parse-tree))
+              (t--coderef-table info)))
+         (code (t--src-block-code src-block info))
          (caption (when-let* ((cap (org-export-get-caption src-block)))
                     (t--nw-trim (org-export-data cap info))))
-         (named-only (not (or caption (t--coderef-labels src-block))))
+         (named-only (not (or caption labels)))
          (attrs (t--element-attrs src-block info named-only))
          (link (t--block-self-link src-block info "source block" named-only)))
     (format "<div%s%s>\n%s%s<pre>%s</pre></div>"
@@ -6489,7 +6497,7 @@ when nil) if the target was not exported."
   (let ((destination (org-export-resolve-radio-link link info)))
     (if (not destination) (or desc "")
       (format "<a href=\"#%s\">%s</a>"
-              (t--encode-plain-text* (t--reference destination info))
+              (url-hexify-string (t--reference destination info))
               (or desc "")))))
 
 (defun t--link-to-headline (destination desc info)
@@ -6503,7 +6511,7 @@ or blank.  INFO is the info plist."
     (unless (t--nw-p desc)
       (t-error "Link to headline #%s requires a description" id))
     (format "<a href=\"#%s\">%s</a>"
-            (t--encode-plain-text* id)
+            (url-hexify-string id)
             desc)))
 
 (defun t--link-target (destination desc info)
@@ -6522,7 +6530,7 @@ or when DESTINATION emits no id.  INFO is the info plist."
       (t-error "Link to %s #%s requires a description"
                (org-element-type destination) id))
     (format "<a href=\"#%s\">%s</a>"
-            (t--encode-plain-text* id)
+            (url-hexify-string id)
             desc)))
 
 (defun t--link-dispatch (link desc info)
@@ -6591,7 +6599,7 @@ no block defines it."
                                 (substring desc (+ pos (length needle))))
                       desc)))))
       (format "<a href=\"#%s\" class=\"coderef\">%s</a>"
-              (t--encode-plain-text* id) text))))
+              (url-hexify-string id) text))))
 
 (defun t--link-external (path desc)
   "Transcode an external or file link with URL PATH and description DESC.

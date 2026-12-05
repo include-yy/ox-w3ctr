@@ -8,7 +8,7 @@
 code.hljs { background: transparent; padding: 0; }
 pre > code.hljs { background: var(--src-bg); padding: 1em; }
 </style>
-<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   const root = document.documentElement;
@@ -28,8 +28,10 @@ document.addEventListener("DOMContentLoaded", function () {
   new MutationObserver(syncTheme).observe(root, {
     attributeFilter: ['data-theme']
   });
-  document.querySelectorAll('code[data-fontify="client"]').forEach(function (el) {
-    hljs.highlightElement(el);
-  });
+  if (typeof hljs !== "undefined") {
+    document.querySelectorAll('code[data-fontify="client"]').forEach(function (el) {
+      hljs.highlightElement(el);
+    });
+  }
 });
 </script>
