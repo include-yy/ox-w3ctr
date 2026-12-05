@@ -3704,14 +3704,21 @@ and `:line', the source line number or nil when unavailable."
           :line (and (integerp beg) (<= (point-min) beg (point-max))
                      (line-number-at-pos beg)))))
 
-;; FIXME: Consider HTML_LINK_NAVBAR and AUTHOR in the license line.
+;; FIXME: Consider AUTHOR in the license line.
 (defun t--latex-metadata (info)
-  "Return the visible title and subtitle to scan for math in export INFO."
+  "Return the default navbar and visible title metadata to scan under INFO.
+The navbar precedes the title and subtitle in the exported document.
+Body-only exports omit all three."
   (declare (ftype (function (list) list))
            (important-return-value t))
-  (when (and (t--pget info :with-title)
-             (not (memq 'body-only (t--pget info :export-options))))
-    (list (t--pget info :title) (t--pget info :subtitle))))
+  (unless (memq 'body-only (t--pget info :export-options))
+    (let ((navbar (t--pget info :html-link-navbar)))
+      (append (and (eq (t--pget info :html-navbar-format-function)
+                       #'t-navbar-default-format-function)
+                   (consp navbar) (proper-list-p navbar)
+                   (list navbar))
+              (when (t--pget info :with-title)
+                (list (t--pget info :title) (t--pget info :subtitle)))))))
 
 (defun t--latex-listed-elements (roots info)
   "Return an eq table of elements listed by TOC keywords in ROOTS under INFO."
@@ -3849,7 +3856,7 @@ call, render the single entry as its own document."
   (if (and node (t--pget info :parse-tree))
       (or (gethash node (t--latex-document-cache info))
           (t-error (concat "Server-side LaTeX outside the document math scan "
-                           "(visible title, subtitle, body and footnotes): %s")
+                           "(navbar, visible title, subtitle, body and footnotes): %s")
                    (org-element-property :value node)))
     (let ((entry (t--latex-document-entry (car split) kind node)))
       (aref (t--render-math-document (vector entry) mode info) 0))))

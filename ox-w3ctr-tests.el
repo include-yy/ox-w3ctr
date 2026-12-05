@@ -3830,16 +3830,18 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                                        '(:with-latex mathml-by-mathjax)))))
                      html))))
         (let ((outer (org-export-string-as
-                      (concat "#+TITLE: Title \\(a\\)\n#+LATEX: outer\n"
+                      (concat "#+HTML_LINK_NAVBAR: [[https://example.org][Go \\(n\\)]]\n"
+                              "#+TITLE: Title \\(a\\)\n#+LATEX: outer\n"
                               "* Heading \\(b\\)\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
                               "Text \\(x\\)[fn:n].\n\n[fn:n] Used \\(c\\).\n\n"
                               "[fn:unused] Ignored \\(d\\).")
                       'w3ctr nil '(:with-latex mathml-by-mathjax))))
+          ($s (string-search "Go [outer:n]</a>" outer))
           ($s (string-search "Title [outer:a]" outer))
           ($s (string-search "Text [outer:x]" outer))
           ($s (string-search "Used [outer:c]" outer))
           ($s (string-search "Text [inner:x]" nested))
-          ($l (reverse requests) '(("outer" "a" "b" "x" "c") ("inner" "x")))))
+          ($l (reverse requests) '(("outer" "n" "a" "b" "x" "c") ("inner" "x")))))
       (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
                             '(:with-latex mathml-by-mathjax))
       (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
@@ -3895,6 +3897,29 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
              (error-message-string
               ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
                    'org-w3ctr-error))))))))
+
+(ert-deftest t--latex-document-cache-navbar ()
+  "Resolve a navbar reference to a body equation only for a visible navbar."
+  (t-test-with-jstools "mathjax"
+    (let ((doc (concat "#+OPTIONS: title:nil\n"
+                       "#+HTML_LINK_NAVBAR: See \\eqref{energy}\n"
+                       "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}"))
+          (hidden "#+HTML_LINK_NAVBAR: \\eqref{missing}\nBody \\(x\\)."))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let* ((opts (list :with-latex mode))
+               (html (org-export-string-as doc 'w3ctr nil opts)))
+          ($s (string-match-p
+               (concat "<nav id=\"navbar\">[^<]*See[ \n]+"
+                       "<a href=\"#mjx-eqn%3Aenergy\">(1)</a>")
+               html))
+          ($s (string-search "id=\"mjx-eqn:energy\"" html))
+          ;; A missing label would abort the RPC if the navbar were scanned.
+          ($s (string-search "Body " (org-export-string-as hidden 'w3ctr t opts)))
+          (dolist (renderer '(nil (lambda (_i) "<nav>Custom</nav>")))
+            ($s (string-search
+                 "Body " (org-export-string-as
+                          hidden 'w3ctr nil
+                          (cons :html-navbar-format-function (cons renderer opts)))))))))))
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
