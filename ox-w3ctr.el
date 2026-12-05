@@ -7439,7 +7439,7 @@ clear the cache.  This forces the exporter to re-read the file."
 
 (defconst t-mathml-style "\
 <style>
-math[display=\"block\"] { display: block; text-align: center; margin: 1em 0; }
+math[display=\"block\"] { text-align: center; margin: 1em 0; }
 </style>
 "
   "Style for display math produced by `mathml-by-mathjax'.")

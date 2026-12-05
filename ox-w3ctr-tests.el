@@ -9697,8 +9697,13 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr-math-head-default-function'."
   ($l (t-math-head-default-function '(:with-latex nil)) "")
   ($l (t-math-head-default-function '(:with-latex verbatim)) "")
-  ($l (t-math-head-default-function '(:with-latex mathml-by-mathjax))
-      t-mathml-style)
+  (let ((style (t-math-head-default-function
+                '(:with-latex mathml-by-mathjax))))
+    ($l style t-mathml-style)
+    ;; Plain CSS block layout stacks MathML tokens vertically.
+    ($n (string-match-p (rx "display" (* space) ":" (* space)
+                            "block" (* space) (any ";}"))
+                        style)))
   ($l (t-math-head-default-function '(:with-latex svg-by-mathjax))
       t-svg-math-style)
   ($l (t-math-head-default-function
