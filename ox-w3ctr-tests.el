@@ -5473,7 +5473,7 @@ fresh: the code under test may store its state in it."
               ($l (funcall bytes nomark) before))))
       (delete-directory dir t))))
 
-;;;; Fontify: font-lock engine
+;;;; Fontify font-lock engine
 
 (ert-deftest t--font-lock-normalize-face ()
   "Tests for `org-w3ctr--font-lock-normalize-face'."
@@ -5984,7 +5984,7 @@ fresh: the code under test may store its state in it."
                   '((nil . "x = 1"))))))
       (t-clear-fontify-buffers))))
 
-;;;; Fontify shiki engine
+;;;; Fontify Shiki engine
 
 (ert-deftest t--shiki-unknown-language ()
   "The unknown-language error code matches the helper's constant."

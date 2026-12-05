@@ -598,7 +598,7 @@ highlighting setup."
   :type 'boolean
   :safe #'booleanp)
 
-;;;; Fontify shiki engine
+;;;; Fontify Shiki engine
 (defcustom t-fontify-shiki-timeout 10
   "Seconds the `shiki' engine waits for the helper's answer.
 
@@ -3687,7 +3687,11 @@ command) is kept as is with KIND nil."
      (t (cons frag nil)))))
 
 (defun t--normalize-latex (split)
-  "Return client MathJax input for SPLIT from `org-w3ctr--split-latex'."
+  "Return TeX from SPLIT with delimiters for client-side MathJax.
+
+SPLIT is a (TEX . KIND) pair from `org-w3ctr--split-latex'.
+Wrap inline math in \\(...\\) and display math in \\=\\[...\\].
+Return TEX unchanged when KIND is nil."
   (declare (ftype (function (cons) string))
            (pure t) (important-return-value t))
   (pcase split
@@ -4215,12 +4219,12 @@ Signal `org-w3ctr-error' if the matched label has invalid syntax."
         label))))
 
 (defun t--code-text (element)
-  "Return ELEMENT's code text, with its code-reference labels removed.
+  "Return the code text of source or example block ELEMENT.
 
-ELEMENT is a `src-block' or an `example-block'.  The text loses its
-common indentation unless the block preserves it (`-i'), its final
-newline, and every code-reference label at a line end.  Use ELEMENT's
-label format and signal `org-w3ctr-error' for an invalid label."
+Remove code-reference labels at line ends and the final newline.
+Remove common indentation unless ELEMENT preserves it (for example,
+with `-i').  Use ELEMENT's label format and signal `org-w3ctr-error'
+for an invalid label."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let* ((value (or (org-element-property :value element) ""))
@@ -4663,14 +4667,13 @@ nothing to report."
       "Nothing to report.\n")))
 
 (defun t-show-fontify-report ()
-  "Show what code highlighting did in the most recent fontifying run.
+  "Show highlighting counts for the most recent run.
 
-A run is an export, or a call to `org-w3ctr-fontify-code', that
-fontified some code.  List, most frequent first, the blocks each
-engine fontified or declined, the engines that failed or were
-unavailable, the languages no engine took, the faces that found no
-slug in the face tables, and the slugs an engine sent that no face
-table knows."
+A run is an export or a call to `org-w3ctr-fontify-code' that
+processed code.  For each engine, show how many blocks it highlighted
+or declined.  Other sections count engine failures, unavailable
+engines, unknown languages, unmapped faces, and unrecognized token
+slugs.  Each section lists the highest counts first."
   (interactive)
   (unless t--fontify-last-state
     (user-error "No export has fontified code yet"))
@@ -4698,19 +4701,21 @@ table knows."
   "The line that closes the generated block of the stylesheet.")
 
 (defun t--fontify-stylesheet (palette)
-  "Return the CSS for the highlighting PALETTE, marker lines included.
+  "Return the CSS for the highlighting PALETTE, including its marker lines.
 
-PALETTE has the shape of `org-w3ctr-fontify-palette'.  The CSS
-defines --tok-SLUG on :root using `light-dark()' (following
-`color-scheme' and manual theme toggles), and gives each slug a
-.tok-SLUG rule using it.
+Each slug gets a --tok-SLUG property on :root and a .tok-SLUG rule
+that uses it.  The property uses light-dark() to follow the page's
+color scheme.
 
-Signal `org-w3ctr-error' unless PALETTE is a non-empty proper list of
-entries (SLUG . PLIST) with distinct slugs, each SLUG a lowercase
-letter followed by lowercase letters, digits or hyphens, and PLIST
-a property list with the keys `:light' and `:dark', each a lowercase
-#rrggbb colour, and optionally `:style', a list of `bold' and
-`italic'; no other key, and no key twice."
+PALETTE is a non-empty proper list with entries of the form
+\(SLUG :light COLOR :dark COLOR [:style STYLES]), as in
+`org-w3ctr-fontify-palette'.  Each SLUG starts with a lowercase ASCII
+letter followed by zero or more lowercase ASCII letters, digits or
+hyphens.  Each COLOR is a lowercase hexadecimal #rrggbb string.
+STYLES is a list of `bold' and `italic' symbols.
+
+Signal `org-w3ctr-error' for an invalid PALETTE, including duplicate
+slugs and unknown or repeated property keys."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (unless (and (proper-list-p palette) palette)
@@ -4796,7 +4801,7 @@ UTF-8 with LF line ends, and the CSS cache is cleared via
     (t-clear-css)
     file))
 
-;;;; Fontify: font-lock engine
+;;;; Fontify font-lock engine
 
 ;; Fontifies code via Emacs major modes and `font-lock', inspired by
 ;; engrave-faces v0.3.1 (https://github.com/tecosaur/engrave-faces).
@@ -4973,12 +4978,11 @@ found, the `inline' FALLBACK gives (style . CSS) from
 (defun t--font-lock-collect (table fallback &optional state)
   "Return the current buffer's text as a list of (CLASS . TEXT) tokens.
 
-The buffer must already be fontified (see `font-lock-ensure').  The
-text is cut at every `face' text-property change, and each run's
-CLASS comes from `org-w3ctr--font-lock-face-class' with TABLE and
-FALLBACK.  When STATE is non-nil, every face of a run that found no
-slug (other than `default') is counted there as `missed-face'.
-Point is preserved."
+The buffer must already be fontified (see `font-lock-ensure').  Start
+a new token at each change in the `face' text property.  Resolve its
+class with `org-w3ctr--font-lock-face-class' using TABLE and FALLBACK.
+If STATE is non-nil and a run has no slug, count each face in that run
+except `default' as a `missed-face' event in STATE.  Preserve point."
   (declare (ftype (function (list symbol &optional (or null hash-table))
                             list))
            (important-return-value t))
@@ -5087,12 +5091,10 @@ when reuse is disabled or a nested call needs the same cache entry."
           :decline)))))
 
 (defun t-clear-fontify-buffers ()
-  "Kill and clear cached font-lock buffers.
+  "Kill all reusable font-lock buffers.
 
-When `org-w3ctr-fontify-reuse-buffer' is non-nil,
-`org-w3ctr--font-lock-tokens' keeps one buffer per major mode in
-`org-w3ctr--font-lock-buffers'.  Run this command to free those
-buffers or pick up changes to a major mode's highlighting setup."
+The next export or call to `org-w3ctr-fontify-code' that needs one
+initializes a fresh buffer with the current major mode settings."
   (interactive)
   (dolist (entry t--font-lock-buffers)
     (when (buffer-live-p (cdr entry))
@@ -5136,7 +5138,7 @@ grammar.  Signal `org-w3ctr-error' for an unknown
            (set-buffer-modified-p nil)
            (t--font-lock-collect table fallback state)))))))
 
-;;;; Fontify shiki engine
+;;;; Fontify Shiki engine
 
 ;; The `shiki' engine asks the jstools Node helper
 ;; (jstools/lib/highlight.js, Shiki with TextMate grammars) for the
@@ -5573,20 +5575,18 @@ non-nil, wrap each line in `<span class=\"line\">' via
            (important-return-value t))
   (let ((chain (t--fontify-chain-for element info)))
     (t--fontify-check-options info)
-    (cond
-     ((or (string-empty-p code) (null lang))
-      (cons 'plain
-            (if numbered
-                (t--fontify-render-lines (list (cons nil code)))
-              (t--encode-plain-text code))))
-     (t
+    (if (or (string-empty-p code) (null lang))
+        (cons 'plain
+              (if numbered
+                  (t--fontify-render-lines (list (cons nil code)))
+                (t--encode-plain-text code)))
       (let ((res (t--fontify-dispatch code lang chain info element)))
         (when (and numbered (eq (car res) 'client))
           (t-error
            "Line numbers are not supported with the `client' fontify engine"))
         (let ((tokens (t--fontify-merge (cdr res))))
           (cons (car res) (if numbered (t--fontify-render-lines tokens)
-                            (t--fontify-render tokens)))))))))
+                            (t--fontify-render tokens))))))))
 
 (defun t-fontify-code (code lang &optional info element)
   "Return CODE fontified for LANG as bare HTML without a <code> tag.
