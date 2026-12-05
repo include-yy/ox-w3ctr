@@ -56,5 +56,5 @@ cd jstools && npm ci
 - [ ] CI/CD support.
 
 For the detailed backlog, highlighting pipeline, stylesheet lineage, and
-design notes, see [TODO.org](TODO.org), [doc/fontify.org](doc/fontify.org),
+design notes, see [TODO.md](TODO.md), [doc/fontify.org](doc/fontify.org),
 [doc/stylesheet.md](doc/stylesheet.md), and [doc/design-notes.md](doc/design-notes.md).
