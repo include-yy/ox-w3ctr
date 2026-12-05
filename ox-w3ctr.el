@@ -3733,83 +3733,86 @@ Body-only exports omit the template."
        (when (t--pget info :with-title)
          (list (t--pget info :title) (t--pget info :subtitle)))))))
 
-(defun t--latex-listed-elements (roots info)
-  "Return an eq hash table of elements whose short captions need a math scan.
-
-Look in ROOTS for #+TOC: tables and #+TOC: listings.  For each
-requested list, collect its elements from INFO and map each element
-to t.  Return an empty table if neither list is requested."
-  (declare (ftype (function (list list) hash-table)) (important-return-value t))
-  (let ((listed (make-hash-table :test #'eq))
-        types)
+(defun t--latex-index-contents (roots info)
+  "Return alternate titles and captions used by indexes in export INFO.
+Collect ALT_TITLE values at the depth and scope of each headline TOC.
+Look in ROOTS for explicit TOCs and lists of tables or source blocks."
+  (declare (ftype (function (list list) list)) (important-return-value t))
+  (let ((depth (t--pget info :with-toc)) requests types contents)
+    (when depth (push (list (and (wholenump depth) depth) nil) requests))
     (dolist (root roots)
       (org-element-map root 'keyword
         (lambda (keyword)
           (when (equal (org-element-property :key keyword) "TOC")
-            (when-let* ((type (t--toc-list-type
-                               (org-element-property :value keyword))))
-              (push type types))))
+            (let* ((value (org-element-property :value keyword))
+                   (type (t--toc-list-type value)))
+              (if type (push type types)
+                (when-let* ((request
+                             (t--toc-headline-request keyword value info)))
+                  (push request requests))))))
         info nil '(footnote-definition footnote-reference)))
+    (dolist (request requests)
+      (dolist (head (apply #'org-export-collect-headlines info request))
+        (when-let* ((alt (org-element-property :ALT_TITLE head)))
+          (push alt contents))))
     (dolist (type (delete-dups types))
       (dolist (node (if (eq type 'table)
                         (org-export-collect-tables info)
                       (org-export-collect-listings info)))
-        (puthash node t listed)))
-    listed))
+        (when-let* ((caption (or (org-export-get-caption node t)
+                                 (org-export-get-caption node))))
+          (push caption contents))))
+    (nreverse contents)))
 
-(defun t--latex-captions (node info listed)
-  "Return the Org contents of NODE's exported captions under INFO.
-The full caption comes first.  Append the short caption when NODE is
-in the LISTED hash table."
-  (declare (ftype (function (t list hash-table) list))
-           (important-return-value t))
-  (when (and (org-element-property :caption node)
-             (or (not (org-element-type-p node 'paragraph))
-                 (t-standalone-image-p node info)))
-    (let ((caption (org-export-get-caption node)))
-      (if (gethash node listed)
-          (append caption (org-export-get-caption node t))
-        caption))))
-
-(defun t--latex-nodes (root info listed)
-  "Return math nodes in ROOT and its exportable captions, in source order.
-INFO supplies the export context and LISTED the elements in tables or
-listings indexes.  Footnote bodies are separate roots."
-  (declare (ftype (function (t list hash-table) list)) (important-return-value t))
+(defun t--latex-nodes (root info)
+  "Return math nodes in ROOT and its visible full captions under INFO.
+Traverse a headline's regular title and contents.  Its ALT_TITLE
+belongs to the TOC.  Footnote bodies are separate roots."
+  (declare (ftype (function (t list) list)) (important-return-value t))
   (when (consp root)
-    (let ((math-types '(latex-fragment latex-environment))
-          (caption-types '(table example-block src-block paragraph drawer)))
+    (let ((math '(latex-fragment latex-environment))
+          (captions '(table example-block src-block paragraph drawer)))
       (mapcan
        #'identity
-       (org-element-map root (append math-types caption-types)
+       (org-element-map root (cons 'headline (append math captions))
          (lambda (node)
-           (if (org-element-type-p node math-types)
-               (list node)
-             (org-element-map (t--latex-captions node info listed)
-                 math-types #'identity info)))
-         info nil '(footnote-definition footnote-reference))))))
+           (cond
+            ((org-element-type-p node math) (list node))
+            ((org-element-type-p node 'headline)
+             (append (org-element-map (org-element-property :title node)
+                         math #'identity info)
+                     (t--latex-nodes (org-element-contents node) info)))
+            ((and (org-element-property :caption node)
+                  (not (eq (org-element-property :type node) 'table.el))
+                  (or (not (org-element-type-p node 'paragraph))
+                      (t-standalone-image-p node info)))
+             (org-element-map (org-export-get-caption node)
+                 math #'identity info))))
+         info nil '(headline footnote-definition footnote-reference))))))
 
 (defun t--latex-document-entries (info)
-  "Return (NODE . ENTRY) pairs in logical reading order for export INFO.
-Collect renderable math from metadata, the body and referenced footnotes.
-Include each source node once."
+  "Return (NODE ENTRY INDEX-ONLY) triples in reading order for INFO.
+Collect metadata, body and referenced footnote math first.  Append math
+found only in a requested index with INDEX-ONLY set to t.  Include each
+source node once.  Only ENTRY is sent to MathJax."
   (declare (ftype (function (list) list)) (important-return-value t))
   (let* ((roots (t--document-body-roots info))
-         (listed (t--latex-listed-elements roots info))
          (seen (make-hash-table :test #'eq))
          entries)
-    (dolist (root (append (t--latex-metadata info) roots))
-      (dolist (node (t--latex-nodes root info listed))
-        (unless (gethash node seen)
-          (puthash node t seen)
-          (let* ((env (org-element-type-p node 'latex-environment))
-                 (raw (or (org-element-property :value node) ""))
-                 (frag (if env (org-remove-indentation raw) raw))
-                 (split (t--split-latex frag)))
-            (when-let* ((kind (t--latex-kind split env))
-                        (entry
-                         (t--latex-document-entry (car split) kind node)))
-              (push (cons node entry) entries))))))
+    (dolist (index-only '(nil t))
+      (dolist (root (if index-only (t--latex-index-contents roots info)
+                      (append (t--latex-metadata info) roots)))
+        (dolist (node (t--latex-nodes root info))
+          (unless (gethash node seen)
+            (puthash node t seen)
+            (let* ((env (org-element-type-p node 'latex-environment))
+                   (raw (or (org-element-property :value node) ""))
+                   (frag (if env (org-remove-indentation raw) raw))
+                   (split (t--split-latex frag)))
+              (when-let* ((kind (t--latex-kind split env)))
+                (push (list node (t--latex-document-entry (car split) kind node)
+                            index-only)
+                      entries)))))))
     (nreverse entries)))
 
 (defun t--render-math-document (entries mode info)
@@ -3960,7 +3963,8 @@ Finalization only changes tags with a data-org-eqtarget attribute."
 (defun t--latex-document-cache (info)
   "Return the rendered math keyed by source node for this export INFO.
 On first use collect metadata, the body, and referenced footnotes in
-reading order and render them in one isolated MathJax document."
+reading order and render them in one isolated MathJax document.
+Signal `org-w3ctr-error' if index-only math produces an equation target."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
   (or (t--pget info :html-latex-cache)
@@ -3969,14 +3973,18 @@ reading order and render them in one isolated MathJax document."
              (entries (t--latex-document-entries info))
              (out (when entries
                     (t--render-math-document
-                     (vconcat (mapcar #'cdr entries))
+                     (vconcat (mapcar #'cadr entries))
                      (t--pget info :with-latex)
                      info))))
         (seq-mapn
-         (lambda (pair html)
-           (puthash (car pair)
-                    (t--latex-equation-targets html 'mark numbers)
-                    cache))
+         (pcase-lambda (`(,node ,entry ,index-only) html)
+           (let ((marked (t--latex-equation-targets html 'mark numbers)))
+             (when (and index-only (not (equal marked html)))
+               (t-error "Equation target in index-only math%s: %s"
+                        (if-let* ((line (plist-get entry :line)))
+                            (format " at line %d" line) "")
+                        (plist-get entry :tex)))
+             (puthash node marked cache)))
          entries out)
         (t--pput info :html-latex-cache cache))))
 
@@ -4098,6 +4106,18 @@ tag.  Return the formatted <figure> element as a string."
             (if (string-empty-p body) "" (concat body "\n"))
             (if cap (format "<figcaption>%s</figcaption>\n" cap) ""))))
 
+(defun t--compact-item-paragraph-p (paragraph info)
+  "Return non-nil if PARAGRAPH can omit its <p> wrapper under INFO.
+It must be the first element of a list item, followed by at most
+one sub-list."
+  (declare (ftype (function (t list) boolean)) (important-return-value t))
+  (and (org-element-type-p (org-element-parent paragraph) 'item)
+       (not (org-export-get-previous-element paragraph info))
+       (let ((next (org-export-get-next-element paragraph info 2)))
+         (or (null next)
+             (and (null (cdr next))
+                  (org-element-type-p (car next) 'plain-list))))))
+
 (defun t-paragraph (paragraph contents info)
   "Transcode a PARAGRAPH element from Org to HTML.
 CONTENTS is the rendered paragraph body or nil.  INFO supplies the
@@ -4121,11 +4141,7 @@ standalone images."
                        (t--format-ir-attrs figure-attrs paragraph info t)))
     (if-let* ((body (t--nw-trim contents)))
         (let ((attrs (t--element-attrs paragraph info t)))
-          (if (and (org-element-type-p (org-element-parent paragraph) 'item)
-                   (not (org-export-get-previous-element paragraph info))
-                   (let ((next (org-export-get-next-element paragraph info 2)))
-                     (and (not (cdr next))
-                          (org-element-type-p (car next) '(nil plain-list)))))
+          (if (t--compact-item-paragraph-p paragraph info)
               (if (string-empty-p attrs) body
                 (format "<span%s>%s</span>" attrs body))
             (format "<p%s>%s</p>" attrs body)))
@@ -4166,34 +4182,46 @@ another when the point happens to sit in a block with `-l'."
       (t-error "Invalid code reference label format: %S" fmt))
     (org-src-coderef-regexp fmt)))
 
+(defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
+  "Regular expression matching a valid code-reference label.
+
+Definitions and links use the same label syntax: ASCII letters,
+digits, underscores, and hyphens.  Each label identifies its block.")
+
+(defun t--match-coderef-label (line regexp)
+  "Return the code-reference label in LINE matching REGEXP, or nil.
+On success, leave the match data for removing group 1 from LINE.
+Signal `org-w3ctr-error' if the matched label has invalid syntax."
+  (declare (ftype (function (string string) (or null string)))
+           (important-return-value t))
+  (let ((case-fold-search nil))
+    (when (string-match regexp line)
+      (let ((label (match-string 3 line)))
+        (unless (string-match-p t--coderef-label-regexp label)
+          (t-error "Invalid code reference label: %s" label))
+        label))))
+
 (defun t--code-text (element)
   "Return ELEMENT's code text, with its code-reference labels removed.
 
 ELEMENT is a `src-block' or an `example-block'.  The text loses its
 common indentation unless the block preserves it (`-i'), its final
-newline, and every code-reference label at a line end.  The label
-format is ELEMENT's own (see `org-w3ctr--coderef-regexp')."
+newline, and every code-reference label at a line end.  Use ELEMENT's
+label format and signal `org-w3ctr-error' for an invalid label."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let* ((value (or (org-element-property :value element) ""))
          (code (if (org-src-preserve-indentation-p element)
                    value
                  (org-remove-indentation value)))
-         (regexp (t--coderef-regexp element))
-         (case-fold-search nil))
+         (regexp (t--coderef-regexp element)))
     (replace-regexp-in-string
      "\n\\'" ""
      (mapconcat (lambda (line)
-                  (if (string-match regexp line)
+                  (if (t--match-coderef-label line regexp)
                       (replace-match "" nil nil line 1)
                     line))
                 (split-string code "\n") "\n"))))
-
-(defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
-  "Regular expression matching a valid code-reference label.
-
-Definitions and links use the same label syntax: ASCII letters,
-digits, underscores, and hyphens.  Each label identifies its block.")
 
 (defun t--coderef-labels (element)
   "Return the code-reference labels defined in ELEMENT, in order.
@@ -4204,16 +4232,11 @@ on several lines is returned once.  The label format is ELEMENT's own
 label does not match `org-w3ctr--coderef-label-regexp'."
   (declare (ftype (function (t) list))
            (important-return-value t))
-  (let ((regexp (t--coderef-regexp element))
-        (case-fold-search nil)
-        labels)
+  (let ((regexp (t--coderef-regexp element)) labels)
     (dolist (line (split-string
                    (or (org-element-property :value element) "") "\n"))
-      (when (string-match regexp line)
-        (let ((label (match-string 3 line)))
-          (unless (string-match-p t--coderef-label-regexp label)
-            (t-error "Invalid code reference label: %s" label))
-          (push label labels))))
+      (when-let* ((label (t--match-coderef-label line regexp)))
+        (push label labels)))
     (delete-dups (nreverse labels))))
 
 (defun t--coderef-table (info)
@@ -8099,6 +8122,20 @@ return nil when there is no table."
 ;; kinds and "headlines" match regardless of case and surrounding
 ;; blanks, and the depth is the number right after "headlines", not
 ;; the first number anywhere in the value.
+(defun t--toc-headline-request (keyword value info)
+  "Return (DEPTH SCOPE) for a headline TOC at KEYWORD with VALUE and INFO.
+Return nil for other TOC kinds.  Resolve an explicit target before
+considering local scope."
+  (declare (ftype (function (t string list) list)) (important-return-value t))
+  (let ((case-fold-search t))
+    (when (string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value)
+      (list (and (match-string 1 value)
+                 (string-to-number (match-string 1 value)))
+            (cond
+             ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
+              (org-export-resolve-link (org-strip-quotes (match-string 1 value)) info))
+             ((string-match-p "\\<local\\>" value) keyword))))))
+
 (defun t--keyword-toc (keyword value info)
   "Transcode TOC KEYWORD with VALUE using INFO.
 
@@ -8116,22 +8153,11 @@ INFO is the export options plist.  Return the list as a string,
 or nil when VALUE selects none of the three or the list is empty."
   (declare (ftype (function (t string list) (or null string)))
            (important-return-value t))
-  (let ((case-fold-search t))
-    (pcase (t--toc-list-type value)
-      ('src-block (t--list-of-listings info))
-      ('table (t--list-of-tables info))
-      ((guard (string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value))
-       (let ((depth (and (match-string 1 value)
-                         (string-to-number (match-string 1 value))))
-             (scope
-              (cond
-               ;; link
-               ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
-                (org-export-resolve-link
-                 (org-strip-quotes (match-string 1 value)) info))
-               ;; local headline
-               ((string-match-p "\\<local\\>" value) keyword))))
-         (t--build-toc depth info scope))))))
+  (pcase (t--toc-list-type value)
+    ('table (t--list-of-tables info))
+    ('src-block (t--list-of-listings info))
+    (_ (when-let* ((request (t--toc-headline-request keyword value info)))
+         (t--build-toc (car request) info (cadr request))))))
 
 ;;;; Template
 

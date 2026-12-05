@@ -3818,8 +3818,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
            (listed (make-hash-table :test #'eq)))
       (puthash (car (org-export-collect-tables info)) t listed)
       ($l (mapcar (lambda (node) (org-element-property :value node))
-                  (t--latex-nodes root info listed))
-          '("\\(a\\)" "\\(long\\)" "\\(short\\)" "\\(cell\\)" "\\(figure\\)" "\\(b\\)")))))
+                  (t--latex-nodes root info))
+          '("\\(a\\)" "\\(long\\)" "\\(cell\\)" "\\(figure\\)" "\\(b\\)")))))
 
 (ert-deftest t--render-math-document ()
   "Tests for `org-w3ctr--render-math-document'."
@@ -3992,6 +3992,81 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
              (error-message-string
               ($e! (org-export-string-as (concat doc "#+TOC: " requested "\n") 'w3ctr t info)
                    'org-w3ctr-error))))))))
+
+(ert-deftest t--latex-document-cache-index-labels ()
+  "Reject equation targets, but allow math and references in indexes."
+  (t-test-with-jstools "mathjax"
+    (let ((body "\n\\begin{equation}\nx=1\\label{body}\n\\end{equation}\n")
+          (labeled "x\\tag{T}\\label{only}"))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let ((opts (list :with-latex mode :with-toc nil)))
+          (dolist (template
+                   (list (concat "#+TOC: headlines\n* Plain\n:PROPERTIES:\n"
+                                 ":CUSTOM_ID: h\n:ALT_TITLE: %s\n:END:\n")
+                         "#+TOC: tables\n#+CAPTION[%s]: Full\n| x |\n"
+                         (concat "#+TOC: listings\n#+CAPTION[%s]: Full\n"
+                                 "#+begin_src text\nx\n#+end_src\n")))
+            (let* ((src (format template "\\(u+v\\) See \\eqref{body}"))
+                   (html (org-export-string-as (concat src body) 'w3ctr nil opts)))
+              ($s (string-match-p "See[ \n]+(1)" html))
+              ($s (string-search "id=\"mjx-eqn:body\"" html)))
+            ;; A target is illegal even when no one references it.  An
+            ;; explicit tag can generate a target without a label command.
+            (dolist (case (list (list labeled "")
+                                (list labeled "\nSee \\eqref{only}.")
+                                (list "x\\tag{T}" "")))
+              (pcase-let* ((`(,tex ,suffix) case)
+                           (field (format template (concat "$$" tex "$$")))
+                           (doc (concat field body suffix))
+                           (err ($e! (org-export-string-as doc 'w3ctr nil opts)
+                                     'org-w3ctr-error)))
+                ($s (string-search "Equation target in index-only math" (cadr err)))
+                ($s (string-search tex (cadr err)))))))))))
+
+(ert-deftest t--latex-document-cache-alt-title-visibility ()
+  "Only headings reached by an automatic or explicit TOC supply ALT_TITLE."
+  (t-test-with-jstools "mathjax"
+    (let* ((doc (concat "* First\n:PROPERTIES:\n:CUSTOM_ID: one\n:END:\n"
+                        "** Nested\n:PROPERTIES:\n:CUSTOM_ID: two\n"
+                        ":ALT_TITLE: \\eqref{missing}\n:END:\nBody \\(x\\).\n"))
+           (opts '(:with-latex mathml-by-mathjax)))
+      (dolist (request '("#+OPTIONS: toc:nil" "#+OPTIONS: toc:1"
+                         "#+OPTIONS: toc:nil\n#+TOC: headlines 1"))
+        ($s (string-search "Body " (org-export-string-as
+                                    (concat request "\n" doc) 'w3ctr nil opts))))
+      (let ((local (concat "#+OPTIONS: toc:nil\n" doc
+                           "* Other\n:PROPERTIES:\n:CUSTOM_ID: other\n:END:\n"
+                           "#+TOC: headlines local\n"
+                           "** Child\n:PROPERTIES:\n:CUSTOM_ID: child\n"
+                           ":ALT_TITLE: Local \\(y\\)\n:END:\n")))
+        ($s (string-search "Local <math" (org-export-string-as local 'w3ctr nil opts))))
+      (dolist (request '("#+OPTIONS: toc:t"
+                         "#+OPTIONS: toc:nil\n#+TOC: headlines 2"))
+        ($s (string-search "unresolved equation reference"
+                           (error-message-string
+                            ($e! (org-export-string-as
+                                  (concat request "\n" doc) 'w3ctr nil opts)
+                                 'org-w3ctr-error))))))))
+
+(ert-deftest t--latex-document-cache-table-el-caption ()
+  "Only the caption displayed in a table.el index enters the math batch."
+  (t-test-with-jstools "mathjax"
+    (let ((table "+-----+-----+\n| a   | b   |\n+-----+-----+\n")
+          (full ": Hidden \\eqref{missing}\n")
+          (opts '(:with-latex mathml-by-mathjax)))
+      (dolist (index '("" "#+TOC: listings\n"))
+        ($s (string-search "Body " (org-export-string-as
+                                    (concat index "Body \\(x\\).\n\n"
+                                            "#+CAPTION" full table)
+                                    'w3ctr t opts))))
+      (let ((src (concat "#+TOC: tables\n#+CAPTION[Short \\(x\\)]" full table)))
+        ($s (string-search "Short <math" (org-export-string-as src 'w3ctr t opts))))
+      ($s (string-search "unresolved equation reference"
+                         (error-message-string
+                          ($e! (org-export-string-as
+                                (concat "#+TOC: tables\n#+CAPTION" full table)
+                                'w3ctr t opts)
+                               'org-w3ctr-error)))))))
 
 (ert-deftest t--latex-document-cache-navbar ()
   "Resolve a navbar reference to a body equation only for a visible navbar."
@@ -4494,6 +4569,15 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ($l (f "#+begin_src text\n  x (ref:sc)\n#+end_src" 'src-block) "x"))
     ;; A synthetic element with nil `:value' yields "".
     ($l (t--code-text '(example-block nil)) "")))
+
+(ert-deftest t--code-text-validates-before-stripping ()
+  "A source block's caption does not change its label syntax."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (dolist (caption '("" "#+CAPTION: Code\n"))
+      ($e!l (org-export-string-as
+             (concat caption "#+begin_src text\nx (ref:bad label)\n#+end_src")
+             'w3ctr t '(:html-fontify-method nil))
+            '(org-w3ctr-error "Invalid code reference label: bad label")))))
 
 (ert-deftest t--coderef-labels ()
   "Tests for `org-w3ctr--coderef-labels'."

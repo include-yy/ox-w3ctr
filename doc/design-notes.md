@@ -123,6 +123,12 @@ reading order and revisits forward references. Preamble and postamble functions
 receive the export options and may reuse nodes already in the batch.
 Each batch has a fresh TeX input processor, equation counter and label
 table. Concurrent or nested exports can reuse the Node process.
+Requested TOCs and lists contribute their alternate titles and captions
+after the document's equations. These index-only entries may refer to
+document labels. If MathJax emits an equation target for one, export
+signals an error naming the offending TeX, even for an unreferenced
+target. A `table.el` table contributes only the caption selected by a
+requested table list.
 The Emacs side stores the completed result directly in the export INFO
 plist under `:html-latex-cache`, keyed by Org node identity. Headings and
 TOC entries can render the same formula without assigning a second number.
