@@ -116,8 +116,10 @@ processes the preamble in a hidden element before the visible body.
 
 In MathML and SVG modes the first formula or bare `\ref` or `\eqref`
 triggers one `renderMathDocument` request containing the preamble and
-the formulas in the default navbar, visible title and subtitle, pruned
-body, and referenced footnotes. MathJax compiles them in that order
+the formulas in the default navbar, visible title and subtitle, visible
+license attribution, pruned body, and referenced footnotes. The default
+preamble includes the author for licenses that print a byline when
+author export is enabled. MathJax compiles the formulas in reading order
 and revisits forward references. Preamble and postamble functions
 receive the export options and may reuse nodes already in the batch.
 Each batch has a fresh TeX input processor, equation counter and label

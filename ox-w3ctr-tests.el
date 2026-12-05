@@ -3832,17 +3832,20 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                      html))))
         (let ((outer (org-export-string-as
                       (concat "#+HTML_LINK_NAVBAR: [[https://example.org][Go \\(n\\)]]\n"
-                              "#+TITLE: Title \\(a\\)\n#+LATEX: outer\n"
+                              "#+TITLE: Title \\(a\\)\n#+SUBTITLE: \\(s\\)\n"
+                              "#+AUTHOR: Writer \\(w\\)\n#+LATEX: outer\n"
                               "* Heading \\(b\\)\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
                               "Text \\(x\\)[fn:n].\n\n[fn:n] Used \\(c\\).\n\n"
                               "[fn:unused] Ignored \\(d\\).")
-                      'w3ctr nil '(:with-latex mathml-by-mathjax))))
+                      'w3ctr nil
+                      '( :with-latex mathml-by-mathjax :with-author t
+                         :html-license cc-by-4.0))))
           ($s (string-search "Go [outer:n]</a>" outer))
           ($s (string-search "Title [outer:a]" outer))
           ($s (string-search "Text [outer:x]" outer))
           ($s (string-search "Used [outer:c]" outer))
           ($s (string-search "Text [inner:x]" nested))
-          ($l (reverse requests) '(("outer" "n" "a" "b" "x" "c") ("inner" "x")))))
+          ($l (reverse requests) '(("outer" "n" "a" "s" "w" "b" "x" "c") ("inner" "x")))))
       (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
                             '(:with-latex mathml-by-mathjax))
       (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
@@ -3921,6 +3924,37 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                  "Body " (org-export-string-as
                           hidden 'w3ctr nil
                           (cons :html-navbar-format-function (cons renderer opts)))))))))))
+
+(ert-deftest t--latex-document-cache-license-author ()
+  "Only visible license attributions contribute math to the document."
+  (t-test-with-jstools "mathjax"
+    (let* ((author "#+AUTHOR: /Alice/ \\eqref{energy}\n")
+           (visible (concat author "#+OPTIONS: title:nil\n"
+                            "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}"))
+           ;; Body math starts the batch even when the author is hidden.
+           (hidden (concat author "Body \\(x\\).")))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let ((opts (list :with-latex mode :with-author t :html-license 'cc-by-4.0)))
+          (dolist (formatter '(t-license-default-format-function nil))
+            (let ((html (org-export-string-as
+                         visible 'w3ctr nil
+                         (append (list :html-license-format-function formatter) opts))))
+              ($s (string-search "<meta name=\"author\" content=\"/Alice/ \\eqref{energy}\">"
+                                 html))
+              ($s (string-search
+                   "This work by <i>Alice</i> <a href=\"#mjx-eqn%3Aenergy\">(1)</a> is licensed"
+                   html))
+              ($s (string-search "id=\"mjx-eqn:energy\"" html))))
+          (dolist (override '((:html-license nil)
+                              (:html-license all-rights-reserved)
+                              (:html-license all-rights-reversed)
+                              (:with-author nil)
+                              (:html-preamble nil)
+                              (:html-preamble (lambda (_info) "<p>Custom</p>"))
+                              (:html-license-format-function (lambda (_info) "Custom"))))
+            ($s (string-search "Body " (org-export-string-as
+                                        hidden 'w3ctr nil (org-combine-plists opts override)))))
+          ($s (string-search "Body " (org-export-string-as hidden 'w3ctr t opts))))))))
 
 (ert-deftest t--latex-document-cache-live ()
   "Resolve a forward reference and reuse title math through the live helper."
@@ -9515,8 +9549,7 @@ COUNTER, a cons cell, has its car incremented on every call."
    #'t--get-info-author
    '(("#+AUTHOR: /hello/" "<i>hello</i>")
      ("#+AUTHOR: " nil))
-   nil '( :with-author t :html-license-format-function
-          t-license-default-format-function))
+   nil '(:with-author t :html-license cc-by-4.0))
   ;; The gate and the missing author are direct-call cases: a full
   ;; export defaults :author to `user-full-name'.
   (cl-letf (((symbol-function 'org-export-data) (lambda (d _info) d)))

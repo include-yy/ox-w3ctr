@@ -3704,21 +3704,30 @@ and `:line', the source line number or nil when unavailable."
           :line (and (integerp beg) (<= (point-min) beg (point-max))
                      (line-number-at-pos beg)))))
 
-;; FIXME: Consider AUTHOR in the license line.
 (defun t--latex-metadata (info)
-  "Return the default navbar and visible title metadata to scan under INFO.
-The navbar precedes the title and subtitle in the exported document.
-Body-only exports omit all three."
+  "Return the metadata to scan for math in export INFO, in reading order.
+Scan the default navbar, visible title and subtitle, then the author
+when the default preamble and license formatter emit an attribution.
+Body-only exports omit the template."
   (declare (ftype (function (list) list))
            (important-return-value t))
   (unless (memq 'body-only (t--pget info :export-options))
     (let ((navbar (t--pget info :html-link-navbar)))
-      (append (and (eq (t--pget info :html-navbar-format-function)
-                       #'t-navbar-default-format-function)
-                   (consp navbar) (proper-list-p navbar)
-                   (list navbar))
-              (when (t--pget info :with-title)
-                (list (t--pget info :title) (t--pget info :subtitle)))))))
+      (append
+       (and (eq (t--pget info :html-navbar-format-function)
+                #'t-navbar-default-format-function)
+            (consp navbar)
+            (proper-list-p navbar)
+            (list navbar))
+       (when (t--pget info :with-title)
+         (list (t--pget info :title) (t--pget info :subtitle)))
+       (when (and (t--pget info :with-author)
+                  (eq (t--pget info :html-preamble)
+                      #'t-preamble-default-function)
+                  (memq (t--pget info :html-license-format-function)
+                        '(nil t-license-default-format-function))
+                  (cdr (t--license-details (t--pget info :html-license))))
+         (list (t--pget info :author)))))))
 
 (defun t--latex-listed-elements (roots info)
   "Return an eq table of elements listed by TOC keywords in ROOTS under INFO."
@@ -3856,7 +3865,7 @@ call, render the single entry as its own document."
   (if (and node (t--pget info :parse-tree))
       (or (gethash node (t--latex-document-cache info))
           (t-error (concat "Server-side LaTeX outside the document math scan "
-                           "(navbar, visible title, subtitle, body and footnotes): %s")
+                           "(visible template metadata, body and footnotes): %s")
                    (org-element-property :value node)))
     (let ((entry (t--latex-document-entry (car split) kind node)))
       (aref (t--render-math-document (vector entry) mode info) 0))))
@@ -7548,6 +7557,15 @@ Unlike `org-w3ctr--get-info-author-raw', the author goes through
               (a (t--pget info :author)))
     (t--nw-trim (org-export-data a info))))
 
+(defun t--license-details (license)
+  "Return the display details for LICENSE.
+A one-item list gives the name alone.  A two-item list gives the name
+and link for a license line that includes the author when enabled.
+Signal `org-w3ctr-error' for an unknown license."
+  (declare (ftype (function (t) cons)) (important-return-value t))
+  (or (cdr (assq license t-public-license-alist))
+      (t-error "Unknown license: %S" license)))
+
 (defun t-license-default-format-function (info)
   "Generate the license line from the export options INFO.
 
@@ -7562,26 +7580,21 @@ from the `:html-cc-badges-format-function' hook when
 Signal `org-w3ctr-error' for an unknown license."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (let* ((license (t--pget info :html-license))
-         (details (assq license t-public-license-alist))
-         (use-badges (t--pget info :html-use-cc-badges))
-         (author (t--get-info-author info)))
-    (unless details
-      (t-error "Unknown license: %S" license))
-    (pcase (cdr details)
+  (let ((license (t--pget info :html-license)))
+    (pcase (t--license-details license)
       (`(,name) name)
       (`(,name ,link)
        (let ((tag (if (null link) name
                     (format "<a href=\"%s\">%s</a>" link name))))
          (concat
           "This work"
-          (when author (concat " by " author))
+          (when-let* ((author (t--get-info-author info))) (concat " by " author))
           (pcase license
             ('cc0 (concat " is dedicated to the public domain under " tag))
             ('public-domain-mark
              (concat " is marked as being in the public domain (" tag ")"))
             (_ (concat " is licensed under " tag)))
-          (when-let* ((_ use-badges)
+          (when-let* (((t--pget info :html-use-cc-badges))
                       (fn (or (t--pget info :html-cc-badges-format-function)
                               #'t-cc-badges-default-format-function))
                       (badges (funcall fn license info))
