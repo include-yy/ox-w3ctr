@@ -159,6 +159,15 @@ parse-tree ~4%, backend transcode walk + transcoders + fontification
 3. *Backend micro-optimization*: only revisit if profiling shifts the
    bottleneck into the ~12% backend share.
 
+*** Evaluate a shared SVG glyph file for multi-page publishing   :perf:math:
+
+Compare gzipped transfer sizes on representative math-heavy reports
+using the same MathJax font and configuration.  Measure the first page
+and subsequent pages with a warm cache, counting both HTML and SVG.
+If the savings justify a publishing option, keep formulas and per-row
+=align= anchors inline and point glyph =<use>= references at a shared
+same-origin =glyphs.svg=.  Keep self-contained HTML as the default.
+
 *** Own export framework: streaming renderer / half-parser           :arch:
 
 Long-term exploration: replace =org-export-data='s bottom-up string
@@ -167,3 +176,10 @@ renderer over a partial parser.  Means dropping the Org export
 contract -- filters, =:exported-data= memoization, string-returning
 transcoders, re-entrant call sites -- for a ceiling bounded by the
 ~12% backend + ~4% parse-tree share above.
+
+* Tasks
+
+- Handle equation references inside Org link descriptions.  With a
+  labeled equation =energy=, =[[https://example.org][see \eqref{energy}]]=
+  emits nested =<a>= elements in both server-side MathML and SVG modes.
+  Decide which link target to keep and test the exported anchor structure.

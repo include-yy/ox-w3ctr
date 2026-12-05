@@ -3815,6 +3815,7 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
          (preamble (or (t--pget info :html-latex-preamble) ""))
          (params (list :format format :preamble preamble :entries entries))
          (count (length entries))
+         ;; FIXME: Is one full RPC timeout per entry too long for large batches?
          (timeout (* (max 1 count) (t--jrpc--timeout t--jstools)))
          (out
           (condition-case err
