@@ -3809,6 +3809,58 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         ($e!l (t--render-math-document entries 'svg-by-mathjax nil)
               (list 'org-w3ctr-error (format "Invalid MathJax document response: %S" bad)))))))
 
+(ert-deftest t--latex-target-tag ()
+  "Tests for `org-w3ctr--latex-target-tag'."
+  (let ((numbers (make-hash-table :test #'equal))
+        (seen (make-hash-table :test #'equal))
+        (plain "<mtd id=\"mjx-eqn:a\">")
+        (marked "<mtd id=\"mjx-eqn:a\" data-org-eqtarget=\"1\">"))
+    ($l (t--latex-target-tag plain 'mark numbers) marked)
+    ($l (t--latex-target-tag plain 'mark numbers) marked)
+    ($l (t--latex-target-tag "<g id='mjx-eqn:A'/>" 'mark numbers)
+        "<g id='mjx-eqn:A' data-org-eqtarget=\"2\"/>")
+    ($l (t--latex-target-tag plain 'finalize seen) plain)
+    ($l (t--latex-target-tag "<g data-org-eqtarget='1'>" 'finalize seen) "<g>")
+    ($l (t--latex-target-tag marked 'finalize seen) plain)
+    ($l (t--latex-target-tag
+         "<g DATA-ORG-EQTARGET='1' title='a > b' ID = 'mjx-eqn&#58;a'/>" 'finalize seen)
+        "<g title='a > b'/>")
+    ($l (t--latex-target-tag "<g id=mjx-eqn:A data-org-eqtarget=2>" 'finalize seen)
+        "<g id=mjx-eqn:A>")
+    ($l (t--latex-target-tag marked 'omit nil) "<mtd>")))
+
+(ert-deftest t--latex-equation-targets ()
+  "Tests for `org-w3ctr--latex-equation-targets'."
+  (let* ((numbers (make-hash-table :test #'equal))
+         (plain "<mtd id=\"mjx-eqn:x\">")
+         (marked "<mtd id=\"mjx-eqn:x\" data-org-eqtarget=\"1\">")
+         (opaque (concat "<!-- " marked " --><script>const s='" marked "';</script>"
+                         "<style>/* " marked " */</style><textarea>" marked "</textarea>"
+                         "<![CDATA[" marked "]]><span title='" marked "'></span>"))
+         (literal " text id=\"mjx-eqn:x\" data-org-eqtarget=\"1\" "))
+    ($l (t--latex-equation-targets (concat literal plain) 'mark numbers) (concat literal marked))
+    ($l (t--latex-equation-targets (concat opaque literal plain marked marked) 'finalize)
+        (concat opaque literal plain plain "<mtd>"))
+    ($l (t--latex-equation-targets (concat "<svg><title/>" marked "</svg>") 'omit)
+        "<svg><title/><mtd></svg>")))
+
+(ert-deftest t--latex-equation-targets-numbered-copies ()
+  "Number each target across the batch and retain the first emitted copy."
+  (let* ((numbers (make-hash-table :test #'equal))
+         (rows (t--latex-equation-targets
+                "<mtd id='mjx-eqn:ab'></mtd><mtd id='mjx-eqn:cd'></mtd>" 'mark numbers))
+         (other (t--latex-equation-targets "<g id='mjx-eqn:e'/>" 'mark numbers))
+         (copy (string-replace "mjx-eqn:ab" "mjx-eqn&colon;a&#98;" rows)))
+    ($s (string-search "data-org-eqtarget=\"1\"" rows))
+    ($s (string-search "data-org-eqtarget=\"2\"" rows))
+    ($s (string-search "data-org-eqtarget=\"3\"" other))
+    ($l (t--latex-equation-targets copy 'omit) "<mtd></mtd><mtd></mtd>")
+    (dolist (order (list (list rows copy) (list copy rows)))
+      (let* ((out (t--latex-equation-targets (apply #'concat other order) 'finalize))
+             (first (if (equal (car order) rows) "mjx-eqn:ab" "mjx-eqn&colon;a&#98;")))
+        ($l out (concat "<g id='mjx-eqn:e'/><mtd id='" first "'></mtd>"
+                        "<mtd id='mjx-eqn:cd'></mtd><mtd></mtd><mtd></mtd>"))))))
+
 (ert-deftest t--latex-document-cache-nested-export ()
   "Batch math once per export, including metadata and referenced notes."
   (let (requests nested)
@@ -3948,6 +4000,43 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                               ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t
                                                          (list :with-latex mode))
                                    'org-w3ctr-error)))))))))
+
+(ert-deftest t--latex-document-cache-copied-target ()
+  "A copied heading keeps its equation target only on the visible heading."
+  (skip-unless (libxml-available-p))
+  (t-test-with-jstools "mathjax"
+    (let ((doc (concat "#+OPTIONS: toc:t\nSee \\eqref{proof}.\n"
+                       "* Result $$x\\tag{A}\\label{proof}$$\n"
+                       ":PROPERTIES:\n:CUSTOM_ID: result\n:END:\nText."))
+          (id "mjx-eqn:proof")
+          (postamble
+           (lambda (info)
+             (let* ((head (org-element-map (t--pget info :parse-tree) 'headline
+                            #'identity nil t))
+                    (copy (substring-no-properties
+                           (org-export-data (org-element-property :title head) info))))
+               ;; A callback can still query the ordinary HTML id before finalization.
+               ($s (with-temp-buffer
+                     (insert copy)
+                     (dom-by-id (libxml-parse-html-region (point-min) (point-max))
+                                "^mjx-eqn:proof$")))
+               (concat "<footer>" (string-replace "mjx-eqn:proof" "mjx-eqn:pro&#111;f" copy)
+                       "</footer>")))))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let* ((html (org-export-string-as doc 'w3ctr nil
+                                           (list :with-latex mode :html-postamble postamble)))
+               (tree (with-temp-buffer
+                       (insert html)
+                       (libxml-parse-html-region (point-min) (point-max))))
+               (targets (dom-by-id tree (concat "^" id "$")))
+               (link (seq-find (lambda (a) (equal (dom-text a) "(A)"))
+                               (dom-by-tag tree 'a))))
+          ($l (length targets) 1)
+          ($l (url-unhex-string (dom-attr link 'href)) (concat "#" id))
+          ($s (seq-some (lambda (h) (memq (car targets) (dom-by-id h ".")))
+                        (dom-by-tag tree 'h2)))
+          ($s (string-search "Result" (dom-texts (car (dom-by-tag tree 'footer)))))
+          ($n (string-search "data-org-eqtarget" html)))))))
 
 (ert-deftest t--format-latex ()
   "Tests for `org-w3ctr--format-latex'."

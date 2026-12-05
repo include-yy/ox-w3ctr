@@ -126,6 +126,12 @@ table. Concurrent or nested exports can reuse the Node process.
 The Emacs side stores the completed result directly in the export INFO
 plist under `:html-latex-cache`, keyed by Org node identity. Headings and
 TOC entries can render the same formula without assigning a second number.
+Each equation target gets an export-local number in the reserved
+`data-org-eqtarget` attribute. Cached HTML retains its real `id` for
+DOM queries. Copies carry the same number even when a callback changes
+how the id is escaped. TOC copies drop both attributes. Finalization
+removes the marker and keeps the first remaining id for each number
+in output order, preserving its spelling.
 
 The helper loads `ui/safe` to filter attributes produced by TeX macros.
 SVGs use local glyph definitions during rendering. Once the complete

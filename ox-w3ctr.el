@@ -3829,27 +3829,142 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
       (t-error "Invalid MathJax document response: %S" out))
     out))
 
+(defconst t--latex-target-attribute-regexp
+  (rx (+ (any " \t\r\n\f"))
+      (group (+ (not (any " \t\r\n\f/=>\"'"))))
+      (opt (* (any " \t\r\n\f")) "=" (* (any " \t\r\n\f"))
+           (or (seq "\"" (group (* (not (any "\"")))) "\"")
+               (seq "'" (group (* (not (any "'")))) "'")
+               (group (+ (not (any " \t\r\n\f>")))))))
+  "Match a whole HTML attribute, including its leading whitespace.")
+
+(defun t--latex-target-tag (tag action table)
+  "Apply ACTION to the equation target on start TAG and return the tag.
+
+`mark' assigns the MathJax id a number in TABLE and adds that number
+as data-org-eqtarget.  `omit' removes the id and marker from a TOC
+copy.  `finalize' removes the marker and uses TABLE to keep only the
+first id for each number."
+  (declare (ftype (function (string symbol (or null hash-table)) string))
+           (important-return-value t))
+  (let ((pos 0) id id-range marker marker-range remove-ranges)
+    (while (string-match t--latex-target-attribute-regexp tag pos)
+      (setq pos (match-end 0))
+      (let ((value (or (match-string 2 tag)
+                       (match-string 3 tag)
+                       (match-string 4 tag))))
+        (pcase (downcase (match-string 1 tag))
+          ("id"
+           (setq id value
+                 id-range (cons (match-beginning 0) pos)))
+          ("data-org-eqtarget"
+           (setq marker value
+                 marker-range (cons (match-beginning 0) pos))))))
+    (pcase action
+      ('mark
+       (when (and id (string-prefix-p "mjx-eqn:" id) (not marker-range))
+         (let ((number
+                (or (gethash id table)
+                    (puthash id (1+ (hash-table-count table)) table)))
+               (end (cdr id-range)))
+           (setq tag (concat (substring tag 0 end)
+                             (format " data-org-eqtarget=\"%d\"" number)
+                             (substring tag end))))))
+      ('omit
+       ;; A direct TOC render can supply an unmarked MathJax target.
+       (when (or marker-range (and id (string-prefix-p "mjx-eqn:" id)))
+         (setq remove-ranges (list marker-range id-range))))
+      ('finalize
+       (when marker-range
+         (push marker-range remove-ranges)
+         (cond ((or (null id) (and marker (gethash marker table)))
+                (push id-range remove-ranges))
+               (marker (puthash marker t table))))))
+    ;; Remove from right to left to preserve the original offsets.
+    (dolist (range (sort (delq nil remove-ranges)
+                         :key #'car :reverse t)
+                   tag)
+      (setq tag (concat (substring tag 0 (car range))
+                        (substring tag (cdr range)))))))
+
+(defconst t--latex-markup-regexp
+  (rx (or "<!--" "<![CDATA["
+          (seq "<" (group alpha (* (not (any " \t\r\n\f/>"))))
+               (* (or (not (any "\"'>"))
+                      (seq "\"" (* (not (any "\""))) "\"")
+                      (seq "'" (* (not (any "'"))) "'")))
+               ">")))
+  "Match a comment opener, a CDATA opener, or a complete start tag.
+Group 1 holds the tag name.  A quoted attribute value may contain >.")
+
+(defun t--latex-equation-targets (html action &optional numbers)
+  "Return HTML with ACTION applied to equation targets in document order.
+
+For `mark', pass the same NUMBERS table for every fragment in the
+render batch.  Use `omit' for TOC copies and `finalize' for the body.
+Finalization only changes tags with a data-org-eqtarget attribute."
+  (declare (ftype (function (string symbol &optional hash-table) string))
+           (important-return-value t))
+  (let ((case-fold-search t)
+        (needle (pcase action
+                  ('mark "mjx-eqn:")
+                  ('omit (rx (or "mjx-eqn:" "data-org-eqtarget")))
+                  (_ "data-org-eqtarget"))))
+    (if (not (string-match-p needle html)) html
+      (with-temp-buffer
+        (insert html)
+        (goto-char (point-min))
+        (let ((table (if (eq action 'finalize)
+                         (make-hash-table :test #'equal)
+                       numbers)))
+          (while (re-search-forward t--latex-markup-regexp nil t)
+            (let* ((beg (match-beginning 0))
+                   (end (point))
+                   (name (match-string-no-properties 1))
+                   (token (downcase
+                           (or name (match-string-no-properties 0)))))
+              ;; Rewrite only a start tag that may carry a target.
+              (when (and name (save-excursion
+                                (goto-char beg)
+                                (re-search-forward needle end t)))
+                (let* ((tag (buffer-substring beg end))
+                       (replacement
+                        (t--latex-target-tag tag action table)))
+                  (unless (eq tag replacement)
+                    (delete-region beg end)
+                    (insert replacement))))
+
+              ;; Skip literal contents before scanning the next tag.
+              (pcase token
+                ("<!--" (search-forward "-->" nil 'move))
+                ("<![cdata[" (search-forward "]]>" nil 'move))
+                ((or "script" "style" "textarea" "title" "iframe"
+                     "xmp" "noembed" "noframes")
+                 (unless (eq (char-before (1- (point))) ?/)
+                   (re-search-forward
+                    (concat "</" token "[ \t\r\n\f]*>") nil 'move)))))))
+        (buffer-string)))))
+
 (defun t--latex-document-cache (info)
   "Return the rendered math keyed by source node for this export INFO.
 On first use collect metadata, the body, and referenced footnotes in
 reading order and render them in one isolated MathJax document."
-  (declare (ftype (function (list) hash-table)) (important-return-value t))
+  (declare (ftype (function (list) hash-table))
+           (important-return-value t))
   (or (t--pget info :html-latex-cache)
       (let* ((cache (make-hash-table :test #'eq))
+             (numbers (make-hash-table :test #'equal))
              (entries (t--latex-document-entries info))
              (out (when entries
-                    (t--render-math-document (vconcat (mapcar #'cdr entries))
-                                             (t--pget info :with-latex) info))))
+                    (t--render-math-document
+                     (vconcat (mapcar #'cdr entries))
+                     (t--pget info :with-latex)
+                     info))))
         (seq-mapn
          (lambda (pair html)
-           ;; A postamble can repeat a formula from the document title.
-           ;; Mark its equation id so only the first copy keeps the link target.
-           (let ((start 0))
-             (while (string-match " id=\"\\(mjx-eqn:[^\"]+\\)\"" html start)
-               (put-text-property (match-beginning 0) (match-end 0)
-                                  't--latex-target (match-string 1 html) html)
-               (setq start (match-end 0))))
-           (puthash (car pair) html cache))
+           (puthash (car pair)
+                    (t--latex-equation-targets html 'mark numbers)
+                    cache))
          entries out)
         (t--pput info :html-latex-cache cache))))
 
@@ -7824,7 +7939,7 @@ show the text of a bare reference inside the existing TOC anchor."
         html
       (if (t--latex-reference-p (or (org-element-property :value fragment) ""))
           (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
-        (replace-regexp-in-string " id=\"mjx-eqn:[^\"]*\"" "" html t t)))))
+        (t--latex-equation-targets html 'omit)))))
 
 (defconst t--toc-entry-backend
   (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))
@@ -8083,31 +8198,15 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
         (insert "</defs></svg>\n")
         (buffer-string)))))
 
-(defun t--latex-unique-targets (body)
-  "Keep a rendered equation's target on its first occurrence in BODY.
-Only examine attributes marked by `org-w3ctr--latex-document-cache'."
-  (declare (ftype (function (string) string)) (important-return-value t))
-  (let ((pos (text-property-not-all 0 (length body) 't--latex-target nil body)))
-    (if (not pos) body
-      (let ((seen (make-hash-table :test #'equal))
-            (start 0) parts)
-        (while pos
-          (let ((id (get-text-property pos 't--latex-target body))
-                (end (next-single-property-change pos 't--latex-target body (length body))))
-            (if (gethash id seen)
-                (progn (push (substring body start pos) parts) (setq start end))
-              (puthash id t seen))
-            (setq pos (text-property-not-all end (length body) 't--latex-target nil body))))
-        (if parts (apply #'concat (nreverse (cons (substring body start) parts))) body)))))
-
 (defun t--latex-finalize-body (body info)
   "Apply document-wide math setup to the complete HTML BODY using INFO.
 Hoist repeated SVG glyphs, or prepend the TeX setup for client MathJax."
   (declare (ftype (function (string list) string)) (important-return-value t))
   (if (not (t--has-math-p info)) body
     (pcase (t--pget info :with-latex)
-      ('svg-by-mathjax (t--hoist-svg-defs (t--latex-unique-targets body)))
-      ('mathml-by-mathjax (t--latex-unique-targets body))
+      ('svg-by-mathjax
+       (t--hoist-svg-defs (t--latex-equation-targets body 'finalize)))
+      ('mathml-by-mathjax (t--latex-equation-targets body 'finalize))
       ((or 'mathjax 't)
        (if-let* ((tex (t--nw-p (t--pget info :html-latex-preamble))))
            (concat "<div hidden>\\(\n" (t--encode-plain-text tex) "\n\\)</div>\n" body)
