@@ -5613,6 +5613,27 @@ one was tried, `:html-fontify-unknown-language' applies."
            (important-return-value t))
   (cdr (t--fontify-code code lang (or info (t--fontify-default-info)) element)))
 
+(defun t--src-block-code (block info)
+  "Render source BLOCK as a <code> element using export plist INFO.
+
+Include the language class, line numbering, and client highlighting
+attribute when applicable."
+  (declare (ftype (function (t list) string))
+           (important-return-value t))
+  (let* ((lang (org-element-property :language block))
+         (offset (org-export-get-loc block info))
+         ;; Cleaning a blank or label-only line leaves an empty string.
+         (numbered (and offset (length> (org-element-property :value block) 0)))
+         (res (t--fontify-code (t--code-text block) lang info block numbered))
+         (classes (delq nil (list (when lang (concat "language-" lang))
+                                  (when offset "line-numbers"))))
+         (style (when (and offset (not (zerop offset)))
+                  (format "counter-reset: line %d" offset)))
+         (attrs `(("class" . ,(and classes (string-join classes " ")))
+                  ("style" . ,style)
+                  ("data-fontify" . ,(when (eq (car res) 'client) "client")))))
+    (format "<code%s>%s</code>" (t--format-attrs attrs) (cdr res))))
+
 (defun t-src-block (src-block _contents info)
   "Transcode a SRC-BLOCK element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
@@ -5625,28 +5646,7 @@ line parameter `:self-link t' links to the <div> id.  The default is
 `:self-link nil'.  The `client' engine adds `data-fontify=\"client\"' to <code>."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (let* ((lang (org-element-property :language src-block))
-         (num-start (org-export-get-loc src-block info))
-         ;; A blank or label-only line can become empty in the cleaned code.
-         (numbered (and num-start
-                        (length> (org-element-property :value src-block) 0)))
-         (res (t--fontify-code (t--code-text src-block) lang info src-block numbered))
-         (classes (delq nil
-                        (list (when lang
-                                (concat "language-"
-                                        (t--encode-plain-text* lang)))
-                              (when num-start "line-numbers"))))
-         (class (if classes
-                    (format " class=\"%s\"" (mapconcat #'identity classes " "))
-                  ""))
-         (style (if (and num-start (not (zerop num-start)))
-                    (format " style=\"counter-reset: line %d\"" num-start)
-                  ""))
-         (client-attr (if (eq (car res) 'client)
-                          " data-fontify=\"client\""
-                        ""))
-         (code (format "<code%s%s%s>%s</code>"
-                       class style client-attr (cdr res)))
+  (let* ((code (t--src-block-code src-block info))
          (caption (when-let* ((cap (org-export-get-caption src-block)))
                     (t--nw-trim (org-export-data cap info))))
          (named-only (not (or caption (t--coderef-labels src-block))))
@@ -5672,18 +5672,11 @@ A missing `:value' gives an empty body."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
   (let* ((lang (org-element-property :language inline-src-block))
-         (res (t--fontify-code
-               (or (org-element-property :value inline-src-block) "")
-               lang info inline-src-block))
-         (client-attr (if (eq (car res) 'client)
-                          " data-fontify=\"client\""
-                        "")))
-    (format "<code%s%s>%s</code>"
-            (if (not lang) ""
-              (format " class=\"language-%s\""
-                      (t--encode-plain-text* lang)))
-            client-attr
-            (cdr res))))
+         (code (or (org-element-property :value inline-src-block) ""))
+         (res (t--fontify-code code lang info inline-src-block))
+         (attrs `(("class" . ,(when lang (concat "language-" lang)))
+                  ("data-fontify" . ,(when (eq (car res) 'client) "client")))))
+    (format "<code%s>%s</code>" (t--format-attrs attrs) (cdr res))))
 
 ;;; Objects
 
