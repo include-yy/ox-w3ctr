@@ -4840,10 +4840,18 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
          "<pre class=\"line-numbers\" style=\"counter-reset: line 9\">" out))
     ($s (string-match-p
          "<pre class=\"line-numbers\" style=\"counter-reset: line 11\">" out)))
-  ;; Empty example block emits no `<span class="line">'.
-  (let ((out (org-export-string-as
-              "#+begin_example -n\n#+end_example" 'w3ctr t)))
-    ($n (string-match-p "<span class=\"line\">" out))))
+  ;; Even when cleaning removes all text, a source line still gets a number.
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (dolist (value '("" "\n" "(ref:only)\n"))
+      (let ((html (org-export-string-as
+                   (concat "#+begin_example -n\n" value "#+end_example")
+                   'w3ctr t)))
+        ($s (string-search
+             (concat "<pre class=\"line-numbers\">"
+                     (unless (string-empty-p value)
+                       "\n<span class=\"line\"></span>\n")
+                     "</pre>")
+             html))))))
 
 ;;;; Fontify token IR
 

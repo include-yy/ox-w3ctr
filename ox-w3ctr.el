@@ -4291,6 +4291,27 @@ block defines LABEL.  INFO is the info plist."
 ;; attributes replace it (write `[example foo]' to keep it).  Captions
 ;; use an unstyled <span> so W3C's figure counter is not triggered.
 
+(defun t--example-block-pre (block info)
+  "Render example BLOCK as a <pre> element using export plist INFO.
+
+For a numbered block, wrap each source line in a span.  A blank line
+or a line containing only a code-reference label still counts."
+  (declare (ftype (function (t list) string))
+           (important-return-value t))
+  (let* ((offset (org-export-get-loc block info))
+         (attrs (if (null offset) ""
+                  (concat " class=\"line-numbers\""
+                          (unless (zerop offset)
+                            (format " style=\"counter-reset: line %d\""
+                                    offset))))))
+    (if (length> (org-element-property :value block) 0)
+        (let ((code (t--code-text block)))
+          (format "<pre%s>\n%s\n</pre>" attrs
+                  (if offset
+                      (t--fontify-render-lines (list (cons nil code)))
+                    (t--encode-plain-text code))))
+      (format "<pre%s></pre>" attrs))))
+
 (defun t-example-block (example-block _contents info)
   "Transcode an EXAMPLE-BLOCK element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
@@ -4312,31 +4333,12 @@ before <pre>."
                   '(("class" . "example"))))
          (html-attrs (t--format-ir-attrs attrs example-block info
                                          (not (t--coderef-labels example-block))))
-         ;; `org-w3ctr--code-text' drops the labels and the final newline;
-         ;; a non-empty value is wrapped in newlines inside <pre>.
-         (value (or (org-element-property :value example-block) ""))
-         (num-start (org-export-get-loc example-block info))
-         (pre-attrs (cond
-                     ((not num-start) "")
-                     ((zerop num-start) " class=\"line-numbers\"")
-                     (t (format
-                         " class=\"line-numbers\" style=\"counter-reset: line %d\""
-                         num-start))))
-         (content (if (string-empty-p value) ""
-                    (let ((code (t--code-text example-block)))
-                      (concat "\n"
-                              (if num-start
-                                  (t--fontify-render-lines
-                                   (list (cons nil code)))
-                                (t--encode-plain-text code))
-                              "\n"))))
+         (pre (t--example-block-pre example-block info))
          (caption (when-let* ((cap (org-export-get-caption example-block)))
                     (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s>\n%s<pre%s>%s</pre>\n</div>"
-            html-attrs
+    (format "<div%s>\n%s%s\n</div>" html-attrs
             (if caption (format "<span>%s</span>\n" caption) "")
-            pre-attrs
-            content)))
+            pre)))
 
 ;;;; Fontify token IR
 
