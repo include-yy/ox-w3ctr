@@ -3257,7 +3257,7 @@ int a = 1;</code></p>\n</details>")
   ($l (t--sexp2html-tag 'my-card) "my-card")
   ($e!l (t--sexp2html-tag :div)
         '(org-w3ctr-error "Invalid S-expression tag: :div"))
-  (dolist (tag '(My\ Tag x/y x>y))
+  (dolist (tag (list 'My\ Tag 'x/y 'x>y 'p=1 'a&b (intern "a\x01b")))
     ($e! (t--sexp2html-tag tag) 'org-w3ctr-error))
   ($e!l (t--sexp2html-tag nil)
         '(org-w3ctr-error "Invalid S-expression tag: nil"))
@@ -3387,12 +3387,21 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; TYPE `sexp' renders through org-w3ctr--sexp2html
       ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
       ($l (t--eval-lisp el "nil" 'sexp "CTX") "")
-      ;; only the first form in VALUE is used; trailing forms are ignored
-      ($l (t--eval-lisp el "(+ 1 2) (+ 3 4)" 'eval "CTX") "3")
-      ($l (t--eval-lisp el "(br) (br)" 'sexp "CTX") "<br>")
-      ;; a blank VALUE yields "" without reading
+      ;; leading/trailing comments and whitespace around one form are allowed;
+      ;; trailing forms or trailing syntax errors fail loudly
+      ($l (t--eval-lisp el ";; note\n(+ 1 2)\n;; end\n" 'eval "CTX") "3")
+      ($l (t--eval-lisp el ";; note\n(br) ; end" 'sexp "CTX") "<br>")
+      ($e!l (t--eval-lisp el "(+ 1 2) (+ 3 4)" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
+      ($e!l (t--eval-lisp el "(+ 1 2) (broken" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
+      ($e!l (t--eval-lisp el "(br) )" 'sexp "CTX")
+            '(org-w3ctr-error "CTX at line 2: Trailing content after Lisp form"))
+      ;; blank, form-feed-only, or comment-only VALUE yields "" without reading
       ($l (t--eval-lisp el "" 'eval "CTX") "")
-      ($l (t--eval-lisp el "   " 'sexp "CTX") "")
+      ($l (t--eval-lisp el "   \f  " 'sexp "CTX") "")
+      ($l (t--eval-lisp el ";; commented out\n" 'sexp "CTX") "")
+      ($l (t--eval-lisp el ";; commented out\n" 'eval "CTX") "")
       ;; errors carry CONTEXT and the line from ELEMENT
       ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
             '(org-w3ctr-error "CTX at line 2: End of file during parsing"))
@@ -3401,10 +3410,17 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ;; an eval failure goes through error-message-string
       ($e!l (t--eval-lisp el "(error \"boom\")" 'eval "CTX")
             '(org-w3ctr-error "CTX at line 2: boom"))
-      ;; a nested org-w3ctr-error keeps its clean message
+      ;; a nested org-w3ctr-error keeps its clean message when well-formed,
+      ;; and falls back to `error-message-string' for unusual payloads
       ($e!l (t--eval-lisp
              el "(signal 'org-w3ctr-error (list \"inner\"))" 'eval "CTX")
             '(org-w3ctr-error "CTX at line 2: inner"))
+      ($e!l (t--eval-lisp
+             el "(signal 'org-w3ctr-error nil)" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error"))
+      ($e!l (t--eval-lisp
+             el "(signal 'org-w3ctr-error '(\"a\" \"b\"))" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error: \"a\", \"b\""))
       ($e!l (t--eval-lisp el "(123)" 'sexp "CTX")
             '(org-w3ctr-error
               "CTX at line 2: Invalid S-expression tag: 123"))
@@ -3475,6 +3491,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (let ((el (t-parse1 'export-block)))
         ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
         ($l (t--eval-lisp el "   " 'eval "CTX") "")
+        ($l (t--eval-lisp el ";; TODO\n" 'eval "CTX") "")
+        ($l (t--eval-lisp el "\f" 'eval "CTX") "")
         ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
               (list 'org-w3ctr-error
                     ($c "CTX at line 2: Lisp evaluation is disabled; "
@@ -3663,6 +3681,21 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($s (string-search "<hr id=\"custom\">" out))))
 
 ;;;; Keyword
+
+(ert-deftest t--toc-list-type ()
+  "Tests for `org-w3ctr--toc-list-type'."
+  ($q (t--toc-list-type "tables") 'table)
+  ($q (t--toc-list-type "Tables") 'table)
+  ($q (t--toc-list-type "  \tTABLES\n\r") 'table)
+  ($q (t--toc-list-type "listings") 'src-block)
+  ($q (t--toc-list-type "\tLISTINGS\n") 'src-block)
+  ;; Independent of the current buffer's syntax table (e.g. \n in elisp).
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    ($q (t--toc-list-type "tables\n") 'table)
+    ($q (t--toc-list-type "listings\n") 'src-block))
+  (dolist (val '("" "tables extra" "listings 2" "headlines" "nothing"))
+    ($n (t--toc-list-type val))))
 
 (ert-deftest t-keyword ()
   "Tests for `org-w3ctr-keyword'."

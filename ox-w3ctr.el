@@ -3316,8 +3316,8 @@ to omit closing tags during HTML generation.")
 (defun t--sexp2html-tag (tag)
   "Return TAG as a lowercased HTML tag name.
 TAG must be a non-nil symbol whose name starts with an ASCII letter
-and contains no ASCII whitespace, NUL, slash, angle bracket, or quote.
-Signal `org-w3ctr-error' for an invalid tag."
+and contains only ASCII letters, digits, dots, underscores, colons,
+or hyphens.  Signal `org-w3ctr-error' for an invalid tag."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let ((name (and tag (symbolp tag) (symbol-name tag)))
@@ -3325,7 +3325,7 @@ Signal `org-w3ctr-error' for an invalid tag."
     (unless (and name
                  (string-match-p
                   (rx string-start (any "a-zA-Z")
-                      (* (not (any "\0 \t\n\f\r/<>\"'"))) string-end)
+                      (* (any "a-zA-Z0-9._:-")) string-end)
                   name))
       (t-error "Invalid S-expression tag: %S" tag))
     (downcase name)))
@@ -3391,7 +3391,7 @@ separate buffer."
 ;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
 ;; #+E:/#+D: keywords.
 (defun t--eval-lisp (element value type context)
-  "Read the first Lisp form in VALUE according to TYPE and return a string.
+  "Read the single Lisp form in VALUE according to TYPE and return a string.
 ELEMENT is the Org element or object being exported.  VALUE is the raw
 Lisp text.  TYPE is `eval' or `sexp'.  CONTEXT is the construct label
 for error messages (for example, \"EMACS-LISP block\").
@@ -3400,8 +3400,10 @@ When TYPE is `eval', require `org-w3ctr-allow-eval' before reading,
 evaluate the form with lexical binding, and convert the result via
 `org-w3ctr--2str' without HTML escaping (nil and non-scalars become
 \"\").  When TYPE is `sexp', render the form as HTML via
-`org-w3ctr--sexp2html'.  Trailing forms in VALUE are ignored; a blank
-VALUE returns \"\" without reading or checking `org-w3ctr-allow-eval'.
+`org-w3ctr--sexp2html'.  A VALUE containing only Lisp whitespace and
+comments returns \"\" without reading or checking
+`org-w3ctr-allow-eval'; trailing non-comment text after the form
+signals `org-w3ctr-error'.
 
 Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
 evaluation, or rendering error is re-signaled as `org-w3ctr-error'
@@ -3413,33 +3415,41 @@ outside the current buffer."
            (important-return-value t))
   (unless (memq type '(eval sexp))
     (t-error "Unknown Lisp handling type: %S" type))
-  (if (not (t--nw-p value)) ""
-    (condition-case err
-        (pcase type
-          ('eval
-           (unless t-allow-eval
-             (t-error (concat "Lisp evaluation is disabled; "
-                              "set `org-w3ctr-allow-eval' to enable it")))
-           (or (t--2str (save-excursion
-                          (save-restriction
-                            (eval (read value) t))))
-               ""))
-          ('sexp
-           (t--sexp2html (read value))))
-      (error
-       ;; A nested `org-w3ctr-error' (from the gate, `eval', or
-       ;; `org-w3ctr--sexp2html') has a clean message already; do not
-       ;; re-render it with its type name and quotes, as
-       ;; `error-message-string' would.
-       (let ((beg (or (and (memq (org-element-type element) '(export-block keyword))
-                           (org-element-property :post-affiliated element))
-                      (org-element-property :begin element)))
-             (msg (if (eq (car err) 't-error)
-                      (cadr err)
-                    (error-message-string err))))
-         (if-let* ((line (t--node-line-number element beg)))
-             (t-error "%s at line %d: %s" context line msg)
-           (t-error "%s: %s" context msg)))))))
+  (let ((blank-re "\\`\\(?:[ \t\r\n\f]\\|;[^\n]*\\)*\\'"))
+    (if (string-match-p blank-re value) ""
+      (condition-case err
+          (progn
+            (when (and (eq type 'eval) (not t-allow-eval))
+              (t-error (concat "Lisp evaluation is disabled; "
+                               "set `org-w3ctr-allow-eval' to enable it")))
+            (pcase-let* ((`(,form . ,end) (read-from-string value)))
+              (unless (string-match-p blank-re (substring value end))
+                (t-error "Trailing content after Lisp form"))
+              (pcase type
+                ('eval
+                 (or (t--2str (save-excursion
+                                (save-restriction
+                                  (eval form t))))
+                     ""))
+                ('sexp
+                 (t--sexp2html form)))))
+        (error
+         ;; A nested `org-w3ctr-error' (from the gate, `eval', or
+         ;; `org-w3ctr--sexp2html') has a clean message already; do not
+         ;; re-render it with its type name and quotes, as
+         ;; `error-message-string' would.
+         (let ((beg (or (and (memq (org-element-type element)
+                                   '(export-block keyword))
+                             (org-element-property :post-affiliated element))
+                        (org-element-property :begin element)))
+               (msg (if (and (eq (car err) 't-error)
+                             (stringp (cadr err))
+                             (null (cddr err)))
+                        (cadr err)
+                      (error-message-string err))))
+           (if-let* ((line (t--node-line-number element beg)))
+               (t-error "%s at line %d: %s" context line msg)
+             (t-error "%s: %s" context msg))))))))
 
 ;; See (info "(org)Quoting HTML tags")
 ;; The parser upcases `:type' and keeps `:value' as written, list
@@ -3452,9 +3462,9 @@ CONTENTS is nil.  INFO is the info plist.
 
 Return the exported string according to the upcased `:type': HTML
 passes through raw; CSS and JS/JAVASCRIPT wrap in <style> and
-<script>; EMACS-LISP and ELISP evaluate the first Lisp form
+<script>; EMACS-LISP and ELISP evaluate a single Lisp form
 \(requiring `org-w3ctr-allow-eval') and emit the result raw;
-LISP-DATA renders the first S-expression as HTML; any other type
+LISP-DATA renders a single S-expression as HTML; any other type
 yields \"\".
 
 A missing `:value' defaults to \"\"; attributes, names, and captions
@@ -3488,8 +3498,8 @@ CONTENTS is nil.  INFO is the info plist.
 
 Return the exported string.  The `:back-end' name is matched
 case-insensitively: \"html\" and \"h\" pass through raw; \"e\"
-evaluates the first Lisp form (requiring `org-w3ctr-allow-eval') and
-emits the result raw; \"d\" renders the first S-expression as HTML;
+evaluates a single Lisp form (requiring `org-w3ctr-allow-eval') and
+emits the result raw; \"d\" renders a single S-expression as HTML;
 any other back-end yields \"\".
 
 A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
@@ -3557,20 +3567,25 @@ automatic id.  Captions are dropped."
 ;; export snippets.
 
 (defun t--toc-list-type (value)
-  "Return the element type selected by a tables or listings TOC VALUE."
-  (declare (ftype (function (string) symbol)) (important-return-value t))
+  "Return the element type selected by a tables or listings TOC VALUE.
+Match \"tables\" (returning `table') or \"listings\" (returning
+`src-block') case-insensitively, ignoring surrounding ASCII whitespace.
+Return nil otherwise."
+  (declare (ftype (function (string) symbol))
+           (pure t) (important-return-value t))
   (let ((case-fold-search t))
-    (cond ((string-match-p "\\`\\s-*tables\\s-*\\'" value) 'table)
-          ((string-match-p "\\`\\s-*listings\\s-*\\'" value) 'src-block))))
+    (cond ((string-match-p "\\`[ \t\n\r]*tables[ \t\n\r]*\\'" value) 'table)
+          ((string-match-p "\\`[ \t\n\r]*listings[ \t\n\r]*\\'" value)
+           'src-block))))
 
 (defun t-keyword (keyword _contents info)
   "Transcode a KEYWORD element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
 Return a string, or nil when nothing is emitted, according to the
-upcased `:key': H and HTML pass through raw; E evaluates the first
+upcased `:key': H and HTML pass through raw; E evaluates a single
 Lisp form (requiring `org-w3ctr-allow-eval') and emits the result
-raw; D renders the first S-expression as HTML; TOC builds a table of
+raw; D renders a single S-expression as HTML; TOC builds a table of
 contents, tables, or listings; any other key yields nil.
 
 A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
