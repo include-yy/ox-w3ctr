@@ -3764,6 +3764,24 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                    ("\\(\\)" nil nil) ("\\[ \t\\]" t nil) ("" t nil)))
     ($q (t--latex-kind (t--split-latex frag) env) expected)))
 
+(ert-deftest t--latex-document-entry ()
+  "Tests for `org-w3ctr--latex-document-entry'."
+  (let (locations)
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 (setq locations
+                       (mapcar (lambda (e) (cons (plist-get e :tex)
+                                                 (plist-get e :line)))
+                               entries))
+                 (vconcat (mapcar #'car locations)))))
+      (org-export-string-as
+       (concat "\n\n\n\n#+TITLE: T \\(title\\)\n"
+               "#+SUBTITLE: S \\(sub\\)\n#+HTML_LINK_NAVBAR: N \\(nav\\)\n"
+               "Body \\(body\\).\n\n#+CAPTION: C \\(cap\\)\n| x |\n")
+       'w3ctr nil '(:with-latex mathml-by-mathjax)))
+    ;; Metadata positions are in range but belong to Org's parser buffer.
+    ($l locations '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)))))
+
 (ert-deftest t--latex-nodes ()
   "Tests for `org-w3ctr--latex-nodes'."
   (with-temp-buffer

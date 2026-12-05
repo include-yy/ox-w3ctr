@@ -3702,7 +3702,10 @@ and `:line', the source line number or nil when unavailable."
     (list :tex tex
           :display (if (eq kind 'display) t :json-false)
           :reference (if (eq kind 'reference) t :json-false)
-          :line (and (integerp beg) (<= (point-min) beg (point-max))
+          ;; Org parses keyword values in a separate buffer.
+          :line (and (integerp beg)
+                     (eq (org-element-property :buffer node) (current-buffer))
+                     (<= (point-min) beg (point-max))
                      (line-number-at-pos beg)))))
 
 (defun t--latex-metadata (info)
