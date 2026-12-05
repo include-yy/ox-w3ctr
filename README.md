@@ -19,6 +19,14 @@ When version 0.4 is released, the package should no longer introduce
 breaking changes, and Emacs 32.1 will be the minimum supported
 version. In a sense, 0.4 will be the first official release.
 
+### Upgrading to 0.4
+
+To keep the ¶ self-link on a captioned source block or a built-in
+`note` or `issue` block that previously had one, add `:self-link t`
+to its opening line, for example `#+begin_src sh :self-link t`.
+The link uses the block's exported id. Example blocks still accept
+`#+name:` as a link target, but no longer display a ¶ self-link.
+
 ## Install and Use
 
 Please use Emacs 31 or above. Download this repo and add it to
