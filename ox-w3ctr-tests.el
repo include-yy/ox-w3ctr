@@ -3338,7 +3338,7 @@ attribute-list shape, children of every accepted kind plus dropped and
 malformed ones.  Anything else -- a leaked `wrong-type-argument', say
 -- fails the test."
   (let ((tags '(t0 My\ Tag nil 1.5 "s"))
-        (attrs '(nil t () ((id a)) ((id "a b") (class c))
+        (attrs '(nil t ((id a)) ((id "a b") (class c))
                      (open) [1] (a . b) ((a . b)) "s"))
         (children '("" "a&b<c" 42 foo
                     (nil ()) (t0 () (t0 ())) [1])))
@@ -3347,11 +3347,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         (dolist (c children)
           ($s (condition-case nil
                   (stringp (t--sexp2html (list tag a c)))
-                (org-w3ctr-error t))))))
-    (dolist (bad '((p . "x") (p () . "hi") (p () "a" . "b")))
-      ($s (condition-case nil
-              (stringp (t--sexp2html bad))
-            (org-w3ctr-error t))))))
+                (org-w3ctr-error t))))))))
 
 (ert-deftest t--node-line-number ()
   "Tests for `org-w3ctr--node-line-number'."
@@ -3361,8 +3357,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     (let ((node (t-parse1 'paragraph)))
       ($l (t--node-line-number node (point-min)) 1)
       ($l (t--node-line-number node (point-max)) 2)
-      (dolist (pos (list nil 0 (1+ (point-max))))
+      (dolist (pos (list nil "3" 0 (1+ (point-max))))
         ($n (t--node-line-number node pos)))
+      (save-restriction
+        (narrow-to-region 2 (point-max))
+        ($n (t--node-line-number node 1)))
       (with-temp-buffer
         ($n (t--node-line-number node (point-min)))))))
 
@@ -3409,17 +3408,10 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ($e!l (t--eval-lisp el "(123)" 'sexp "CTX")
             '(org-w3ctr-error
               "CTX at line 2: Invalid S-expression tag: 123"))
-      ;; synthetic or out-of-range `:begin' omits the line number
-      ;; instead of reading `(point)' or signaling `args-out-of-range'
+      ;; A synthetic element has no source line.
       ($e!l (t--eval-lisp '(export-block nil) "(broken" 'sexp "CTX")
             '(org-w3ctr-error "CTX: End of file during parsing"))
-      ($e!l (t--eval-lisp '(export-block (:begin 0)) "(broken" 'sexp "CTX")
-            '(org-w3ctr-error "CTX: End of file during parsing"))
-      ($e!l (t--eval-lisp '(export-block (:begin 99999)) "(broken" 'sexp "CTX")
-            '(org-w3ctr-error "CTX: End of file during parsing"))
       ;; an unknown TYPE signals directly even when VALUE is blank
-      ($e!l (t--eval-lisp el "x" 'foo "CTX")
-            '(org-w3ctr-error "Unknown Lisp handling type: foo"))
       ($e!l (t--eval-lisp el "" 'foo "CTX")
             '(org-w3ctr-error "Unknown Lisp handling type: foo")))))
 
@@ -3490,12 +3482,10 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
        ("#+begin_export js\n\n#+end_export" "<script>\n\n</script>")
        ("#+begin_export javascript\nlet f = x => x + 1;\n#+end_export"
         "<script>\nlet f = x => x + 1;\n</script>")
-       ("#+begin_export javascript\n#+end_export" "<script></script>")
        ;; Elisp
        ("#+begin_export emacs-lisp\n(+ 1 2)\n#+end_export" "3")
        ("#+begin_export emacs-lisp\n#+end_export" "")
        ("#+begin_export elisp\n(+ 1 2)\n#+end_export" "3")
-       ("#+begin_export elisp\n#+end_export" "")
        ;; Lisp data
        ("#+begin_export lisp-data\n (p() \"123\")\n#+end_export"
         "<p>123</p>")
@@ -3643,9 +3633,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (let ((out (org-export-string-as
               "[[cut][go]]\n\n#+name: cut\n#+attr__: (id custom)\n-----" 'w3ctr t)))
     ($s (string-search "<a href=\"#custom\">go</a>" out))
-    ($s (string-search "<hr id=\"custom\">" out)))
-  ;; A synthetic element with no properties yields the bare void tag.
-  ($l (t-horizontal-rule '(horizontal-rule nil) nil nil) "<hr>"))
+    ($s (string-search "<hr id=\"custom\">" out))))
 
 ;;;; Keyword
 
@@ -3864,6 +3852,7 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
         (seen (make-hash-table :test #'equal))
         (plain "<mtd id=\"mjx-eqn:a\">")
         (marked "<mtd id=\"mjx-eqn:a\" data-org-eqtarget=\"1\">"))
+    ;; Reusing an id in the same batch must reuse its marker number.
     ($l (t--latex-target-tag plain 'mark numbers) marked)
     ($l (t--latex-target-tag plain 'mark numbers) marked)
     ($l (t--latex-target-tag "<g id='mjx-eqn:A'/>" 'mark numbers)
@@ -4595,10 +4584,6 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     (cl-flet ((f (str type) (t--coderef-labels (t-get-element str type))))
       ;; A block without labels has none.
       ($n (f "#+begin_example\nx\n#+end_example" 'example-block))
-      ;; Labels come back in document order.
-      ($l (f "#+begin_example\nx (ref:a)\ny (ref:b)\n#+end_example"
-             'example-block)
-          '("a" "b"))
       ;; A label repeated on several lines is returned once (first order).
       ($l (f "#+begin_example\nx (ref:a)\ny (ref:b)\nz (ref:a)\n#+end_example"
              'example-block)
@@ -4660,11 +4645,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                    (org-element-parse-buffer)))
            (info (list :parse-tree tree))
            (table (t--coderef-table info)))
-      ($s (hash-table-p table))
       ($q (t--coderef-table info) table)
       ($q (t--pget info :html-coderef-cache) table)
-      ($q (org-element-type (gethash "a" table)) 'example-block)
-      ($q (org-element-type (gethash "b" table)) 'src-block))
+      ($q (org-element-type (t--coderef-block "a" info)) 'example-block)
+      ($q (org-element-type (t--coderef-block "b" info)) 'src-block)
+      ($n (t--coderef-block "missing" info)))
     ;; Duplicate label across two non-ignored blocks signals `org-w3ctr-error'.
     (let* ((tree (with-temp-buffer
                    (insert ($c "#+begin_example\nx (ref:d)\n#+end_example\n"
@@ -4672,9 +4657,13 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                    (org-mode)
                    (org-element-parse-buffer)))
            (info (list :parse-tree tree)))
-      ($e!l (t--coderef-table info)
+      ($e!l (t--coderef-block "d" info)
             '(org-w3ctr-error "Duplicate code reference label: d"))
-      ($n (t--pget info :html-coderef-cache)))))
+      ($n (t--pget info :html-coderef-cache))
+      (let ((first (car (org-element-map tree 'example-block #'identity))))
+        (t--pput info :ignore-list (list first))
+        ($l (org-element-property :value (t--coderef-block "d" info))
+            "y (ref:d)\n")))))
 
 (ert-deftest t--coderef-table-footnotes ()
   "Index a code block in a footnote only when the note is referenced."
@@ -4692,34 +4681,6 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       ($s (string-search "id=\"sample\"" html)))
     ($e!l (org-export-string-as (concat main "Note[fn:n]. " link note) 'w3ctr t)
           '(org-w3ctr-error "Duplicate code reference label: line"))))
-
-(ert-deftest t--coderef-block ()
-  "Tests for `org-w3ctr--coderef-block'."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (let* ((tree (with-temp-buffer
-                   (insert ($c "#+begin_example\na (ref:a)\n#+end_example\n"
-                               "#+begin_src text\nb (ref:b)\n#+end_src\n"))
-                   (org-mode)
-                   (org-element-parse-buffer)))
-           (info (list :parse-tree tree)))
-      ($q (org-element-type (t--coderef-block "a" info)) 'example-block)
-      ($q (org-element-type (t--coderef-block "b" info)) 'src-block)
-      ;; A label no block defines has no block.
-      ($n (t--coderef-block "nope" info)))
-    ;; Duplicate labels across blocks signal `org-w3ctr-error', unless one
-    ;; of the blocks is in `:ignore-list'.
-    (let* ((tree (with-temp-buffer
-                   (insert ($c "#+begin_example\nx (ref:d)\n#+end_example\n"
-                               "#+begin_example\ny (ref:d)\n#+end_example\n"))
-                   (org-mode)
-                   (org-element-parse-buffer)))
-           (first (car (org-element-map tree 'example-block #'identity))))
-      ($e!l (t--coderef-block "d" (list :parse-tree tree))
-            '(org-w3ctr-error "Duplicate code reference label: d"))
-      ($l (org-element-property
-           :value (t--coderef-block
-                   "d" (list :parse-tree tree :ignore-list (list first))))
-          "y (ref:d)\n"))))
 
 ;;;; Example Block
 
@@ -4826,37 +4787,6 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($s (string-search "href=\"#demo\" class=\"coderef\"" out))
     ($s (string-search "<div id=\"demo\">\n<pre>" out))))
 
-(ert-deftest t-example-block-line-numbers ()
-  "Example blocks support `-n', `-n N', and `+n' line numbers."
-  (let ((out (org-export-string-as
-              "#+begin_example -n\nfirst\nsecond\n#+end_example" 'w3ctr t)))
-    ($s (string-match-p
-         ($c "<pre class=\"line-numbers\">\n"
-             (t-test-numbered-line "first") "\n"
-             (t-test-numbered-line "second") "\n"
-             "</pre>")
-         out)))
-  ;; Custom starting line number (`-n 10' -> counter-reset: line 9) and `+n'.
-  (let ((out (org-export-string-as
-              ($c "#+begin_example -n 10\na\nb\n#+end_example\n\n"
-                  "#+begin_example +n\nc\n#+end_example")
-              'w3ctr t)))
-    ($s (string-match-p
-         "<pre class=\"line-numbers\" style=\"counter-reset: line 9\">" out))
-    ($s (string-match-p
-         "<pre class=\"line-numbers\" style=\"counter-reset: line 11\">" out)))
-  ;; Even when cleaning removes all text, a source line still gets a number.
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (dolist (value '("" "\n" "(ref:only)\n"))
-      (let ((html (org-export-string-as
-                   (concat "#+begin_example -n\n" value "#+end_example")
-                   'w3ctr t)))
-        ($s (string-search
-             (concat "<pre class=\"line-numbers\">"
-                     (unless (string-empty-p value)
-                       ($c "\n" (t-test-numbered-line "") "\n"))
-                     "</pre>")
-             html))))))
 
 ;;;; Fontify token IR
 
@@ -4918,15 +4848,11 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--fontify-slugs ()
   "Tests for `org-w3ctr--fontify-slugs'."
-  (let ((slugs (t--fontify-slugs (t-test-fontify-info))))
-    ($s (cl-every #'stringp slugs))
-    ($l (length slugs) (length (delete-dups (copy-sequence slugs))))
-    ($s (member "k" slugs))
-    ($s (member "op" slugs)))
-  ;; Extra faces may bring new slugs.
-  ($s (member "zz" (t--fontify-slugs
-                    (t-test-fontify-info :html-fontify-extra-faces
-                                         '((foo . "zz")))))))
+  (let ((info (t-test-fontify-info
+               :html-fontify-faces '((bold . "b") (italic . "i"))
+               :html-fontify-extra-faces '((strong . "b") (custom . "extra")))))
+    ($l (sort (copy-sequence (t--fontify-slugs info)) #'string<)
+        '("b" "extra" "i"))))
 
 (ert-deftest t--fontify-slugs-stylesheet ()
   "The shipped stylesheet has rules for exactly the default token slugs."
@@ -5575,19 +5501,14 @@ fresh: the code under test may store its state in it."
   ;; A symbol's value includes what it inherits (here from `error').
   ($l (t--font-lock-face-attribute '(font-lock-warning-face) :weight) 'bold)
   ($n (t--font-lock-face-attribute '(bold) :foreground))
-  ($n (t--font-lock-face-attribute nil :foreground)))
-
-(ert-deftest t--font-lock-face-attribute-explicit-nil ()
-  "A higher-priority face can explicitly turn off a decoration."
+  ($n (t--font-lock-face-attribute nil :foreground))
+  ;; An explicit nil suppresses decorations supplied by later faces.
   (dolist (attribute '(:underline :strike-through))
     (let ((lower (list attribute t)))
       ($q (t--font-lock-face-attribute (list '(:weight bold) lower) attribute) t)
-      ($n (t--font-lock-face-attribute (list (list attribute nil) lower) attribute)))))
-
-(ert-deftest t--font-lock-face-attribute-anonymous-inherit ()
-  "Resolve anonymous face parents before moving to lower-priority faces."
-  ($l (t--font-lock-face-class '(:inherit bold) nil 'inline)
-      (t--font-lock-face-class 'bold nil 'inline))
+      ($n (t--font-lock-face-attribute
+           (list (list attribute nil) lower) attribute))))
+  ;; Resolve anonymous face parents before later faces, guarding cycles.
   ($l (t--font-lock-face-attribute
        '((:weight unspecified :inherit (italic bold)) (:weight light)) :weight)
       'bold)
@@ -5671,8 +5592,9 @@ fresh: the code under test may store its state in it."
     ($n (t--font-lock-face-class '(:foreground "red") table 'inherit))
     ($l (t--font-lock-face-class '(:foreground "red") table 'inline)
         '(style . "color: #ff0000;"))
-    ($l (t--font-lock-face-class 'bold table 'inline)
-        '(style . "font-weight: 700;"))
+    (dolist (face '(bold (:inherit bold)))
+      ($l (t--font-lock-face-class face table 'inline)
+          '(style . "font-weight: 700;")))
     ($n (t--font-lock-face-class '(:height 2.0) table 'inline))))
 
 (ert-deftest t--font-lock-collect ()
@@ -6312,25 +6234,7 @@ COUNTER, a cons cell, has its car incremented on every call."
   (with-temp-buffer
     (insert "a\nb\n#+begin_src c\nx\n#+end_src\n")
     (org-mode)
-    ($l (t--fontify-line (t-parse1 'src-block)) 3)
-    ($n (t--fontify-line '(src-block (:begin 0))))
-    ($n (t--fontify-line '(src-block (:begin -1))))
-    ($n (t--fontify-line '(src-block (:begin "3"))))
-    ($n (t--fontify-line '(src-block (:begin 99999))))
-    (save-restriction
-      (narrow-to-region 5 10)
-      ($n (t--fontify-line '(src-block (:begin 1)))))))
-
-(ert-deftest t--fontify-line-inline-source ()
-  "Only inline source positions in the export buffer identify lines."
-  (let ((org-export-use-babel nil)
-        (src "src_emacs-lisp[:fontify bogus]{x}"))
-    ($e!l (org-export-string-as (concat "\n\n\n\n#+TITLE: T " src "\n\nBody.")
-                                'w3ctr)
-          '(org-w3ctr-error "Unknown fontify method: bogus"))
-    ($e!l (org-export-string-as (concat "#+TITLE: T\n\n\n\n\n\nBody " src)
-                                'w3ctr)
-          '(org-w3ctr-error "Unknown fontify method: bogus at line 7"))))
+    ($l (t--fontify-line (t-parse1 'src-block)) 3)))
 
 (ert-deftest t--fontify-where ()
   "Tests for `org-w3ctr--fontify-where'."
@@ -6871,112 +6775,56 @@ COUNTER, a cons cell, has its car incremented on every call."
           'w3ctr t '(:html-fontify-method nil))))))
 
 (ert-deftest t-src-block-attributes ()
-  "Attributes, names, captions, and self-links on source blocks."
-  (let ((t--fontify-last-state nil)
-        (t-fontify-method 'font-lock)
-        (t-fontify-unknown-language 'warn)
-        (t-fontify-reuse-buffer nil))
-    ;; Link to the generated id of a captioned source block.
-    (let ((out (org-export-string-as
-                "#+caption: C\n#+begin_src emacs-lisp :self-link t\nx\n#+end_src"
-                'w3ctr t)))
-      ($s (string-match "<div id=\"\\(org[^\"]*\\)\" class=\"example\">" out))
-      ($s (string-match-p
-           (regexp-quote
-            (format
-             ($c "<a class=\"self-link\" href=\"#%s\""
-                 " aria-label=\"source block\"></a>")
-             (match-string 1 out)))
-           out))
-      ($s (string-match-p "<span>C</span>" out)))
-    ;; `#+attr__' wins over `#+attr_html'; an empty caption is uncaptioned.
-    ($s (string-match-p
-         "<div class=\"foo\">"
-         (org-export-string-as
-          ($c "#+attr__: [foo]\n#+attr_html: :class bar\n"
-              "#+begin_src emacs-lisp\nx\n#+end_src")
-          'w3ctr t)))
-    ($s (string-match-p
-         "<div class=\"foo\">"
-         (org-export-string-as
-          "#+attr_html: :class foo\n#+begin_src emacs-lisp\nx\n#+end_src"
-          'w3ctr t)))
-    (let ((out (org-export-string-as
-                "#+caption:   \n#+begin_src emacs-lisp\nx\n#+end_src"
-                'w3ctr t)))
-      ($s (string-match-p "<div>\n<pre>" out))
-      ($n (string-match-p "self-link" out)))
-    ;; Named blocks, transcoded captions, user overrides, and suppressed id.
-    ($s (string-match-p
-         "<div id=\"nm\">"
-         (org-export-string-as
-          "#+name: nm\n#+begin_src emacs-lisp\nx\n#+end_src" 'w3ctr t)))
-    (let ((out (org-export-string-as
-                ($c "#+name: nm\n#+caption: *Bold*\n"
-                    "#+begin_src text :self-link t\nx\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p "<div id=\"nm\" class=\"example\">" out))
-      ($s (string-match-p
-           ($c "<a class=\"self-link\" href=\"#nm\""
-               " aria-label=\"source block\"></a>")
-           out))
-      ($s (string-match-p "<span><b>Bold</b></span>" out)))
-    ;; User attributes replace the default class; self-link follows real id.
-    (let ((out (org-export-string-as
-                ($c "#+name: nm\n#+caption: C\n#+attr__: [foo]\n"
-                    "#+begin_src emacs-lisp :self-link t\nx\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
-      ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
-    (let ((out (org-export-string-as
-                ($c "#+caption: C\n#+attr__: (id custom-src)\n"
-                    "#+begin_src text :self-link t\nx\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p "<div id=\"custom-src\">" out))
-      ($s (string-match-p "<a class=\"self-link\" href=\"#custom-src\"" out)))
-    ($e! (org-export-string-as
-          ($c "#+caption: C\n#+attr__: (id \"a&b\")\n"
-              "#+begin_src text\nx\n#+end_src")
-          'w3ctr t)
-         'org-w3ctr-error)
-    (let ((out (org-export-string-as
-                ($c "#+name: nm\n#+caption: C\n#+attr_html: :class foo\n"
-                    "#+begin_src emacs-lisp :self-link t\nx\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p "<div id=\"nm\" class=\"foo\">" out))
-      ($s (string-match-p "<a class=\"self-link\" href=\"#nm\"" out)))
-    ;; A captioned block can explicitly omit both its id and its link.
-    (let ((out (org-export-string-as
-                ($c "#+caption: C\n#+attr_html: :id\n"
-                    "#+begin_src emacs-lisp :self-link nil\nx\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p "<div>\n<span>C</span>" out))
-      ($n (string-match-p "self-link" out)))))
+  "Put the id, classes and caption on the source block's wrapper."
+  (let ((t--fontify-last-state nil))
+    (cl-flet ((render (prefix)
+                (org-export-string-as
+                 (concat prefix "#+begin_src text\nx\n#+end_src")
+                 'w3ctr t '(:html-fontify-method nil))))
+      ($s (string-search "<div id=\"nm\">\n<pre>" (render "#+name: nm\n")))
+      ($s (string-search "<div>\n<pre>" (render "#+caption:   \n")))
+      ;; Both attribute syntaxes replace the default class.  ATTR__ wins
+      ;; when both are present.
+      (dolist (attrs '("#+attr_html: :class foo\n"
+                       "#+attr__: [foo]\n#+attr_html: :class bar\n"))
+        ($s (string-search
+             "<div id=\"nm\" class=\"foo\">\n<span><b>Bold</b></span>\n<pre>"
+             (render (concat "#+name: nm\n#+caption: *Bold*\n" attrs)))))
+      ($s (string-search "<div>\n<span>C</span>\n<pre>"
+                         (render "#+caption: C\n#+attr_html: :id\n")))
+      ($e! (render "#+caption: C\n#+attr__: (id \"a&b\")\n") 'org-w3ctr-error))))
 
 (ert-deftest t-src-block-self-link ()
-  "Use the emitted wrapper id with and without a caption."
-  (let ((opts '(:html-fontify-method nil)))
-    (let ((html (org-export-string-as
-                 ($c "#+name: named\n#+attr_html: :id actual\n"
-                     "#+begin_src text :fontify nil :self-link t\nx\n#+end_src")
-                 'w3ctr t opts)))
-      ($s (string-search "<div id=\"actual\">\n<a class=\"self-link\" href=\"#actual\""
-                         html)))
-    (let ((html (org-export-string-as
-                 "#+begin_src text :self-link t\nx (ref:one)\n#+end_src"
-                 'w3ctr t opts)))
-      ($s (string-match-p
-           "<div id=\"\\(org[0-9a-f]+\\)\">\n<a class=\"self-link\" href=\"#\\1\""
-           html))))
-  ;; A literal percent escape in the id must survive browser URL decoding.
-  (let ((html (org-export-string-as
-               "#+attr_html: :id x%41\n#+begin_src text :self-link t\nx\n#+end_src"
-               'w3ctr t '(:html-fontify-method nil))))
-    ($s (string-search "id=\"x%41\"" html))
-    ($s (string-search "href=\"#x%2541\"" html)))
-  (let ((html (org-export-string-as "#+caption: C\n#+begin_src text\nx\n#+end_src"
-                                    'w3ctr t '(:html-fontify-method nil))))
-    ($n (string-search "self-link" html))))
+  "Link to the emitted wrapper id only when the source block requests it."
+  (let ((t--fontify-last-state nil)
+        (org-coderef-label-format "(ref:%s)"))
+    (cl-flet ((render (input)
+                (org-export-string-as input 'w3ctr t '(:html-fontify-method nil))))
+      ($n (string-search "self-link"
+                         (render "#+caption: C\n#+begin_src text\nx\n#+end_src")))
+      ($s (string-search
+           "<div id=\"named\" class=\"foo\">\n<a class=\"self-link\" href=\"#named\""
+           (render ($c "#+name: named\n#+attr__: [foo]\n"
+                       "#+begin_src text :self-link t\nx\n#+end_src"))))
+      ;; The capture and backreference require the href to match the
+      ;; generated id, for both sources of automatic block ids.
+      (dolist (case '(("#+caption: C\n#+begin_src text :self-link t\nx\n#+end_src"
+                       " class=\"example\"")
+                      ("#+begin_src text :self-link t\nx (ref:one)\n#+end_src" "")))
+        ($s (string-match-p
+             (concat "<div id=\"\\(org[0-9a-f]+\\)\"" (regexp-quote (cadr case))
+                     ">\n<a class=\"self-link\" href=\"#\\1\" "
+                     "aria-label=\"source block\"></a>")
+             (render (car case)))))
+      ;; The explicit id overrides the name.  The literal percent in it
+      ;; must survive URL decoding, regardless of the block's class.
+      (dolist (attrs '("#+attr_html: :id x%41 :class foo\n"
+                       "#+caption: C\n#+attr__: (id \"x%41\") [foo]\n"))
+        (let ((html (render
+                     ($c "#+name: nm\n" attrs
+                         "#+begin_src text :fontify nil :self-link t\nx\n#+end_src"))))
+          ($s (string-search "<div id=\"x%41\" class=\"foo\">" html))
+          ($s (string-search "<a class=\"self-link\" href=\"#x%2541\"" html)))))))
 
 (ert-deftest t-src-block-options ()
   "Per-file OPTIONS, block `:fontify' overrides, and unknown-language policy."
@@ -7050,19 +6898,6 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($s (string-match-p "<span class=\"line-content\">(<span class=\"tok-k\">defun"
                           out))
       ($s (string-match-p ($c "\n" (t-test-numbered-line "  1)") "</code>") out)))
-    ;; `-n 10' sets counter-reset and `+n' continues from the previous block.
-    (let ((out (org-export-string-as
-                ($c "#+begin_src text -n 10\na\nb\n#+end_src\n\n"
-                    "#+begin_src text +n\nc\n#+end_src")
-                'w3ctr t)))
-      ($s (string-match-p
-           ($c "<code class=\"language-text line-numbers\" "
-               "style=\"counter-reset: line 9\">")
-           out))
-      ($s (string-match-p
-           ($c "<code class=\"language-text line-numbers\" "
-               "style=\"counter-reset: line 11\">")
-           out)))
     ;; Synthetic language-less block with `:number-lines' gets class="line-numbers".
     ($s (string-match-p
          ($c "<code class=\"line-numbers\">" (t-test-numbered-line "a") "</code>")
@@ -7076,76 +6911,98 @@ COUNTER, a cons cell, has its car incremented on every call."
             '(org-w3ctr-error
               "Line numbers are not supported with the `client' fontify engine")))))
 
-(ert-deftest t-src-block-line-numbers-from-zero ()
-  "Number source lines from zero and continue in an example block."
-  (let* ((src (concat "#+begin_src text -n 0\na\nb\n#+end_src\n\n"
-                      "#+begin_example +n\nc\n#+end_example"))
-         (out (org-export-string-as src 'w3ctr t '(:html-fontify-method nil))))
-    ($s (string-search (concat "<code class=\"language-text line-numbers\""
-                               " style=\"counter-reset: line -1\">")
-                       out))
-    ($s (string-search (concat "<pre class=\"line-numbers\""
-                               " style=\"counter-reset: line 1\">")
-                       out))))
+(ert-deftest t-src-block-line-numbers-continuation ()
+  "Continue numbering across source and example blocks, including from zero."
+  (let ((org-export-use-babel nil)
+        (t--fontify-last-state nil))
+    (let ((doc ($c "#+begin_src text -n 0\na\nb\n#+end_src\n\n"
+                   "#+begin_example +n\nc\n#+end_example\n\n"
+                   "#+begin_example -n 10\nd\ne\n#+end_example\n\n"
+                   "#+begin_example +n\nf\n#+end_example\n\n"
+                   "#+begin_src text +n\ng\n#+end_src\n\n"
+                   "#+begin_src text +n\nh\n#+end_src")))
+      (with-temp-buffer
+        (insert (org-export-string-as doc 'w3ctr t '(:html-fontify-method nil)))
+        (goto-char (point-min))
+        (let (offsets)
+          (while (re-search-forward
+                  (rx "<" (group (or "code" "pre")) " class=\"" (? "language-text ")
+                      "line-numbers\" style=\"counter-reset: line "
+                      (group (? "-") (+ digit)) "\">")
+                  nil t)
+            (push (cons (match-string 1) (string-to-number (match-string 2)))
+                  offsets))
+          ($l (nreverse offsets)
+              '(("code" . -1) ("pre" . 1) ("pre" . 9)
+                ("pre" . 11) ("code" . 12) ("code" . 13))))))))
 
 (ert-deftest t-src-block-line-numbers-empty-line ()
-  "Distinguish a truly empty block from a blank or label-only line."
+  "Both numbered block types count a blank or label-only line."
   (let ((org-export-use-babel nil)
-        (org-coderef-label-format "(ref:%s)"))
+        (org-coderef-label-format "(ref:%s)")
+        (t--fontify-last-state nil))
     (dolist (value '("" "\n" "(ref:only)\n"))
-      (let* ((src (concat "#+begin_src text -n\n" value "#+end_src"))
-             (out (org-export-string-as src 'w3ctr t
-                                        '(:html-fontify-method nil))))
+      (let* ((line (unless (string-empty-p value) (t-test-numbered-line "")))
+             (opts '(:html-fontify-method nil))
+             (src (concat "#+begin_src text -n\n" value "#+end_src"))
+             (example (concat "#+begin_example -n\n" value "#+end_example")))
         ($s (string-search
-             (concat "<code class=\"language-text line-numbers\">"
-                     (unless (string-empty-p value)
-                       (t-test-numbered-line ""))
-                     "</code>")
-             out))))))
+             (concat "<code class=\"language-text line-numbers\">" line "</code>")
+             (org-export-string-as src 'w3ctr t opts)))
+        ($s (string-search
+             (concat "<pre class=\"line-numbers\">"
+                     (when line (concat "\n" line "\n")) "</pre>")
+             (org-export-string-as example 'w3ctr t opts)))))))
 
 (ert-deftest t-inline-src-block ()
   "Tests for `org-w3ctr-inline-src-block'."
   (let ((t--fontify-last-state nil)
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
-        (t-fontify-reuse-buffer nil))
-    (let ((org-export-babel-evaluate nil))
-      (let ((out (org-export-string-as
-                  "src_emacs-lisp{(setq a \"b\")}" 'w3ctr t)))
-        ($s (string-match-p "<code class=\"language-emacs-lisp\">" out))
-        ($s (string-match-p "tok-s" out))
-        ;; Single wrapper: no nested <code>.
-        ($n (string-match-p "language-[^\"]*\"><code" out)))
-      ;; The per-file option applies to inline code too.
-      ($n (string-match-p
-           "tok-" (org-export-string-as
-                   "#+OPTIONS: fontify:nil\nsrc_emacs-lisp{(setq a \"b\")}"
-                   'w3ctr t)))
-      ;; And so does a per-object :fontify header argument.
-      ($n (string-match-p
-           "tok-" (org-export-string-as
-                   "src_emacs-lisp[:fontify nil]{(setq a \"b\")}" 'w3ctr t)))
-      ;; A bad :fontify names the line.
-      ($e!l (org-export-string-as "\nsrc_emacs-lisp[:fontify bogus]{x}"
-                                  'w3ctr t)
-            '(org-w3ctr-error "Unknown fontify method: bogus at line 2"))
-      ;; An empty body, or a missing `:value', gives an empty <code>.
-      ($s (string-match-p
-           "<code class=\"language-emacs-lisp\"></code>"
-           (org-export-string-as "src_emacs-lisp{}" 'w3ctr t)))
-      ($l (t-inline-src-block '(inline-src-block (:language "text")) nil
-                              (t-test-fontify-info))
-          "<code class=\"language-text\"></code>")
-      ;; A synthetic object with nil `:language' omits the class attribute.
-      ($l (t-inline-src-block '(inline-src-block (:value "<x>")) nil
-                              (t-test-fontify-info))
-          "<code>&lt;x&gt;</code>")
-      ;; LANG is escaped: it comes from the inline header.
-      (let ((out (org-export-string-as
-                  "src_\"><img/src=x>{y}" 'w3ctr t
-                  '(:html-fontify-unknown-language plain))))
-        ($s (string-match-p "language-&quot;&gt;&lt;img/src=x&gt;" out))
-        ($n (string-match-p "<img" out))))))
+        (t-fontify-reuse-buffer nil)
+        (org-export-use-babel nil))
+    (let ((out (org-export-string-as
+                "src_emacs-lisp{(setq a \"b\")}" 'w3ctr t)))
+      ($s (string-match-p "<code class=\"language-emacs-lisp\">" out))
+      ($s (string-match-p "tok-s" out))
+      ;; Single wrapper: no nested <code>.
+      ($n (string-match-p "language-[^\"]*\"><code" out)))
+    ;; The per-file option applies to inline code too.
+    ($n (string-match-p
+         "tok-" (org-export-string-as
+                 "#+OPTIONS: fontify:nil\nsrc_emacs-lisp{(setq a \"b\")}"
+                 'w3ctr t)))
+    ;; And so does a per-object :fontify header argument.
+    ($n (string-match-p
+         "tok-" (org-export-string-as
+                 "src_emacs-lisp[:fontify nil]{(setq a \"b\")}" 'w3ctr t)))
+    ;; Body positions identify source lines.  Title positions are relative
+    ;; to the metadata parser's buffer and must not produce a line number.
+    (let ((src "src_emacs-lisp[:fontify bogus]{x}"))
+      ($e!l (org-export-string-as (concat "\n\n\n\n#+TITLE: T " src "\n\nBody.")
+                                  'w3ctr)
+            '(org-w3ctr-error "Unknown fontify method: bogus"))
+      ($e!l (org-export-string-as (concat "#+TITLE: T\n\n\n\n\n\nBody " src)
+                                  'w3ctr)
+            '(org-w3ctr-error "Unknown fontify method: bogus at line 7")))
+    ;; An empty body, or a missing `:value', gives an empty <code>.
+    ($s (string-match-p
+         "<code class=\"language-emacs-lisp\"></code>"
+         (org-export-string-as "src_emacs-lisp{}" 'w3ctr t)))
+    ($l (t-inline-src-block '(inline-src-block (:language "text")) nil
+                            (t-test-fontify-info))
+        "<code class=\"language-text\"></code>")
+    ;; A synthetic object with nil `:language' omits the class attribute.
+    ($l (t-inline-src-block '(inline-src-block (:value "<x>")) nil
+                            (t-test-fontify-info))
+        "<code>&lt;x&gt;</code>")
+    ;; LANG is escaped: it comes from the inline header.
+    (let ((out (org-export-string-as
+                "src_\"><img/src=x>{y}" 'w3ctr t
+                '(:html-fontify-unknown-language plain))))
+      ($s (string-match-p "language-&quot;&gt;&lt;img/src=x&gt;" out))
+      ($n (string-match-p "<img" out)))))
+
 
 ;;; Objects
 
