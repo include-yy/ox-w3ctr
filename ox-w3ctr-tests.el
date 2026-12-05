@@ -10942,7 +10942,12 @@ Static check; see the comments for what it does not catch."
                       (push sym bad))))))
     (let ((w (widget-convert (custom-variable-type 't-with-latex))))
       (unless (widget-apply w :match t) (push 't-with-latex-alias bad)))
-    ($n bad)))
+    ($n bad))
+  (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
+    (dolist (value '(nil plain my-engine (shiki my-engine plain)))
+      ($s (widget-apply widget :match value)))
+    (dolist (value '(t (font-lock nil) (t) (shiki . plain) "shiki" (42)))
+      ($n (widget-apply widget :match value)))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("t-" . "org-w3ctr-") ("$" . "org-w3ctr:test-"))
