@@ -55,8 +55,9 @@ Known divergences to chart:
 - =:html-home/up-format= keeps its ox-html keyword compatibility
   (=HTML_HOME/UP_FORMAT=, =newline=); =org-w3ctr-home/up-format=, a
   bare =format= string, is the natural =*-function= candidate.
-- =org-w3ctr-metadata-timestamp-format= drops ox-html's =%a= weekday
-  abbreviation (deliberate).
+- =org-w3ctr-preamble= and =org-w3ctr-postamble= take a function of
+  the export options plist, or nil.  Migrate string templates to
+  functions that return the desired HTML.
 - Special blocks: with user attributes
   =org-w3ctr--special-block-builtin= replaces the type class instead
   of concatenating it as ox-html does (=class="user TYPE"=) --

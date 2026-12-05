@@ -117,10 +117,9 @@ processes the preamble in a hidden element before the visible body.
 In MathML and SVG modes the first formula or bare `\ref` or `\eqref`
 triggers one `renderMathDocument` request containing the preamble and
 the formulas in the visible title and subtitle, the pruned body, and
-referenced footnotes. Preamble and postamble placeholders expand on
-demand. A template can reuse an already rendered title with `%t`;
-using `%t` with `title:nil` does not add the title to the math batch.
-MathJax compiles them in that order and revisits forward references.
+referenced footnotes. MathJax compiles them in that order
+and revisits forward references. Preamble and postamble functions
+receive the export options and may reuse nodes already in the batch.
 Each batch has a fresh TeX input processor, equation counter and label
 table. Concurrent or nested exports can reuse the Node process.
 The Emacs side stores the completed result directly in the export INFO

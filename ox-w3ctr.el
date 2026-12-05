@@ -86,7 +86,6 @@
 (require 'inline)
 (require 'pcase)
 (require 'seq)
-(require 'format-spec)
 (require 'jsonrpc)
 (require 'url-util)
 (require 'ox)
@@ -276,8 +275,6 @@
     (:html-license-format-function nil nil t-license-format-function)
     (:html-cc-badges-format-function nil nil t-cc-badges-format-function)
     ;; Pre/Postamble
-    (:html-metadata-timestamp-format nil nil t-metadata-timestamp-format)
-    (:html-validation-link nil nil t-validation-link)
     (:html-preamble nil "html-preamble" t-preamble)
     (:html-postamble nil "html-postamble" t-postamble)
     (:creator "CREATOR" nil t-creator-string)
@@ -1391,54 +1388,22 @@ shared SVG sprite or inline <svg>."
 
 ;;;; Pre/Postamble
 
-(defcustom t-metadata-timestamp-format "%Y-%m-%d %H:%M"
-  "Format string for the %d, %T, and %C pre/postamble format codes.
-
-See `format-time-string' for its components.  The default omits
-ox-html's %a weekday abbreviation on purpose."
-  :group 'org-export-w3ctr
-  :type 'string
-  :safe #'stringp)
-
-(defcustom t-validation-link
-  "<a href=\"https://validator.w3.org/check?uri=referer\">\
-Validate</a>"
-  "Link to the HTML validation service, for the %v format code.
-
-The link is inserted verbatim, like the other format-code
-replacements."
-  :group 'org-export-w3ctr
-  :type 'string)
-
 (defcustom t-preamble #'t-preamble-default-function
-  "Control the preamble inserted into the exported HTML.
+  "Function that returns the HTML preamble, or nil to omit it.
 
-The value is one of:
-- nil: no preamble.
-- string: formatted with `format-spec' against the codes in
-  `org-w3ctr--pre/postamble-format-spec' (for example %d, %c) and
-  inserted.
-- function: called with the export options plist, its return
-  value inserted.
-- symbol: called like a function if it has one, else its value
-  cell is formatted as a string.
-
-The default is `org-w3ctr-preamble-default-function'.  The result
-is normalized to end in a newline; see
-`org-w3ctr--build-pre/postamble' for the exact contract."
+The function receives the export options plist INFO.  Return an HTML
+string, or nil to omit the preamble.  Blank strings are also omitted.
+Server-side math can reuse Org nodes in the document math scan."
   :group 'org-export-w3ctr
-  :type '(choice (const :tag "None" nil) string function symbol))
+  :type '(choice (const :tag "None" nil) function))
 
-(defcustom t-postamble
-  (concat "<p role=\"navigation\" id=\"back-to-top\">"
-          "<a href=\"#title\"><abbr title=\"Back to Top\">\u2191</abbr></a>"
-          "</p>\n")
-  "Control the postamble inserted into the exported HTML.
+(defcustom t-postamble #'t-postamble-default-function
+  "Function that returns the HTML postamble, or nil to omit it.
 
-The value takes the same kinds as `org-w3ctr-preamble'.  The
-default is the back-to-top arrow; nil inserts nothing."
+The function follows the same contract as `org-w3ctr-preamble'.
+The default returns a link back to the document title."
   :group 'org-export-w3ctr
-  :type '(choice (const :tag "None" nil) string function symbol))
+  :type '(choice (const :tag "None" nil) function))
 
 (defcustom t-creator-string
   (format "<a href=\"https://www.gnu.org/software/emacs/\">\
@@ -1448,7 +1413,7 @@ Emacs</a> %s (<a href=\"https://orgmode.org\">Org</a> mode %s) \
           (if (fboundp 'org-version) (org-version)
             "unknown version")
           t-version)
-  "Information about the creator of the HTML document (for %c).
+  "Information about the creator of the HTML document.
 
 This option can also be set with the CREATOR keyword.  See also
 `org-html-creator-string'."
@@ -3742,8 +3707,7 @@ and `:line', the source line number or nil when unavailable."
 
 ;; FIXME: Consider other template metadata passed to `org-export-data':
 ;; HTML_LINK_NAVBAR, HTML_LOGO (rendered from a copy), and AUTHOR in the
-;; license line.  Preamble and postamble formats can also request AUTHOR
-;; (%a), DATE (%d), or the title and subtitle (%t, %s) even with title:nil.
+;; license line.
 (defun t--latex-metadata (info)
   "Return the visible title and subtitle to scan for math in export INFO."
   (declare (ftype (function (list) list))
@@ -7637,124 +7601,37 @@ and which receives INFO.  Return its result as a string."
 ;;;; Preamble and Postamble
 
 ;; Options:
-;; - :html-metadata-timestamp-format (`org-w3ctr-metadata-timestamp-format')
-;; - :html-validation-link (`org-w3ctr-validation-link')
 ;; - :html-preamble (`org-w3ctr-preamble')
 ;; - :html-postamble (`org-w3ctr-postamble')
-;; - :title #+TITLE:
-;; - :subtitle #+SUBTITLE:
 ;; - :date #+DATE:
-;; - :author #+AUTHOR: (`user-full-name')
-;; - :email #+EMAIL: (`user-mail-address')
 ;; - :creator (`org-w3ctr-creator-string')
 ;; - :input-file (internal)
 
-;; Compared with `org-html-format-spec', rename to make the name more
-;; specific, and add some helpful docstring.
-(defun t--pre/postamble-format-spec (info)
-  "Return the `format-spec' alist for preamble and postamble.
-
-Each format character maps to a function that reads INFO when its
-placeholder appears in the format string:
-
-- %t: the document title.
-- %s: the document subtitle.
-- %d: the document date, formatted with
-  `org-w3ctr-metadata-timestamp-format'.
-- %T: the current time, same format.
-- %a: the author.
-- %e: the author's email as mailto links.
-- %c: the creator string.
-- %C: the modification time of the input file.
-- %v: the `org-w3ctr-validation-link' HTML."
-  (declare (ftype (function (list) list))
-           (important-return-value t))
-  (let ((fmt (t--pget info :html-metadata-timestamp-format)))
-    `((?t . ,(lambda () (org-export-data (t--pget info :title) info)))
-      (?s . ,(lambda () (org-export-data (t--pget info :subtitle) info)))
-      (?d . ,(lambda () (org-export-data (org-export-get-date info fmt) info)))
-      (?T . ,(lambda () (format-time-string fmt)))
-      (?a . ,(lambda () (org-export-data (t--pget info :author) info)))
-      (?e . ,(lambda ()
-               (if-let* ((email (t--nw-trim (t--pget info :email))))
-                   (mapconcat
-                    (lambda (e)
-                      (format "<a href=\"mailto:%s\">%s</a>"
-                              (t--encode-plain-text* e)
-                              (t--encode-plain-text e)))
-                    (split-string email "[ \t]*,+[ \t]*" t)
-                    ", ")
-                 "")))
-      (?c . ,(lambda () (or (t--pget info :creator) "")))
-      (?C . ,(lambda ()
-               (or (when-let* ((file (t--pget info :input-file))
-                               (attrs (file-attributes file)))
-                     (format-time-string fmt (file-attribute-modification-time attrs)))
-                   "")))
-      (?v . ,(lambda () (or (t--pget info :html-validation-link) ""))))))
-
-;; Modified preamble/postamble handling compared to ox-html:
-;; - Remove the `org-html-preamble-format' / `org-html-postamble-format'
-;;   mechanism; values go directly through `org-w3ctr-preamble' and
-;;   `org-w3ctr-postamble'.
-;; - Drop the 'auto option for postamble.
 (defun t--build-pre/postamble (type info)
-  "Build the preamble or postamble of TYPE for export INFO.
-
-TYPE is the symbol `preamble' or `postamble', selecting the
-`:html-preamble' or `:html-postamble' option.  Both accept the
-same kinds of value: nil gives the empty string, a string is
-formatted with `format-spec' against
-`org-w3ctr--pre/postamble-format-spec', a function is called with
-INFO, and a symbol with a function is called like a function, or
-else its value cell is formatted as a string.  Return the result
-as a string, normalized to end in a newline, or the empty string
-when it is blank.  Signal `org-w3ctr-error' when TYPE is invalid,
-when `format-spec' rejects a format string, when a symbol has no
-usable string value, or when the option value is of any other type."
+  "Return the preamble or postamble of TYPE for export INFO.
+TYPE is `preamble' or `postamble'.  Call its configured function with
+INFO and normalize the returned HTML to end in a newline.  Return the
+empty string for a disabled function or a nil or blank result.
+Signal `org-w3ctr-error' for an invalid TYPE, option, or result."
   (declare (ftype (function (symbol list) string))
            (important-return-value t))
-  (let* ((section (pcase type
-                    ('preamble (t--pget info :html-preamble))
-                    ('postamble (t--pget info :html-postamble))
-                    (_ (t-error "Invalid pre/postamble type: %S" type))))
-         (fmt-str
-          (lambda (s)
-            (condition-case err
-                (if (string-search "%" s)
-                    (format-spec s (t--pre/postamble-format-spec info))
-                  s)
-              (error (t-error "Invalid %s format: %s"
-                              type (error-message-string err))))))
-         (it (cond
-              ((null section) "")
-              ;; string formatted with `format-spec'.
-              ((stringp section) (funcall fmt-str section))
-              ;; function.
-              ((functionp section) (funcall section info))
-              ;; symbol: call it if it has a function, or else format
-              ;; the string in its value cell.
-              ((symbolp section)
-               (unless (boundp section)
-                 (t-error "Invalid %s symbol: %s" type section))
-               (if-let* ((value (symbol-value section))
-                         ((t--nw-p value)))
-                   (funcall fmt-str value)
-                 (t-error "Invalid %s symbol value: %s"
-                          type (symbol-value section))))
-              (t (t-error "Invalid %s: %s" type section)))))
-    (or (and (t--nw-p it) (org-element-normalize-string it)) "")))
+  (let ((fun (pcase type
+               ('preamble (t--pget info :html-preamble))
+               ('postamble (t--pget info :html-postamble))
+               (_ (t-error "Invalid pre/postamble type: %S" type)))))
+    (when (and fun (not (functionp fun)))
+      (t-error "Invalid %s: %S" type fun))
+    (let ((html (and fun (funcall fun info))))
+      (unless (string-or-null-p html)
+        (t-error "Invalid %s result: %S" type html))
+      (if (t--nw-p html) (org-element-normalize-string html) ""))))
 
 (defun t--get-info-date (info)
   "Return the document date from INFO, rendered by the back end.
 
 INFO is the export options plist.  The date is the single Org timestamp
 in the `:date' option, rendered by `org-w3ctr-timestamp'; return nil
-when `:date' is missing, malformed, or holds more than one timestamp.
-
-Unlike the %d format code, which renders only the start of a range with
-`org-w3ctr-metadata-timestamp-format', this renders the whole timestamp
-in the back-end's own style."
+when `:date' is missing, malformed, or holds more than one timestamp."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when-let* ((date (t--pget info :date))
@@ -7809,6 +7686,14 @@ line from `org-w3ctr-format-public-license'.  A row shows
    "</dl>\n"
    "</details>\n"
    "<hr>"))
+
+(defun t-postamble-default-function (_info)
+  "Return the back-to-top link for the postamble.  Ignore export INFO."
+  (declare (ftype (function (list) string))
+           (pure t) (important-return-value t))
+  (concat "<p role=\"navigation\" id=\"back-to-top\">"
+          "<a href=\"#title\"><abbr title=\"Back to Top\">\u2191</abbr></a>"
+          "</p>\n"))
 
 ;;;; Table of Contents
 

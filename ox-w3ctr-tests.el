@@ -500,8 +500,7 @@ leaves the cache unchanged."
   "A variable KEY falls back to the non-inlined cache lookup.
 `org-w3ctr--pget'/`org-w3ctr--pput' cannot inline a non-literal key, so
 they run their function definitions and look KEY up in
-`org-w3ctr--oinfo-cache-alist' at run time -- the path
-`org-w3ctr--build-pre/postamble' uses.  The written value must read
+`org-w3ctr--oinfo-cache-alist' at run time.  The written value must read
 back while the plist keeps the old one; that divergence is what shows
 the cache, not `plist-get', answered."
   (skip-unless t--oinfo-cache-p)
@@ -3844,10 +3843,11 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
       (org-export-string-as "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
                             '(:with-latex mathml-by-mathjax))
       (org-export-string-as "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
-                            '(:with-latex mathml-by-mathjax :html-postamble "%c %%"))
+                            '(:with-latex mathml-by-mathjax :html-postamble nil))
       (let ((err ($e! (org-export-string-as
                        "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText." 'w3ctr nil
-                       '(:with-latex mathml-by-mathjax :html-postamble "%t"))
+                       (list :with-latex 'mathml-by-mathjax :html-postamble
+                             (lambda (i) (org-export-data (t--pget i :title) i))))
                       'org-w3ctr-error)))
         ($s (string-search "outside the document math scan" (cadr err))))
       ($l (length requests) 2))))
@@ -3906,7 +3906,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                        "\\begin{equation}\n\\docmark=1 \\label{energy}\n\\end{equation}")))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
         (let ((html (org-export-string-as doc 'w3ctr nil
-                                          (list :with-latex mode :html-postamble "%t"))))
+                                          (list :with-latex mode :html-postamble
+                                                (lambda (i) (org-export-data (t--pget i :title) i))))))
           ($s (string-search "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
           ($s (string-search "id=\"mjx-eqn:energy\"" html))
           (with-temp-buffer
@@ -9582,139 +9583,26 @@ COUNTER, a cons cell, has its car incremented on every call."
 
 ;;;; Preamble and Postamble
 
-(ert-deftest t--pre/postamble-format-spec ()
-  "Tests for `org-w3ctr--pre/postamble-format-spec'."
-  (cl-flet ((test (str info expect)
-              (t-check-element-values
-               #'t--build-pre/postamble
-               (list (list str "" expect)) nil info))
-            (i (str &optional ls)
-              `( :html-preamble ,str :html-postamble nil ,@ls)))
-    (test "" (i "%t") "")
-    (test "#+TITLE: 123" (i "%t") "123\n")
-    (test "#+TITLE: " (i "%t") "")
-    (test "#+SUBTITLE: 123" (i "%s") "123\n")
-    (test "#+SUBTITLE: " (i "%s") "")
-    (test "#+DATE: [2000-01-01]"
-          (i "%d" '(:html-metadata-timestamp-format "%Y"))
-          "2000\n")
-    (test "#+DATE: [2000-01-01]--[2020-01-01]"
-          (i "%d" '(:html-metadata-timestamp-format "%Y-%m-%d"))
-          "2000-01-01\n")
-    (let ((ts (org-export-string-as
-               "" 'w3ctr nil
-               (i "%T" '(:html-metadata-timestamp-format "%F %R")))))
-      ($s (string-match-p
-           "[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\} [0-9]\\{2\\}:[0-9]\\{2\\}\n"
-           ts)))
-    (let ((user-full-name nil))
-      (test "" (i "%a") ""))
-    (test "#+AUTHOR: " (i "%a") "")
-    (test "#+AUTHOR: eXkeq" (i "%a") "eXkeq\n")
-    (test "" (i "%a" '(:author "test")) "test\n")
-    (let ((user-mail-address "hello@world.com"))
-      (test "" (i "%e")
-            "<a href=\"mailto:hello@world.com\">hello@world.com</a>\n"))
-    (test "#+email:  a@b.c , d@e.f " (i "%e")
-          ($c "<a href=\"mailto:a@b.c\">a@b.c</a>, "
-              "<a href=\"mailto:d@e.f\">d@e.f</a>\n"))
-    (test "" (i "%e" '(:email "a&b<c>@d"))
-          ($c "<a href=\"mailto:a&amp;b&lt;c&gt;@d\">"
-              "a&amp;b&lt;c&gt;@d</a>\n"))
-    (test "" (i "%e" '(:email "test"))
-          "<a href=\"mailto:test\">test</a>\n")
-    (test "" (i "%c" '(:creator "foo")) "foo\n")
-    ;; A missing creator yields "", not "nil".
-    (test "" (i "%c" '(:creator nil)) "")
-    (test "" (i "%v" '(:html-validation-link "foo.com")) "foo.com\n")
-    ;; No input file, no modification time.
-    (test "" (i "%C") "")
-    ;; A missing email yields "".
-    (let ((user-mail-address nil))
-      (test "" (i "%e") "")
-      (test "#+TITLE: x" (i "%t") "x\n"))
-    ;; Direct calls pin %C against a real file's mtime.
-    (cl-letf (((symbol-function 'org-export-data) (lambda (d _info) d)))
-      (let* ((file (make-temp-file "ox-w3ctr-mtime"))
-             (fmt "%Y-%m-%d %H:%M")
-             (time (encode-time 0 0 12 1 1 2000)))
-        (unwind-protect
-            (progn
-              (set-file-times file time)
-              ($l (format-spec "%C" (t--pre/postamble-format-spec
-                                     (list :input-file file
-                                           :html-metadata-timestamp-format fmt)))
-                  (format-time-string fmt time)))
-          (delete-file file))))))
-
 (ert-deftest t--build-pre/postamble ()
   "Tests for `org-w3ctr--build-pre/postamble'."
-  (t-check-element-values
-   #'t--build-pre/postamble
-   '(("" "" "")) nil '(:html-preamble nil :html-postamble nil))
-  (t-check-element-values
-   #'t--build-pre/postamble
-   '(("" "" "hello world\n"))
-   nil '(:html-preamble "hello world" :html-postamble nil))
-  (t-check-element-values
-   #'t--build-pre/postamble
-   '(("" "" "132\n")) nil
-   '(:html-preamble (lambda (info) "132") :html-postamble nil))
-  (cl-letf (((symbol-function 'foo) (lambda (_i) "foo")))
-    (t-check-element-values
-     #'t--build-pre/postamble
-     '(("" "" "foo\n")) nil '(:html-preamble foo :html-postamble nil)))
-  (dlet ((bar "foo bar baz"))
-    (t-check-element-values
-     #'t--build-pre/postamble
-     '(("" "" "foo bar baz\n")) nil
-     '(:html-preamble bar :html-postamble nil)))
-  ($e!l (org-export-string-as "" 'w3ctr nil '(:html-preamble []))
-        '(org-w3ctr-error "Invalid preamble: []"))
-  ($e!l (org-export-string-as "" 'w3ctr nil '(:html-postamble []))
-        '(org-w3ctr-error "Invalid postamble: []"))
-  (dlet ((bar 'foo))
-    ($e!l (org-export-string-as "" 'w3ctr nil '(:html-preamble bar))
-          '(org-w3ctr-error "Invalid preamble symbol value: foo")))
-  (dlet ((bar 'foo))
-    ($e!l (org-export-string-as "" 'w3ctr nil '(:html-postamble bar))
-          '(org-w3ctr-error "Invalid postamble symbol value: foo")))
-  ;; A symbol without a value is our own error, not void-variable.
-  ($e!l (org-export-string-as "" 'w3ctr nil '(:html-preamble no-such-var))
-        '(org-w3ctr-error "Invalid preamble symbol: no-such-var"))
-  ;; A whitespace value cell is unusable.
-  (dlet ((bar "   "))
-    ($e!l (org-export-string-as "" 'w3ctr nil '(:html-postamble bar))
-          '(org-w3ctr-error "Invalid postamble symbol value:    ")))
-  ;; Blank results normalize to the empty string.
-  (t-check-element-values
-   #'t--build-pre/postamble
-   '(("" "" "")) nil
-   '(:html-preamble (lambda (info) "  ") :html-postamble nil))
-  (t-check-element-values
-   #'t--build-pre/postamble
-   '(("" "" "")) nil
-   '(:html-preamble (lambda (info) nil) :html-postamble nil))
-  ;; Nil and function values do not call `org-w3ctr--pre/postamble-format-spec'.
-  (cl-letf (((symbol-function 't--pre/postamble-format-spec)
-             (lambda (&rest _) (error "unexpected"))))
-    ($l (t--build-pre/postamble 'preamble '(:html-preamble nil)) "")
-    ($l (t--build-pre/postamble
-         'preamble '(:html-preamble (lambda (_i) "ok")))
-        "ok\n"))
+  (dolist (section '(preamble postamble))
+    (let ((key (if (eq section 'preamble) :html-preamble :html-postamble)))
+      ($l (t--build-pre/postamble section (list key nil)) "")
+      (dolist (blank '(nil "" "  \n"))
+        ($l (t--build-pre/postamble section (list key (lambda (_i) blank))) ""))
+      ;; A named function receives the original INFO.  Its HTML is literal.
+      (let ((info (list key 't-test-section)))
+        (cl-letf (((symbol-function 't-test-section)
+                   (lambda (received) ($q info received) "<p>%d 100%</p>")))
+          ($l (t--build-pre/postamble section info) "<p>%d 100%</p>\n")))
+      (dlet ((old-template "<p>%d</p>"))
+        (dolist (bad '("%d" old-template []))
+          ($e!l (org-export-string-as "Body." 'w3ctr nil (list key bad))
+                (list 'org-w3ctr-error (format "Invalid %s: %S" section bad)))))
+      ($e!l (t--build-pre/postamble section (list key (lambda (_i) 42)))
+            (list 'org-w3ctr-error (format "Invalid %s result: 42" section)))))
   ($e!l (t--build-pre/postamble 'other nil)
-        '(org-w3ctr-error "Invalid pre/postamble type: other"))
-  ;; Unknown format-spec codes signal `org-w3ctr-error'.
-  ($e! (t--build-pre/postamble 'preamble '(:html-preamble "%z"))
-       'org-w3ctr-error)
-  ;; With no :html-postamble in the plist, the export environment
-  ;; fills the default: the back-to-top arrow.
-  (t-check-element-values
-   #'t--build-pre/postamble
-   `(("" ,($c "<p role=\"navigation\" id=\"back-to-top\">"
-              "<a href=\"#title\"><abbr title=\"Back to Top\">↑"
-              "</abbr></a></p>\n") ""))
-   nil '(:html-preamble nil)))
+        '(org-w3ctr-error "Invalid pre/postamble type: other")))
 
 (ert-deftest t--get-info-date ()
   "Tests for `org-w3ctr--get-info-date'."
@@ -9778,6 +9666,16 @@ COUNTER, a cons cell, has its car incremented on every call."
             "<dt>Public License:</dt> <dd>LICENSE</dd>\n"
             "</dl>\n</details>\n<hr>"))))
 
+(ert-deftest t-postamble-default-function ()
+  "Tests for `org-w3ctr-postamble-default-function'."
+  (let ((link (concat "<p role=\"navigation\" id=\"back-to-top\">"
+                      "<a href=\"#title\"><abbr title=\"Back to Top\">\u2191"
+                      "</abbr></a></p>\n")))
+    ($l (t-postamble-default-function nil) link)
+    ($s (string-search link (org-export-string-as "Body." 'w3ctr)))
+    ($n (string-search link (org-export-string-as
+                             "Body." 'w3ctr nil '(:html-postamble nil))))))
+
 ;;;; Table of Contents
 
 (ert-deftest t--toc-headline-secno ()
@@ -10361,7 +10259,8 @@ that changes them fails here instead of corrupting a TOC silently."
                ["<svg><defs><path id=\"MJX-7-X\" d=\"M0\"></path></defs><use href=\"#MJX-7-X\"></use></svg>"])))
     (with-temp-buffer
       (insert (org-export-string-as "#+TITLE: Title \\(x\\)\nBody." 'w3ctr nil
-                                    '(:with-latex svg-by-mathjax :html-postamble "%t")))
+                                    (list :with-latex 'svg-by-mathjax :html-postamble
+                                          (lambda (i) (org-export-data (t--pget i :title) i)))))
       ($l (count-matches "id=\"MJX-0-X\"" (point-min) (point-max)) 1)
       ($l (count-matches "href=\"#MJX-0-X\"" (point-min) (point-max)) 2))))
 
