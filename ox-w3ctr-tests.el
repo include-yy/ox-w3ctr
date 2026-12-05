@@ -5247,7 +5247,13 @@ fresh: the code under test may store its state in it."
         (("k" . "end"))))
   ;; Trailing newline produces a trailing empty line.
   ($l (t--fontify-split-lines '((nil . "a\n")))
-      '(((nil . "a")) nil)))
+      '(((nil . "a")) nil))
+  ;; CRLF, standalone CR, and cross-token CR+LF split cleanly without stray CR.
+  ($l (t--fontify-split-lines '(("c" . "a\r\nb\rc\nd")))
+      '((("c" . "a")) (("c" . "b")) (("c" . "c")) (("c" . "d"))))
+  ($l (t--fontify-split-lines '(("c" . "hi\r") (nil . "\n") ("k" . "y")))
+      '((("c" . "hi")) (("k" . "y"))))
+  ($l (t--fontify-split-lines '((nil . ""))) '(nil)))
 
 (ert-deftest t--fontify-render-lines ()
   "Tests for `org-w3ctr--fontify-render-lines'."
@@ -5339,13 +5345,20 @@ fresh: the code under test may store its state in it."
                        (funcall create name inhibit-hooks)))))
           (save-window-excursion
             (t-show-fontify-report)
-            ;; A second run replaces the read-only text of the first.
+            ;; A second run replaces the read-only text of the first even
+            ;; when the report buffer is narrowed.
+            (narrow-to-region (point-min) (point-min))
             (t--fontify-note t--fontify-last-state 'decline 'shiki)
             (t-show-fontify-report)
             ($q (current-buffer) report)
             ($l (buffer-string) (t--fontify-report-text t--fontify-last-state))
             ($s (derived-mode-p 'special-mode))
             ($s buffer-read-only)
+            ($l (point) (point-min))
+            ;; Pressing `g' (`revert-buffer') refreshes live from last state.
+            (t--fontify-note t--fontify-last-state 'engine 'font-lock)
+            (revert-buffer)
+            ($l (buffer-string) (t--fontify-report-text t--fontify-last-state))
             ($l (point) (point-min))))))))
 
 ;;;; Fontify stylesheet
@@ -5689,18 +5702,26 @@ fresh: the code under test may store its state in it."
     ($l (t--font-lock-face-attribute (list face 'bold) :weight) 'bold)))
 
 (ert-deftest t--font-lock-face-attribute-internal ()
-  "Inherit is passed as t, never `default', so `default' does not leak."
-  (let ((orig (symbol-function 'face-attribute))
-        got-inherit)
-    (cl-letf (((symbol-function 'face-attribute)
+  "Explicit `:inherit default' never leaks `default' or masks lower faces."
+  (let ((orig-attr (symbol-function 'face-attribute))
+        (orig-facep (symbol-function 'facep))
+        seen-inherits)
+    (cl-letf (((symbol-function 'facep)
+               (lambda (f) (or (eq f 't-test-inherit-default)
+                               (funcall orig-facep f))))
+              ((symbol-function 'face-attribute)
                (lambda (face attribute &optional frame inherit)
-                 (when (eq attribute :foreground)
-                   (setq got-inherit inherit))
-                 (if (eq inherit 'default)
-                     "red"
-                   (funcall orig face attribute frame inherit)))))
-      ($n (t--font-lock-face-attribute '(bold) :foreground))
-      ($q got-inherit t))))
+                 (push inherit seen-inherits)
+                 (cond
+                  ((eq face 'default) "red")
+                  ((eq face 't-test-inherit-default)
+                   (if (eq attribute :inherit) 'default 'unspecified))
+                  (t (funcall orig-attr face attribute frame inherit))))))
+      ($n (t--font-lock-face-attribute '(t-test-inherit-default) :foreground))
+      ($l (t--font-lock-face-attribute
+           '(t-test-inherit-default (:foreground "blue")) :foreground)
+          "blue")
+      ($s (seq-every-p #'null seen-inherits)))))
 
 (ert-deftest t--font-lock-inline-style ()
   "Tests for `org-w3ctr--font-lock-inline-style'."
@@ -5821,9 +5842,12 @@ fresh: the code under test may store its state in it."
     ($n (with-alist '(("emacs-lisp" :font-lock nil)) "emacs-lisp"))
     ($q (with-alist '(("c" :font-lock fundamental-mode)) "c") 'fundamental-mode)
     ($n (with-alist '(("c" :font-lock no-such-mode)) "c"))
-    ;; A macro or a special form is not a mode.
+    ;; A macro, special form, minor mode, or required-arg helper is rejected.
     ($n (with-alist '(("c" :font-lock when)) "c"))
     ($n (with-alist '(("c" :font-lock if)) "c"))
+    ($n (with-alist '(("c" :font-lock electric-pair-mode)) "c"))
+    ($n (with-alist '(("c" :font-lock font-lock-mode)) "c"))
+    ($n (with-alist '(("c" :font-lock car)) "c"))
     ;; A malformed alist fails loudly.
     ($e!l (with-alist '(("c" . c-mode)) "c")
           (list 'org-w3ctr-error
@@ -5845,10 +5869,18 @@ fresh: the code under test may store its state in it."
       ($l runs 1)))
   (let ((parsers nil))
     (cl-letf (((symbol-function 't-test-fake-ts-mode) #'ignore)
+              ((symbol-function 't-test-err-ts-mode)
+               (lambda () (error "Tree-sitter for Fake isn't available")))
+              ((symbol-function 't-test-boom-ts-mode)
+               (lambda () (error "unrelated failure")))
               ((symbol-function 'treesit-parser-list)
                (lambda (&rest _) parsers)))
       (with-temp-buffer
         ($n (t--font-lock-mode-init 't-test-fake-ts-mode nil)))
+      (with-temp-buffer
+        ($n (t--font-lock-mode-init 't-test-err-ts-mode nil)))
+      (with-temp-buffer
+        ($e! (t--font-lock-mode-init 't-test-boom-ts-mode nil) 'error))
       (setq parsers '(parser))
       (with-temp-buffer
         ($s (t--font-lock-mode-init 't-test-fake-ts-mode nil))))))
@@ -6825,7 +6857,18 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--fontify-code "x < y" "zig"
                          (t-test-fontify-info :html-fontify-method 'client)
                          nil)
-        '(client . "x &lt; y"))))
+        '(client . "x &lt; y"))
+    ;; CRLF and CR line endings are normalized before tokenization so
+    ;; neither numbered nor unnumbered blocks leave stray CR before </span>.
+    (let* ((info (t-test-fontify-info))
+           (crlf (t--fontify-code "// hi\r\nint x = 1;" "c" info nil nil))
+           (crlf-n (t--fontify-code "a\r\nb\rc" "text" info nil t)))
+      ($n (string-search "\r" (cdr crlf)))
+      ($n (string-search "\r" (cdr crlf-n)))
+      ($l (cdr crlf-n)
+          ($c (t-test-numbered-line "a") "\n"
+              (t-test-numbered-line "b") "\n"
+              (t-test-numbered-line "c"))))))
 
 (ert-deftest t-fontify-code ()
   "Tests for `org-w3ctr-fontify-code'."

@@ -4527,30 +4527,42 @@ unwrapped.  The result has no wrapper element."
    tokens))
 
 (defun t--fontify-split-lines (tokens)
-  "Split TOKENS on newlines into a list of per-line token lists.
+  "Split TOKENS on line breaks into a list of per-line token lists.
 
 TOKENS is a list of (CLASS . TEXT) pairs as returned by
-`org-w3ctr--fontify-merge'.  A token whose TEXT spans multiple lines
-is broken at each newline, keeping its CLASS on every segment.
-Return nil when TOKENS is nil."
+`org-w3ctr--fontify-merge'.  Break on LF, CRLF, and CR (including a
+CR at the end of one token followed by LF at the start of the next),
+keeping CLASS on every segment.  Return nil when TOKENS is nil."
   (declare (ftype (function (list) list))
            (pure t) (important-return-value t))
   (when tokens
     (let ((lines nil)
-          (cur nil))
+          (cur nil)
+          (skip-lf nil))
       (dolist (token tokens)
         (let* ((class (car token))
                (text (cdr token))
+               (len (length text))
                (start 0)
-               nl)
-          (while (setq nl (string-search "\n" text start))
-            (when (> nl start)
-              (push (cons class (substring text start nl)) cur))
-            (push (nreverse cur) lines)
-            (setq cur nil
-                  start (1+ nl)))
-          (when (< start (length text))
-            (push (cons class (substring text start)) cur))))
+               pos)
+          (when (> len 0)
+            (when (and skip-lf (eq (aref text 0) ?\n))
+              (setq start 1))
+            (setq skip-lf nil)
+            (while (setq pos (string-match-p "[\r\n]" text start))
+              (when (> pos start)
+                (push (cons class (substring text start pos)) cur))
+              (push (nreverse cur) lines)
+              (setq cur nil)
+              (if (eq (aref text pos) ?\r)
+                  (if (and (< (1+ pos) len) (eq (aref text (1+ pos)) ?\n))
+                      (setq start (+ pos 2))
+                    (setq start (1+ pos))
+                    (when (= start len)
+                      (setq skip-lf t)))
+                (setq start (1+ pos))))
+            (when (< start len)
+              (push (cons class (substring text start)) cur)))))
       (push (nreverse cur) lines)
       (nreverse lines))))
 
@@ -4659,23 +4671,37 @@ nothing to report."
     (if parts (mapconcat #'identity (nreverse parts) "\n")
       "Nothing to report.\n")))
 
+(defun t--fontify-report-refresh (&optional _ignore-auto _noconfirm)
+  "Refresh the current buffer with the latest fontify report.
+IGNORE-AUTO and NOCONFIRM are ignored (see `revert-buffer-function')."
+  (declare (ftype (function (&optional t t) null)))
+  (unless t--fontify-last-state
+    (user-error "No export has fontified code yet"))
+  (let ((inhibit-read-only t))
+    (widen)
+    (erase-buffer)
+    (insert (t--fontify-report-text t--fontify-last-state)))
+  (goto-char (point-min))
+  nil)
+
 (defun t-show-fontify-report ()
   "Show highlighting counts for the most recent run.
 
+\\<special-mode-map>\
 A run is an export or a call to `org-w3ctr-fontify-code' that
 processed code.  For each engine, show how many blocks it highlighted
 or declined.  Other sections count engine failures, unavailable
 engines, unknown languages, unmapped faces, and unrecognized token
-slugs.  Each section lists the highest counts first."
+slugs.  Each section lists the highest counts first.  Press
+\\[revert-buffer] in the report buffer to refresh it."
   (interactive)
   (unless t--fontify-last-state
     (user-error "No export has fontified code yet"))
   (with-current-buffer (get-buffer-create "*ox-w3ctr fontify report*")
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert (t--fontify-report-text t--fontify-last-state)))
-    (special-mode)
-    (goto-char (point-min))
+    (unless (derived-mode-p 'special-mode)
+      (special-mode))
+    (setq-local revert-buffer-function #'t--fontify-report-refresh)
+    (t--fontify-report-refresh)
     (pop-to-buffer (current-buffer))))
 
 ;;;; Fontify stylesheet
@@ -4902,14 +4928,16 @@ would otherwise round it to its terminal palette."
   "Return the first specified value of ATTRIBUTE among FACES, or nil.
 
 FACES is a list of face symbols and plists, the first winning.
-Search a face's inherited attributes before later faces.  An explicit
-nil value takes precedence over inherited values and later faces."
+Search a face's inherited attributes before later faces, ignoring
+`default' even when inherited explicitly.  An explicit nil value takes
+precedence over inherited values and later faces."
   (declare (ftype (function (list symbol) t))
            (important-return-value t))
   (let ((value 'unspecified) expanded)
     (while (and faces (eq value 'unspecified))
       (let ((face (pop faces)))
         (cond
+         ((eq face 'default) nil)
          ((consp face)
           (when-let* ((entry (plist-member face attribute)))
             (setq value (cadr entry)))
@@ -4919,7 +4947,15 @@ nil value takes precedence over inherited values and later faces."
                             (plist-get face :inherit))))
               (setq faces (append (remq 'default parents) faces)))))
          ((facep face)
-          (setq value (face-attribute face attribute nil t))))))
+          (let ((direct (face-attribute face attribute nil nil)))
+            (unless (and (stringp direct)
+                         (string-prefix-p "unspecified" direct))
+              (setq value direct)))
+          (when (and (eq value 'unspecified) (not (memq face expanded)))
+            (push face expanded)
+            (let ((parents (t--font-lock-normalize-face
+                            (face-attribute face :inherit nil nil))))
+              (setq faces (append (remq 'default parents) faces))))))))
     (unless (eq value 'unspecified) value)))
 
 (defun t--font-lock-inline-style (faces)
@@ -5004,31 +5040,62 @@ LANG is a language name as a string, and INFO the info plist.  The
 entry for LANG in INFO's `:html-fontify-lang-alist' (see
 `org-w3ctr--fontify-lang-entry') decides when it has a `:font-lock'
 key (a nil value meaning no mode); otherwise `org-src-get-lang-mode'
-does.  A mode that is not a symbol naming a function (a macro or a
-special form is not one) gives nil."
+does.  Reject symbols that are not callable with zero arguments, as
+well as minor modes."
   (declare (ftype (function (string list) symbol))
            (important-return-value t))
   (let* ((entry (t--fontify-lang-entry lang info))
          (mode (if (plist-member entry :font-lock)
                    (plist-get entry :font-lock)
                  (org-src-get-lang-mode lang))))
-    (and mode (symbolp mode) (functionp mode) mode)))
+    (and mode
+         (symbolp mode)
+         (functionp mode)
+         (not (memq mode minor-mode-list))
+         (not (boundp mode))
+         (not (get mode 'variable-documentation))
+         (eql (car (func-arity mode)) 0)
+         mode)))
 
 (defun t--font-lock-mode-init (mode run-hooks)
   "Enable MODE in the current buffer and return non-nil if usable.
 
 When RUN-HOOKS is non-nil, run MODE's hooks; otherwise delay them.
 Disable undo in the buffer.  Return nil when MODE is a tree-sitter
-mode that attached no parser."
+mode that attached no parser or signaled a missing-grammar error."
   (declare (ftype (function (symbol t) boolean))
            (important-return-value t))
-  (if run-hooks
-      (funcall mode)
-    (delay-mode-hooks (funcall mode)))
-  (buffer-disable-undo)
-  (not (and (string-suffix-p "-ts-mode" (symbol-name mode))
-            (not (and (fboundp 'treesit-parser-list)
-                      (treesit-parser-list))))))
+  (let* ((ts-mode-p
+          (lambda (sym)
+            (and (symbolp sym)
+                 (or (string-suffix-p "-ts-mode" (symbol-name sym))
+                     (and (fboundp sym)
+                          (let ((def (symbol-function sym)))
+                            (and (symbolp def)
+                                 (string-suffix-p "-ts-mode"
+                                                  (symbol-name def)))))))))
+         (ok (condition-case err
+                 (progn
+                   (if run-hooks
+                       (funcall mode)
+                     (delay-mode-hooks (funcall mode)))
+                   t)
+               (error
+                (if (and (or (funcall ts-mode-p mode)
+                             (funcall ts-mode-p major-mode))
+                         (not (and (fboundp 'treesit-parser-list)
+                                   (treesit-parser-list)))
+                         (let ((case-fold-search t))
+                           (string-match-p "tree-sitter"
+                                           (error-message-string err))))
+                    nil
+                  (signal err))))))
+    (buffer-disable-undo)
+    (and ok
+         (not (and (or (funcall ts-mode-p mode)
+                       (funcall ts-mode-p major-mode))
+                   (not (and (fboundp 'treesit-parser-list)
+                             (treesit-parser-list))))))))
 
 (defun t--font-lock-buffer (mode run-hooks)
   "Return a reusable buffer initialized in MODE, or nil to decline.
@@ -5573,7 +5640,10 @@ non-nil, wrap each line in `<span class=\"line\">' via
   (declare (ftype (function (string (or null string) list t &optional boolean)
                             (cons symbol string)))
            (important-return-value t))
-  (let ((chain (t--fontify-chain-for element info)))
+  (let ((code (if (string-search "\r" code)
+                  (replace-regexp-in-string "\r\n?" "\n" code t t)
+                code))
+        (chain (t--fontify-chain-for element info)))
     (t--fontify-check-options info)
     (if (or (string-empty-p code) (null lang))
         (cons 'plain
