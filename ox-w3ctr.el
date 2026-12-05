@@ -3730,7 +3730,11 @@ Body-only exports omit the template."
          (list (t--pget info :author)))))))
 
 (defun t--latex-listed-elements (roots info)
-  "Return an eq table of elements listed by TOC keywords in ROOTS under INFO."
+  "Return an eq hash table of elements whose short captions need a math scan.
+
+Look in ROOTS for #+TOC: tables and #+TOC: listings.  For each
+requested list, collect its elements from INFO and map each element
+to t.  Return an empty table if neither list is requested."
   (declare (ftype (function (list list) hash-table)) (important-return-value t))
   (let ((listed (make-hash-table :test #'eq))
         types)
