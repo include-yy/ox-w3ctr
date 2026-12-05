@@ -7030,6 +7030,33 @@ COUNTER, a cons cell, has its car incremented on every call."
             '(org-w3ctr-error
               "Line numbers are not supported with the `client' fontify engine")))))
 
+(ert-deftest t-src-block-line-numbers-from-zero ()
+  "Number source lines from zero and continue in an example block."
+  (let* ((src (concat "#+begin_src text -n 0\na\nb\n#+end_src\n\n"
+                      "#+begin_example +n\nc\n#+end_example"))
+         (out (org-export-string-as src 'w3ctr t '(:html-fontify-method nil))))
+    ($s (string-search (concat "<code class=\"language-text line-numbers\""
+                               " style=\"counter-reset: line -1\">")
+                       out))
+    ($s (string-search (concat "<pre class=\"line-numbers\""
+                               " style=\"counter-reset: line 1\">")
+                       out))))
+
+(ert-deftest t-src-block-line-numbers-empty-line ()
+  "Distinguish a truly empty block from a blank or label-only line."
+  (let ((org-export-use-babel nil)
+        (org-coderef-label-format "(ref:%s)"))
+    (dolist (value '("" "\n" "(ref:only)\n"))
+      (let* ((src (concat "#+begin_src text -n\n" value "#+end_src"))
+             (out (org-export-string-as src 'w3ctr t
+                                        '(:html-fontify-method nil))))
+        ($s (string-search
+             (concat "<code class=\"language-text line-numbers\">"
+                     (unless (string-empty-p value)
+                       "<span class=\"line\"></span>")
+                     "</code>")
+             out))))))
+
 (ert-deftest t-inline-src-block ()
   "Tests for `org-w3ctr-inline-src-block'."
   (let ((t--fontify-last-state nil)

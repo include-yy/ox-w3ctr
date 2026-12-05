@@ -183,3 +183,6 @@ transcoders, re-entrant call sites -- for a ceiling bounded by the
   labeled equation =energy=, =[[https://example.org][see \eqref{energy}]]=
   emits nested =<a>= elements in both server-side MathML and SVG modes.
   Decide which link target to keep and test the exported anchor structure.
+
+- If the shift between lines 99 and 100 becomes distracting, consider
+  increasing the CSS line-number gutter's =min-width= to =3ch=.

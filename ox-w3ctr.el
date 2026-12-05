@@ -441,7 +441,11 @@ math in one batch, including forward references to equation labels."
 
 It is called with FRAG, the unescaped LaTeX string, and INFO, the
 info plist.  Return HTML, MathML or SVG to insert verbatim, or nil
-to emit nothing.  The default displays FRAG as HTML-escaped text."
+to emit nothing.  The default displays FRAG as HTML-escaped text.
+
+Calls can occur out of document order, and the same fragment may be
+formatted again for a table of contents entry.  Keep the result
+independent of call order and call count."
   :group 'org-export-w3ctr
   :type 'function)
 
@@ -5585,8 +5589,7 @@ non-nil, wrap each line in `<span class=\"line\">' via
   (let ((chain (t--fontify-chain-for element info)))
     (t--fontify-check-options info)
     (cond
-     ((string-empty-p code) (cons 'plain ""))
-     ((null lang)
+     ((or (string-empty-p code) (null lang))
       (cons 'plain
             (if numbered
                 (t--fontify-render-lines (list (cons nil code)))
@@ -5639,8 +5642,10 @@ unless the author supplies attributes.  A block highlighted by the
            (important-return-value t))
   (let* ((lang (org-element-property :language src-block))
          (num-start (org-export-get-loc src-block info))
-         (res (t--fontify-code (t--code-text src-block) lang info src-block
-                               (not (null num-start))))
+         ;; A blank or label-only line can become empty in the cleaned code.
+         (numbered (and num-start
+                        (length> (org-element-property :value src-block) 0)))
+         (res (t--fontify-code (t--code-text src-block) lang info src-block numbered))
          (classes (delq nil
                         (list (when lang
                                 (concat "language-"
@@ -5649,7 +5654,7 @@ unless the author supplies attributes.  A block highlighted by the
          (class (if classes
                     (format " class=\"%s\"" (mapconcat #'identity classes " "))
                   ""))
-         (style (if (and num-start (> num-start 0))
+         (style (if (and num-start (not (zerop num-start)))
                     (format " style=\"counter-reset: line %d\"" num-start)
                   ""))
          (client-attr (if (eq (car res) 'client)
