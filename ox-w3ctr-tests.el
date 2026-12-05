@@ -3966,7 +3966,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
     ($l (t--latex-target-tag "<g id=mjx-eqn:a/b data-org-eqtarget=3/>"
                              'finalize seen)
         "<g id=mjx-eqn:a/b/>")
-    ($l (t--latex-target-tag marked 'omit nil) "<mtd>")))
+    ($l (t--latex-target-tag marked 'omit nil) "<mtd>")
+    ($l (t--latex-target-tag plain 'omit nil) "<mtd>")))
 
 (ert-deftest t--latex-equation-targets ()
   "Tests for `org-w3ctr--latex-equation-targets'."
@@ -4115,7 +4116,9 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   (declare (indent 1) (debug (form body)))
   `(let* ((name (make-temp-name "ox-w3ctr-test-jstools-"))
           (t--jstools (t--jrpc-make
-                       name (t--jrpc--command t--jstools))))
+                       name (t--jrpc--command t--jstools)
+                       (t--jrpc--timeout t--jstools)
+                       (t--jrpc--methods t--jstools))))
      (skip-unless (t--jstools-available-p ,package))
      (unwind-protect
          (progn ,@body)
@@ -4172,8 +4175,8 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
                           (concat src body) 'w3ctr nil opts)))
               ($s (string-match-p "See[ \n]+(1)" html))
               ($s (string-search "id=\"mjx-eqn:body\"" html)))
-            ;; A target is illegal even when no one references it.  An
-            ;; A tag alone can generate a target.
+            ;; A target is illegal even when no one references it.  A tag
+            ;; alone can generate a target.
             (dolist (case (list (list labeled "")
                                 (list labeled "\nSee \\eqref{only}.")
                                 (list "x\\tag{T}" "")))
@@ -5027,35 +5030,38 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--fontify-face-table ()
   "Tests for `org-w3ctr--fontify-face-table'."
-  ($l (t--fontify-face-table (t-test-fontify-info)) t-fontify-faces)
-  ;; An extra entry comes first, so it shadows the default one; slugs
-  ;; may contain digits and hyphens after the leading letter.
-  (let ((table (t--fontify-face-table
-                (t-test-fontify-info :html-fontify-extra-faces
-                                     '((font-lock-keyword-face . "kw")
-                                       (my-face . "k2-a"))))))
-    ($l (car table) '(font-lock-keyword-face . "kw"))
-    ($l (cdr (assq 'font-lock-keyword-face table)) "kw")
-    ($l (cdr (assq 'my-face table)) "k2-a"))
-  ;; Malformed entries fail loudly; slugs are lowercase even under
-  ;; `case-fold-search'.
-  (let ((case-fold-search t))
-    (dolist (bad '(("face" . "x") (nil . "x") (t . "x") (:kw . "x")
-                   (foo . "") (foo . "K") (foo . "1a") (foo . "-a")
-                   (foo . "a_b") (foo . "a\n") (foo . k) foo))
-      ($e!l (t--fontify-face-table
-             (t-test-fontify-info :html-fontify-extra-faces (list bad)))
-            (list 'org-w3ctr-error
-                  (format "Malformed fontify face entry: %S" bad)))))
-  ($e!l (t--fontify-face-table (t-test-fontify-info :html-fontify-faces 'x))
-        '(org-w3ctr-error "Fontify faces must be a list: x"))
-  ($e!l (t--fontify-face-table
-         (t-test-fontify-info :html-fontify-extra-faces 'x))
-        '(org-w3ctr-error "Fontify extra faces must be a list: x"))
-  ($e!l (t--fontify-face-table
-         (t-test-fontify-info :html-fontify-extra-faces '((foo . "k") . bar)))
-        '(org-w3ctr-error
-          "Fontify extra faces must be a list: ((foo . \"k\") . bar)")))
+  (let ((t-fontify-faces
+         (eval (car (get 't-fontify-faces 'standard-value)) t))
+        (t-fontify-extra-faces nil))
+    ($l (t--fontify-face-table (t-test-fontify-info)) t-fontify-faces)
+    ;; An extra entry comes first, so it shadows the default one; slugs
+    ;; may contain digits and hyphens after the leading letter.
+    (let ((table (t--fontify-face-table
+                  (t-test-fontify-info :html-fontify-extra-faces
+                                       '((font-lock-keyword-face . "kw")
+                                         (my-face . "k2-a"))))))
+      ($l (car table) '(font-lock-keyword-face . "kw"))
+      ($l (cdr (assq 'font-lock-keyword-face table)) "kw")
+      ($l (cdr (assq 'my-face table)) "k2-a"))
+    ;; Malformed entries fail loudly; slugs are lowercase even under
+    ;; `case-fold-search'.
+    (let ((case-fold-search t))
+      (dolist (bad '(("face" . "x") (nil . "x") (t . "x") (:kw . "x")
+                     (foo . "") (foo . "K") (foo . "1a") (foo . "-a")
+                     (foo . "a_b") (foo . "a\n") (foo . k) foo))
+        ($e!l (t--fontify-face-table
+               (t-test-fontify-info :html-fontify-extra-faces (list bad)))
+              (list 'org-w3ctr-error
+                    (format "Malformed fontify face entry: %S" bad)))))
+    ($e!l (t--fontify-face-table (t-test-fontify-info :html-fontify-faces 'x))
+          '(org-w3ctr-error "Fontify faces must be a list: x"))
+    ($e!l (t--fontify-face-table
+           (t-test-fontify-info :html-fontify-extra-faces 'x))
+          '(org-w3ctr-error "Fontify extra faces must be a list: x"))
+    ($e!l (t--fontify-face-table
+           (t-test-fontify-info :html-fontify-extra-faces '((foo . "k") . bar)))
+          '(org-w3ctr-error
+            "Fontify extra faces must be a list: ((foo . \"k\") . bar)"))))
 
 (ert-deftest t--fontify-face-table-cache ()
   "Validated face table is cached by `eq' in state and invalidated on change."
@@ -5084,8 +5090,11 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--fontify-slugs-stylesheet ()
   "The shipped stylesheet has rules for exactly the default token slugs."
-  (let ((css (file-name-concat t--dir "assets" "style.css"))
-        (slugs (t--fontify-slugs (t-test-fontify-info))))
+  (let* ((css (file-name-concat t--dir "assets" "style.css"))
+         (faces (eval (car (get 't-fontify-faces 'standard-value)) t))
+         (slugs (t--fontify-slugs
+                 (t-test-fontify-info :html-fontify-faces faces
+                                      :html-fontify-extra-faces nil))))
     (skip-unless (file-readable-p css))
     (with-temp-buffer
       (insert-file-contents css)
@@ -5094,7 +5103,7 @@ fresh: the code under test may store its state in it."
         (while (re-search-forward "^\\.tok-\\([a-z][a-z0-9-]*\\) {" nil t)
           (push (match-string 1) rules))
         ($l (sort (copy-sequence slugs) #'string<)
-            (sort (delete-dups rules) #'string<))))))
+            (sort rules #'string<))))))
 
 (ert-deftest t--fontify-slugs-cache ()
   "Slugs list is cached in an existing fontify state and invalidated on change."
@@ -5185,8 +5194,10 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--fontify-check-tokens ()
   "Tests for `org-w3ctr--fontify-check-tokens'."
-  (let ((info (t-test-fontify-info))
-        (tokens '(("k" . "ab") (nil . "c") ((style . "color: red;") . "d"))))
+  (let* ((faces (eval (car (get 't-fontify-faces 'standard-value)) t))
+         (info (t-test-fontify-info :html-fontify-faces faces
+                                    :html-fontify-extra-faces nil))
+         (tokens '(("k" . "ab") (nil . "c") ((style . "color: red;") . "d"))))
     ;; Well-formed tokens come back as they are.
     ($q (t--fontify-check-tokens tokens "abcd" 'eng info) tokens)
     ($n (t--fontify-check-tokens nil "" 'eng info))
@@ -5210,6 +5221,7 @@ fresh: the code under test may store its state in it."
             "Engine eng returned tokens that do not add up to the code"))
     ;; Which slugs are known depends on INFO.
     (let ((extra (t-test-fontify-info
+                  :html-fontify-faces faces
                   :html-fontify-extra-faces '((foo . "zz")))))
       ($l (t--fontify-check-tokens '(("zz" . "a")) "a" 'eng extra)
           '(("zz" . "a"))))))
@@ -5503,7 +5515,7 @@ fresh: the code under test may store its state in it."
         (sort (delete-dups (mapcar #'cdr faces)) #'string<))
     ;; Contrast: every colour reaches the WCAG AA ratio 4.5 on every
     ;; background code is drawn on in that theme (light: the page, the
-    ;; `pre > code.src' tint and that tint inside an `.example' box;
+    ;; `pre > code' tint and that tint inside an `.example' box;
     ;; dark: the same three with the dark-theme values), computed here
     ;; from the WCAG formula rather than by the generator.
     (let* ((lin (lambda (c) (let ((c (/ c 255.0)))
@@ -7350,7 +7362,17 @@ using `signal' for WINNER when the dispatcher signals an error."
                 "src_\"><img/src=x>{y}" 'w3ctr t
                 '(:html-fontify-unknown-language plain))))
       ($s (string-match-p "language-&quot;&gt;&lt;img/src=x&gt;" out))
-      ($n (string-match-p "<img" out)))))
+      ($n (string-match-p "<img" out)))
+    ;; Client engine marks inline <code> and triggers <head> injection.
+    (let ((doc (org-export-string-as
+                "src_unknown-lang-xyz[:fontify client]{x = 1}" 'w3ctr nil
+                '(:html-include-fixup-js nil
+                                         :html-head-include-style nil
+                                         :html-fontify-client-config "<!-- INLINE-CLIENT -->\n"))))
+      ($s (string-search
+           "<code class=\"language-unknown-lang-xyz\" data-fontify=\"client\">x = 1</code>"
+           doc))
+      ($s (string-search "<!-- INLINE-CLIENT -->" doc)))))
 
 
 ;;; Objects
@@ -9757,7 +9779,19 @@ using `signal' for WINNER when the dispatcher signals an error."
         ($l (setup "") "bundled\n")
         ($l (setup " \t\n") "bundled\n")
         ($l (setup "override") "override")
-        ($l reads 1)))))
+        ($l reads 1))))
+  ;; Smoke check against the shipped highlight-client.html asset.
+  (let ((asset (file-name-concat t--dir "assets" "highlight-client.html"))
+        (t--fontify-client-config-cache nil))
+    (when (file-readable-p asset)
+      (let ((html (t-fontify-client-head-default-function
+                   '(:html-fontify-client-config ""))))
+        ($s (string-search "script defer src=" html))
+        ($s (string-search "typeof hljs !== \"undefined\"" html))
+        ($s (string-search "code[data-fontify=\"client\"]" html))
+        ($q (t-fontify-client-head-default-function
+             '(:html-fontify-client-config ""))
+            html)))))
 
 (ert-deftest t--build-fontify-client-head ()
   "Tests for `org-w3ctr--build-fontify-client-head'."
@@ -9780,7 +9814,7 @@ using `signal' for WINNER when the dispatcher signals an error."
   ;; <head> receives the client setup only when a block uses `client'.
   (let* ((t--fontify-last-state nil)
          (opts (list :html-include-fixup-js nil
-                     :html-head-include-default-style nil
+                     :html-head-include-style nil
                      :html-fontify-client-config "<!-- CLIENT-HL -->\n"))
          (mixed (org-export-string-as
                  ($c "#+options: fontify:(font-lock client)\n\n"

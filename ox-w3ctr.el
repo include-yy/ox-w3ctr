@@ -3957,7 +3957,8 @@ match.  Do nothing for ordinary tags or self-closing opaque tags."
 For `mark', pass the same NUMBERS table for every fragment in the
 render batch.  Use `omit' for TOC copies and `finalize' for the body.
 Finalization only changes tags with a data-org-eqtarget attribute."
-  (declare (ftype (function (string symbol &optional hash-table) string))
+  (declare (ftype (function (string symbol &optional (or null hash-table))
+                            string))
            (important-return-value t))
   (let ((case-fold-search t)
         (needle (pcase action
