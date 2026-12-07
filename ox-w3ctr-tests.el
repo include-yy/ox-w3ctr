@@ -8545,6 +8545,21 @@ using `signal' for WINNER when the dispatcher signals an error."
            "<time datetime=\"2025-03-31\">[2025-03-31]</time>"))
      ("<%%(diary-float t 4 2)>" "&lt;%%(diary-float t 4 2)&gt;"))
    t '(:html-timezone "UTC+8"))
+  ;; A warning's "--" belongs to its endpoint in both kinds of range.
+  (let ((info '( :html-timestamp-formats raw
+                 :html-timezone "UTC"
+                 :with-special-strings nil)))
+    ($s (string-search
+         ($c "<p><time datetime=\"2025-05-01\">&lt;2025-05-01 Thu --2d&gt;"
+             "</time>--<time datetime=\"2025-05-03\">&lt;2025-05-03 Sat&gt;"
+             "</time></p>")
+         (org-export-string-as
+          "<2025-05-01 Thu --2d>--<2025-05-03 Sat>" 'w3ctr t info)))
+    ($s (string-search
+         ($c "<p><time datetime=\"2025-05-01T09:00Z\">"
+             "&lt;2025-05-01 Thu 09:00-11:00 --2d&gt;</time></p>")
+         (org-export-string-as
+          "<2025-05-01 Thu 09:00-11:00 --2d>" 'w3ctr t info))))
   ;; Custom `(DATE . DATETIME)' formats and timezone conversion.
   (t-check-element-values
    #'t-timestamp

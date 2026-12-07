@@ -6393,17 +6393,17 @@ Signal `org-w3ctr-error' on any other type."
       (_ (t-error "Unknown timestamp type: %s" type)))))
 
 (defun t--timestamp-split-range (timestamp text)
-  "Split TEXT into one or two parts according to TIMESTAMP's type.
+  "Return TIMESTAMP's display TEXT as a list of one or two strings.
 
-When TIMESTAMP is an `active-range' or `inactive-range' and TEXT
-contains \"--\", return the two halves around the first \"--\".
-Otherwise return a one-element list containing TEXT."
+For a range with two bracketed endpoints, split at the double hyphen
+between them, keeping each endpoint's brackets.  Otherwise return a
+one-element list containing TEXT."
   (declare (ftype (function (t string) list))
            (pure t) (important-return-value t))
   (if-let* (((memq (org-element-property :type timestamp)
                    '(active-range inactive-range)))
-            (pos (string-search "--" text)))
-      (list (substring text 0 pos) (substring text (+ pos 2)))
+            (pos (string-match-p (rx (any "]>") "--" (any "[<")) text)))
+      (list (substring text 0 (1+ pos)) (substring text (+ pos 3)))
     (list text)))
 
 (defun t--timestamp-parts (timestamp info)
