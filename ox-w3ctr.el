@@ -6432,9 +6432,9 @@ value."
           (t--timestamp-format-parts
            timestamp
            (org-time-stamp-format
-            (org-element-property :hour-start timestamp) nil 'custom)
+            (org-element-property :hour-start timestamp) 'keep-format 'custom)
            (org-time-stamp-format
-            (org-element-property :hour-end timestamp) nil 'custom))
+            (org-element-property :hour-end timestamp) 'keep-format 'custom))
         (t--timestamp-split-range
          timestamp (t--interpret-timestamp timestamp))))
      ((consp fmts)

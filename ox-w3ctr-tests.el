@@ -8473,9 +8473,15 @@ using `signal' for WINNER when the dispatcher signals an error."
              (org-timestamp-custom-formats
               '("%m/%d/%y" . "%m/%d/%y %H:%M")))
         ($l (t--timestamp-parts (f "[2011-11-18]") info)
-            '("<11/18/11>"))
+            '("11/18/11"))
         ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") info)
-            '("<11/18/11 06:54>" "<11/18/11 14:54>"))))
+            '("11/18/11 06:54" "11/18/11 14:54")))
+      (dlet ((org-display-custom-times t)
+             (org-timestamp-custom-formats '("[%F]" . "<%F %R>")))
+        ($l (t--timestamp-parts (f "[2011-11-18]") info)
+            '("[2011-11-18]"))
+        ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") info)
+            '("[2022-06-07]" "<2022-06-08 21:00>"))))
     ;; (DATE . DATETIME): literal format strings, no {} stripping.
     (let ((info '(:html-timestamp-formats ("%F" . "[%F %R]"))))
       ($l (t--timestamp-parts (f "[2011-11-18]") info) '("2011-11-18"))
