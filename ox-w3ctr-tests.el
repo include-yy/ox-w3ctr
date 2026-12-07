@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'dom)
+(require 'xml)
 (require 'ox-w3ctr)
 
 ;; Org's error messages quote with `...'; keep it as backticks so the
@@ -3257,7 +3258,7 @@ int a = 1;</code></p>\n</details>")
   ($l (t--sexp2html-tag 'my-card) "my-card")
   ($e!l (t--sexp2html-tag :div)
         '(org-w3ctr-error "Invalid S-expression tag: :div"))
-  (dolist (tag (list 'My\ Tag 'x/y 'x>y 'p=1 'a&b (intern "a\x01b")))
+  (dolist (tag (list '1abc 'My\ Tag 'x/y 'x>y 'p=1 'a&b (intern "a\x01b")))
     ($e! (t--sexp2html-tag tag) 'org-w3ctr-error))
   ($e!l (t--sexp2html-tag nil)
         '(org-w3ctr-error "Invalid S-expression tag: nil"))
@@ -3986,16 +3987,20 @@ Anything else -- a leaked `wrong-type-argument', say
               (list 'org-w3ctr-error
                     (format "Invalid MathJax document response: %S"
                             bad)))))
-    ;; Large batches cap the RPC timeout instead of scaling forever.
-    (let (got-timeout
-          (large (make-vector 200 '(:tex "x" :display :json-false))))
+    ;; The timeout grows with the batch and caps at twelve times the base.
+    (let ((t--jstools (t--jrpc-make "test-math" nil 10))
+          timeouts)
       (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
                 ((symbol-function 't--jcall)
-                 (lambda (_client _method _params &optional timeout)
-                   (setq got-timeout timeout)
-                   (make-vector 200 "ok"))))
-        (t--render-math-document large 'mathml-by-mathjax nil)
-        ($s (<= got-timeout (* 12 (t--jrpc--timeout t--jstools))))))
+                 (lambda (_client _method params &optional timeout)
+                   (push timeout timeouts)
+                   (make-vector (length (plist-get params :entries)) "ok"))))
+        (dolist (count '(1 200 2000))
+          (t--render-math-document (make-vector count (aref entries 0))
+                                   'mathml-by-mathjax nil)))
+      (pcase-let ((`(,small ,medium ,large) (nreverse timeouts)))
+        ($s (< small medium 120))
+        ($s (= large 120))))
     ;; A synthetic TOC keyword with nil `:value' must not crash.
     ($n (t--latex-index-contents
          (list (list 'org-data nil (org-element-create 'keyword '(:key "TOC"))))
@@ -4048,6 +4053,10 @@ Anything else -- a leaked `wrong-type-argument', say
     ($l (t--latex-equation-targets
          (concat opaque literal plain marked marked) 'finalize)
         (concat opaque literal plain plain "<mtd>"))
+    ;; Direct rendering can return an equation ID without an internal marker.
+    ($l (t--latex-equation-targets
+         "<math id=\"ordinary\"><mi id=\"mjx-eqn:x\">x</mi></math>" 'omit)
+        "<math id=\"ordinary\"><mi>x</mi></math>")
     ($l (t--latex-equation-targets
          (concat "<svg><title/>" marked "</svg>") 'omit)
         "<svg><title/><mtd></svg>")))
@@ -4765,13 +4774,12 @@ Anything else -- a leaked `wrong-type-argument', say
    #'t-paragraph
    '(("[[./1.png]]" "<p><a href=\"./1.png\">./1.png</a></p>"))
    t '(:html-inline-images nil))
-  ;; nil CONTENTS: math under `tex:nil' is pruned before the
-  ;; transcoder runs, and the empty paragraph is "" (including in a list item)
+  ;; Math pruned under `tex:nil' leaves only the paragraph's attributes.
   (t-check-element-values
    #'t-paragraph
    '(("$x^2$" "")
      ("- $x^2$" "")
-     ("#+attr__: [x]\n$x^2$" ""))
+     ("#+attr__: [x]\n$x^2$" "<span class=\"x\"></span>"))
    t '(:with-latex nil)))
 
 (ert-deftest t-paragraph-empty-anchor ()
@@ -4785,6 +4793,20 @@ Anything else -- a leaked `wrong-type-argument', say
     ($s (string-search "<li><span id=\"custom\"></span></li>" html)))
   (t-check-element-values
    #'t-paragraph '(("#+name: p\n#+attr__: (id nil)\n@@latex:x@@" "")) t))
+
+(ert-deftest t-paragraph-empty-attrs ()
+  "Keep an empty span only when the paragraph has attributes to emit."
+  (t-check-element-values
+   #'t-paragraph
+   '(("#+attr_html: :class hook :data-x 1\n@@html:@@"
+      "<span class=\"hook\" data-x=\"1\"></span>")
+     ("#+name: p\n#+attr_html: :class hook\n$x$"
+      "<span id=\"p\" class=\"hook\"></span>")
+     ("#+name: p\n#+attr__: (id nil) [hook]\n$x$"
+      "<span class=\"hook\"></span>")
+     ("#+attr__: (class nil)\n@@html:@@" "")
+     ("@@html:@@" ""))
+   t '(:with-latex nil)))
 
 (ert-deftest t-paragraph-figure-attrs ()
   "Resolve a link to the figure's explicit id and split its image attributes."
@@ -4829,6 +4851,19 @@ Anything else -- a leaked `wrong-type-argument', say
       ($e!l (t--coderef-regexp '(example-block nil))
             (list 'org-w3ctr-error
                   "Invalid code reference label format: \"bad\"")))))
+
+(ert-deftest t--coderef-definition-line ()
+  "Tests for `org-w3ctr--coderef-definition-line'."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (with-temp-buffer
+      (insert "#+caption: (ref:other)\n#+begin_example\n\n"
+              "a (ref:x)\nb (ref:x)\n#+end_example\n\nText (ref:other)")
+      (org-mode)
+      (let ((block (t-parse1 'example-block)))
+        ($l (t--coderef-definition-line block "x") 4)
+        ($n (t--coderef-definition-line block "other"))
+        (with-temp-buffer
+          ($n (t--coderef-definition-line block "x")))))))
 
 (ert-deftest t--code-text ()
   "Tests for `org-w3ctr--code-text'."
@@ -4876,7 +4911,9 @@ Anything else -- a leaked `wrong-type-argument', say
       ($e!l (org-export-string-as
              (concat caption "#+begin_src text\nx (ref:bad label)\n#+end_src")
              'w3ctr t '(:html-fontify-method nil))
-            '(org-w3ctr-error "Invalid code reference label: bad label")))))
+            (list 'org-w3ctr-error
+                  (format "Invalid code reference label: bad label at line %d"
+                          (if (string-empty-p caption) 2 3)))))))
 
 (ert-deftest t--coderef-labels ()
   "Tests for `org-w3ctr--coderef-labels'."
@@ -4969,12 +5006,33 @@ Anything else -- a leaked `wrong-type-argument', say
            ($c "#+begin_example\nx (ref:dup)\n#+end_example\n\n"
                "#+begin_example\ny (ref:dup)\n#+end_example\n")
            'w3ctr t)
-          '(org-w3ctr-error "Duplicate code reference label: dup"))
+          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))
     ($e!l (org-export-string-as
            ($c "#+begin_src text\nx (ref:dup)\n#+end_src\n\n"
                "#+begin_src text\ny (ref:dup)\n#+end_src\n")
            'w3ctr t '(:html-fontify-method nil))
-          '(org-w3ctr-error "Duplicate code reference label: dup"))))
+          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))))
+
+(ert-deftest t--coderef-table-error-locations ()
+  "Report definition lines even when an earlier link triggers indexing."
+  (let ((org-coderef-label-format "(ref:%s)")
+        (org-export-use-babel nil))
+    (dolist (kind '("example" "src"))
+      (let* ((open (concat "#+begin_" kind (if (equal kind "src") " text" "")))
+             (end (concat "\n#+end_" kind "\n"))
+             (prefix "See [[(other)]].\n\n#+name: first\n#+caption: C\n"))
+        (dolist (case '((" -l \"bad\"\nx"
+                         "Invalid code reference label format: \"bad\" at line 5")
+                        ("\na\nb (ref:bad name)"
+                         "Invalid code reference label: bad name at line 7")))
+          ($e!l (org-export-string-as (concat prefix open (car case) end) 'w3ctr t)
+                (list 'org-w3ctr-error (cadr case))))
+        ($e!l (org-export-string-as
+               (concat prefix open " -l \"((%s))\"\nx\ny ((dup))\nz ((dup))" end
+                       "\n#+name: next\n" open "\na\nb (ref:dup)" end)
+               'w3ctr t)
+              '(org-w3ctr-error
+                "Duplicate code reference label: dup at line 14 (first defined at line 7)"))))))
 
 (ert-deftest t--coderef-table-footnotes ()
   "Index a code block in a footnote only when the note is referenced."
@@ -4983,7 +5041,7 @@ Anything else -- a leaked `wrong-type-argument', say
         (note "\n[fn:n] Details.\n\n#+name: sample\n#+begin_example\ny (ref:line)\n#+end_example")
         (org-coderef-label-format "(ref:%s)"))
     ($e!l (org-export-string-as (concat link note) 'w3ctr t)
-          '(org-w3ctr-error "No example or source block defines (ref:line)"))
+          '(org-w3ctr-error "No example or source block defines (ref:line) at line 1"))
     (let ((html (org-export-string-as (concat main link note) 'w3ctr t)))
       ($s (string-search "href=\"#main\" class=\"coderef\"" html))
       ($n (string-search "id=\"sample\"" html)))
@@ -4991,7 +5049,8 @@ Anything else -- a leaked `wrong-type-argument', say
       ($s (string-search "href=\"#sample\" class=\"coderef\"" html))
       ($s (string-search "id=\"sample\"" html)))
     ($e!l (org-export-string-as (concat main "Note[fn:n]. " link note) 'w3ctr t)
-          '(org-w3ctr-error "Duplicate code reference label: line"))))
+          '(org-w3ctr-error
+            "Duplicate code reference label: line at line 12 (first defined at line 3)"))))
 
 ;;;; Example Block
 
@@ -5121,6 +5180,10 @@ Anything else -- a leaked `wrong-type-argument', say
 
 ;;;; Fontify token IR
 
+(defun t-test-default-fontify-faces ()
+  "Return the shipped face-to-slug table for tests of default highlighting."
+  (eval (car (get 't-fontify-faces 'standard-value)) t))
+
 (defun t-test-fontify-info (&rest plist)
   "Return a fresh INFO for the fontify functions.
 PLIST comes first, so its keys win, then the current values of the
@@ -5166,11 +5229,18 @@ fresh: the code under test may store its state in it."
 (ert-deftest t--fontify-face-table-cache ()
   "Validated face table is cached by `eq' in state and invalidated on change."
   (let* ((t--fontify-last-state nil)
-         (info (t-test-fontify-info :html-fontify-extra-faces '((foo . "k"))))
+         (extra (list (cons 'foo "k")))
+         (info (t-test-fontify-info :html-fontify-extra-faces extra))
          (_state (t--fontify-state info))
          (t1 (t--fontify-face-table info))
          (t2 (t--fontify-face-table info)))
     ($q t1 t2)
+    ;; Identical input lists reuse the table without revalidating it.
+    (setcdr (car extra) "INVALID")
+    ($q t1 (t--fontify-face-table info))
+    (t--pput info :html-fontify-extra-faces (copy-tree extra))
+    ($e!l (t--fontify-face-table info)
+          '(org-w3ctr-error "Malformed fontify face entry: (foo . \"INVALID\")"))
     (t--pput info :html-fontify-extra-faces '((bar . "s")))
     (let ((t3 (t--fontify-face-table info)))
       ($nq t1 t3)
@@ -5606,10 +5676,53 @@ fresh: the code under test may store its state in it."
               ($c "Fontify palette must be a non-empty list: "
                   "((\"k\" :light \"#111111\" :dark \"#eeeeee\") . bad)"))))
 
+(defun t-test-css-theme-colours (property)
+  "Read the light and dark values of PROPERTY from the stylesheet buffer."
+  (goto-char (point-min))
+  (let* ((colour (rx (or (seq "rgba(" (* (not (any "()"))) ")")
+                         (+ (any "a-zA-Z0-9#")))))
+         (decl (concat "^[ \t]*" (regexp-quote property) "[ \t]*:")))
+    (unless (re-search-forward decl nil t)
+      (ert-fail (format "Missing CSS property %s" property)))
+    (unless (looking-at (rx (0+ space) "light-dark(" (0+ space)
+                            (group (regexp colour)) (0+ space) "," (0+ space)
+                            (group (regexp colour)) (0+ space) ");"))
+      (ert-fail (format "Unsupported light-dark() value for %s" property)))
+    (prog1 (list (match-string-no-properties 1) (match-string-no-properties 2))
+      (when (re-search-forward decl nil t)
+        (ert-fail (format "Multiple declarations of %s" property))))))
+
+(defun t-test-css-background (colour &optional under)
+  "Return sRGB channels for COLOUR composited over UNDER's sRGB channels.
+Handle the named, hex and rgba() colours used by the shipped backgrounds."
+  (pcase colour
+    ("white" '(255 255 255))
+    ("black" '(0 0 0))
+    ((pred (string-match-p (rx string-start "#" (= 6 xdigit) string-end)))
+     (mapcar (lambda (i) (string-to-number (substring colour i (+ i 2)) 16))
+             '(1 3 5)))
+    ((pred (string-match
+            (rx string-start "rgba(" (* blank)
+                (group (+ digit)) (* blank) "," (* blank)
+                (group (+ digit)) (* blank) "," (* blank)
+                (group (+ digit)) (* blank) "," (* blank)
+                (group (or (+ digit) (seq (* digit) "." (+ digit))))
+                (* blank) ")" string-end)))
+     (pcase-let ((`(,r ,g ,b ,alpha)
+                  (mapcar (lambda (i) (string-to-number (match-string i colour)))
+                          '(1 2 3 4))))
+       (unless (and (<= r 255) (<= g 255) (<= b 255) (<= 0 alpha 1)
+                    (or under (= alpha 1)))
+         (ert-fail (format "Invalid or unbacked CSS background %s" colour)))
+       (seq-mapn (lambda (fg bg) (+ (* alpha fg) (* (- 1 alpha) bg)))
+                 (list r g b) (or under '(0 0 0)))))
+    (_ (ert-fail (format "Unsupported CSS background %s" colour)))))
+
 (ert-deftest t--fontify-stylesheet-shipped ()
   "The shipped palette, the face table and the stylesheet agree."
   (let ((palette (eval (car (get 't-fontify-palette 'standard-value)) t))
-        (faces (eval (car (get 't-fontify-faces 'standard-value)) t)))
+        (faces (eval (car (get 't-fontify-faces 'standard-value)) t))
+        (css (file-name-concat t--dir "assets" "style.css")))
     ;; Coverage: the palette has one entry per slug of the default
     ;; `org-w3ctr-fontify-faces'.
     ($l (sort (mapcar #'car palette) #'string<)
@@ -5622,32 +5735,38 @@ fresh: the code under test may store its state in it."
     (let* ((lin (lambda (c) (let ((c (/ c 255.0)))
                               (if (<= c 0.03928) (/ c 12.92)
                                 (expt (/ (+ c 0.055) 1.055) 2.4)))))
-           (lum (lambda (hex)
-                  (let ((n (string-to-number (substring hex 1) 16)))
-                    (+ (* 0.2126 (funcall lin (ash n -16)))
-                       (* 0.7152 (funcall lin (logand (ash n -8) 255)))
-                       (* 0.0722 (funcall lin (logand n 255)))))))
+           (lum (lambda (rgb)
+                  (+ (* 0.2126 (funcall lin (nth 0 rgb)))
+                     (* 0.7152 (funcall lin (nth 1 rgb)))
+                     (* 0.0722 (funcall lin (nth 2 rgb))))))
            (ratio (lambda (a b)
                     (let ((la (funcall lum a)) (lb (funcall lum b)))
                       (/ (+ (max la lb) 0.05) (+ (min la lb) 0.05)))))
            (low nil))
       ;; Self-check of the formula: black on white is 21:1.
-      ($s (< (abs (- (funcall ratio "#000000" "#ffffff") 21)) 1e-9))
-      (pcase-dolist (`(,slug . ,plist) palette)
-        (dolist (theme '((:light "#ffffff" "#f7f7f7" "#f5f3e7")
-                         (:dark "#000000" "#0d0d0d" "#191919")))
-          (dolist (bg (cdr theme))
-            (let ((r (funcall ratio (plist-get plist (car theme)) bg)))
-              (when (< r 4.5)
-                (push (format "%s %s on %s: %.2f" slug (car theme) bg r)
-                      low))))))
-      ($n low))
-    ;; Drift: the block in assets/style.css is exactly what the default
-    ;; `org-w3ctr-fontify-palette' generates.
-    (let ((css (file-name-concat t--dir "assets" "style.css")))
+      ($s (< (abs (- (funcall ratio '(0 0 0) '(255 255 255)) 21)) 1e-9))
       (skip-unless (file-readable-p css))
       (with-temp-buffer
         (insert-file-contents css)
+        (cl-mapc
+         (lambda (theme page-colour example-colour tint)
+           (let* ((page (t-test-css-background page-colour))
+                  (example (t-test-css-background example-colour page))
+                  (backgrounds (list (cons 'page page)
+                                     (cons 'code (t-test-css-background tint page))
+                                     (cons 'example-code (t-test-css-background tint example)))))
+             (pcase-dolist (`(,slug . ,plist) palette)
+               (let ((fg (t-test-css-background (plist-get plist theme))))
+                 (pcase-dolist (`(,name . ,bg) backgrounds)
+                   (let ((r (funcall ratio fg bg)))
+                     (when (< r 4.5)
+                       (push (format "%s %s on %s: %.2f" slug theme name r) low))))))))
+         '(:light :dark)
+         (t-test-css-theme-colours "--bg")
+         (t-test-css-theme-colours "--example-bg")
+         (t-test-css-theme-colours "--src-bg"))
+        (should-not low)
+        ;; The shipped token rules must also match the default palette.
         (let ((bounds (t--fontify-stylesheet-bounds)))
           ($l (buffer-substring-no-properties (car bounds) (cdr bounds))
               (t--fontify-stylesheet palette)))))))
@@ -5799,9 +5918,6 @@ fresh: the code under test may store its state in it."
   (let ((table '((font-lock-keyword-face . "k")
                  (font-lock-variable-name-face . "v"))))
     ($l (t--font-lock-face-slug 'font-lock-keyword-face table nil) "k")
-    ;; Two levels: property-use -> property-name -> variable-name.
-    ($l (t--font-lock-face-slug 'font-lock-property-use-face table t) "v")
-    ($n (t--font-lock-face-slug 'font-lock-property-use-face table nil))
     ;; An anonymous face follows its own `:inherit' only when INHERIT is t.
     ($l (t--font-lock-face-slug '(:inherit font-lock-keyword-face) table t) "k")
     ($n (t--font-lock-face-slug '(:inherit font-lock-keyword-face) table nil))
@@ -5826,10 +5942,20 @@ fresh: the code under test may store its state in it."
                  (font-lock-variable-name-face . "v")
                  (t-test-direct-alias . "d"))))
     (unwind-protect
-        (progn
+        (cl-letf (((symbol-function 'facep)
+                   (lambda (face) (memq face '(t-test-use t-test-name))))
+                  ((symbol-function 'face-attribute)
+                   (lambda (face attr &rest _)
+                     (if (eq attr :inherit)
+                         (pcase face
+                           ('t-test-use 't-test-name)
+                           ('t-test-name 'font-lock-variable-name-face))
+                       'unspecified))))
+          ($l (t--font-lock-face-slug 't-test-use table t) "v")
+          ($n (t--font-lock-face-slug 't-test-use table nil))
           (put 't-test-kw-alias 'face-alias 'font-lock-keyword-face)
           (put 't-test-direct-alias 'face-alias 'font-lock-keyword-face)
-          (put 't-test-prop-alias 'face-alias 'font-lock-property-use-face)
+          (put 't-test-prop-alias 'face-alias 't-test-use)
           (put 't-test-cyc-a 'face-alias 't-test-cyc-b)
           (put 't-test-cyc-b 'face-alias 't-test-cyc-a)
           ($l (t--font-lock-face-slug 't-test-kw-alias table nil) "k")
@@ -5872,28 +5998,35 @@ fresh: the code under test may store its state in it."
   ($l (t--font-lock-face-attribute '(no-such-face (:foreground "blue"))
                                    :foreground)
       "blue")
-  ($l (t--font-lock-face-attribute '(bold) :weight) 'bold)
-  ;; A symbol's value includes what it inherits (here from `error').
-  ($l (t--font-lock-face-attribute '(font-lock-warning-face) :weight) 'bold)
-  ($n (t--font-lock-face-attribute '(bold) :foreground))
-  ($n (t--font-lock-face-attribute nil :foreground))
-  ;; An explicit nil suppresses decorations supplied by later faces.
-  (dolist (attribute '(:underline :strike-through))
-    (let ((lower (list attribute t)))
-      ($q (t--font-lock-face-attribute (list '(:weight bold) lower) attribute) t)
+  (let ((faces '((t-test-heavy :weight bold)
+                 (t-test-warning :inherit t-test-heavy)
+                 (t-test-plain))))
+    (cl-letf (((symbol-function 'facep) (lambda (face) (assq face faces)))
+              ((symbol-function 'face-attribute)
+               (lambda (face attr &rest _)
+                 (or (plist-get (cdr (assq face faces)) attr) 'unspecified))))
+      ($l (t--font-lock-face-attribute '(t-test-heavy) :weight) 'bold)
+      ;; A symbol's value includes what it inherits (here from its parent).
+      ($l (t--font-lock-face-attribute '(t-test-warning) :weight) 'bold)
+      ($n (t--font-lock-face-attribute '(t-test-heavy) :foreground))
+      ($n (t--font-lock-face-attribute nil :foreground))
+      ;; An explicit nil suppresses decorations supplied by later faces.
+      (dolist (attribute '(:underline :strike-through))
+        (let ((lower (list attribute t)))
+          ($q (t--font-lock-face-attribute (list '(:weight bold) lower) attribute) t)
+          ($n (t--font-lock-face-attribute
+               (list (list attribute nil) lower) attribute))))
+      ;; Resolve anonymous face parents before later faces, guarding cycles.
+      ($l (t--font-lock-face-attribute
+           '((:weight unspecified :inherit (t-test-plain t-test-heavy)) (:weight light)) :weight)
+          'bold)
+      ($l (t--font-lock-face-attribute '((:weight light :inherit t-test-heavy)) :weight)
+          'light)
       ($n (t--font-lock-face-attribute
-           (list (list attribute nil) lower) attribute))))
-  ;; Resolve anonymous face parents before later faces, guarding cycles.
-  ($l (t--font-lock-face-attribute
-       '((:weight unspecified :inherit (italic bold)) (:weight light)) :weight)
-      'bold)
-  ($l (t--font-lock-face-attribute '((:weight light :inherit bold)) :weight)
-      'light)
-  ($n (t--font-lock-face-attribute
-       '((:underline nil :inherit (:underline t))) :underline))
-  (let ((face (list :inherit nil)))
-    (setf (cadr face) face)
-    ($l (t--font-lock-face-attribute (list face 'bold) :weight) 'bold)))
+           '((:underline nil :inherit (:underline t))) :underline))
+      (let ((face (list :inherit nil)))
+        (setf (cadr face) face)
+        ($l (t--font-lock-face-attribute (list face 't-test-heavy) :weight) 'bold)))))
 
 (ert-deftest t--font-lock-face-attribute-internal ()
   "Explicit `:inherit default' never leaks `default' or masks lower faces."
@@ -5954,7 +6087,7 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--font-lock-face-class ()
   "Tests for `org-w3ctr--font-lock-face-class'."
-  (let ((table t-fontify-faces))
+  (let ((table (t-test-default-fontify-faces)))
     ($n (t--font-lock-face-class nil table 'inherit))
     ($n (t--font-lock-face-class 'default table 'inherit))
     ($l (t--font-lock-face-class 'font-lock-keyword-face table 'inherit) "k")
@@ -5986,7 +6119,7 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--font-lock-collect ()
   "Tests for `org-w3ctr--font-lock-collect'."
-  (let ((table t-fontify-faces))
+  (let ((table (t-test-default-fontify-faces)))
     (with-temp-buffer
       ($n (t--font-lock-collect table 'inherit))
       (insert "abc def;x")
@@ -6245,7 +6378,9 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--font-lock-tokens ()
   "Tests for `org-w3ctr--font-lock-tokens'."
-  (let ((t--fontify-last-state nil))
+  (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil))
     (let* ((code "(defun foo () (message \"<s>\"))")
            (info (t-test-fontify-info))
            (tokens (t--font-lock-tokens code "emacs-lisp" info)))
@@ -6444,8 +6579,10 @@ fresh: the code under test may store its state in it."
 
 (ert-deftest t--shiki-pairs ()
   "Tests for `org-w3ctr--shiki-pairs'."
-  (let ((t--fontify-last-state nil)
-        (info (t-test-fontify-info)))
+  (let* ((t--fontify-last-state nil)
+         (t-fontify-faces (t-test-default-fontify-faces))
+         (t-fontify-extra-faces nil)
+         (info (t-test-fontify-info)))
     ($l (t--shiki-pairs [["def" "k"] [" " nil] ["x" "zz"]] info)
         '(("k" . "def") (nil . " ") (nil . "x")))
     ;; The unknown slug was dropped, and counted.
@@ -6466,6 +6603,8 @@ fresh: the code under test may store its state in it."
 (ert-deftest t--shiki-tokens ()
   "Tests for `org-w3ctr--shiki-tokens'."
   (let* ((t--fontify-last-state nil)
+         (t-fontify-faces (t-test-default-fontify-faces))
+         (t-fontify-extra-faces nil)
          (highlights 0)
          (reply '(:tokens [["x" "k"] [" = 1" nil]]))
          (jcall (lambda (client method params &optional timeout)
@@ -6537,6 +6676,8 @@ fresh: the code under test may store its state in it."
   "The shiki engine against the real Node helper."
   (t-test-with-jstools "shiki"
     (let* ((t--fontify-last-state nil)
+           (t-fontify-faces (t-test-default-fontify-faces))
+           (t-fontify-extra-faces nil)
            (info (t-test-fontify-info
                   ;; Ensure font-lock declines YAML on every machine.
                   :html-fontify-lang-alist '(("yaml" :font-lock nil))))
@@ -6552,7 +6693,37 @@ fresh: the code under test may store its state in it."
                                          '(font-lock shiki plain)
                                          info nil)))
         ($q (car result) 'shiki)
-        ($s (member '("n" . "1") (cdr result)))))))
+        ($s (member '("n" . "1") (cdr result))))
+      ;; Check the final markup without depending on every TextMate scope.
+      (let* ((org-export-use-babel nil)
+             (org-coderef-label-format "(ref:%s)")
+             (inline "print(\"<&> &amp;\", 42)")
+             (doc (concat "#+begin_src python -n 7 -i\n"
+                          "s = \"\"\"A<&>\n\tB\"\"\"\n\n(ref:only)\nprint(s)\n#+end_src\n\n"
+                          "Before src_python{" inline "} after."))
+             (opts '(:html-fontify-method shiki :html-fontify-on-error error))
+             ;; This body-only fragment is also well-formed XML.
+             (root (with-temp-buffer
+                     (insert "<root>" (org-export-string-as doc 'w3ctr t opts) "</root>")
+                     (car (xml-parse-region (point-min) (point-max)))))
+             (blocks (dom-by-tag (car (dom-by-tag root 'pre)) 'code))
+             (inlines (dom-by-tag (car (dom-by-tag root 'p)) 'code))
+             (block (car blocks))
+             (lines (dom-non-text-children block)))
+        ($l (gethash '(engine . shiki) t--fontify-last-state) 2)
+        ($l (length blocks) 1)
+        ($l (dom-attr block 'style) "counter-reset: line 6")
+        ($s (member "line-numbers" (split-string (dom-attr block 'class))))
+        (dolist (line lines)
+          ($l (dom-attr line 'class) "line")
+          ($l (length (dom-non-text-children line)) 1)
+          ($l (dom-attr (car (dom-non-text-children line)) 'class) "line-content"))
+        ($l (mapcar (lambda (line) (dom-texts line "")) lines)
+            '("s = \"\"\"A<&>" "\tB\"\"\"" "" "" "print(s)"))
+        ($s (dom-by-class (nth 1 lines) "^tok-"))
+        ($l (length inlines) 1)
+        ($s (dom-by-class (car inlines) "^tok-"))
+        ($l (dom-texts (car inlines) "") inline)))))
 
 ;;;; Fontify dispatcher
 
@@ -6590,11 +6761,15 @@ COUNTER, a cons cell, has its car incremented on every call."
 
 (ert-deftest t--fontify-engine ()
   "Tests for `org-w3ctr--fontify-engine'."
-  ($q (plist-get (t--fontify-engine 'font-lock) :fontify) 't--font-lock-tokens)
-  ($q (plist-get (t--fontify-engine 'plain) :fontify) 't--plain-tokens)
-  ($s (stringp (plist-get (t--fontify-engine 'shiki) :hint)))
-  ($n (t--fontify-engine 'no-such-engine))
-  ($n (t--fontify-engine "font-lock"))
+  (let ((t-fontify-engines (eval (car (get 't-fontify-engines 'standard-value)) t)))
+    ($q (plist-get (t--fontify-engine 'font-lock) :fontify) 't--font-lock-tokens)
+    ($q (plist-get (t--fontify-engine 'plain) :fontify) 't--plain-tokens)
+    (let ((shiki (t--fontify-engine 'shiki)))
+      ($q (plist-get shiki :fontify) 't--shiki-tokens)
+      ($q (plist-get shiki :available) 't--shiki-available-p)
+      ($s (stringp (plist-get shiki :hint))))
+    ($n (t--fontify-engine 'no-such-engine))
+    ($n (t--fontify-engine "font-lock")))
   ;; `:hint' may be nil or a non-blank string.
   (let ((t-fontify-engines
          '((ok-nil :fontify ignore :available always :hint nil)
@@ -6878,7 +7053,9 @@ COUNTER, a cons cell, has its car incremented on every call."
   ;; `org-w3ctr--fontify-dispatch-matrix'; this test pins real engine
   ;; integration, exact messages (with line numbers), state counters,
   ;; and chains without `plain'.
-  (let ((t--fontify-last-state nil))
+  (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil))
     ;; The real font-lock engine wins for a language it knows.
     (let* ((info (t-test-fontify-info))
            (result (t--fontify-dispatch "(defun f ())" "emacs-lisp"
@@ -7104,7 +7281,9 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-fontify-code ()
   "Tests for `org-w3ctr-fontify-code'."
-  (let ((t--fontify-last-state nil))
+  (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil))
     ;; Empty code or nil LANG escapes without touching `t--fontify-last-state'.
     ($l (t-fontify-code "" "emacs-lisp") "")
     ($l (t-fontify-code "(a < b)" nil) "(a &lt; b)")
@@ -7170,6 +7349,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t-src-block ()
   "Tests for `org-w3ctr-src-block'."
   (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil)
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
         (t-fontify-reuse-buffer nil)
@@ -7271,6 +7452,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t-src-block-options ()
   "Per-file OPTIONS, block `:fontify' overrides, and unknown-language policy."
   (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil)
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
         (t-fontify-reuse-buffer nil)
@@ -7328,6 +7511,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t-src-block-line-numbers ()
   "Source blocks support `-n', `-n N', and `+n' line numbers."
   (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil)
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
         (t-fontify-reuse-buffer nil))
@@ -7452,6 +7637,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t-inline-src-block ()
   "Tests for `org-w3ctr-inline-src-block'."
   (let ((t--fontify-last-state nil)
+        (t-fontify-faces (t-test-default-fontify-faces))
+        (t-fontify-extra-faces nil)
         (t-fontify-method 'font-lock)
         (t-fontify-unknown-language 'warn)
         (t-fontify-reuse-buffer nil)
@@ -8830,6 +9017,8 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e!l (t--link-coderef "nope" nil (list :parse-tree nil))
         '(org-w3ctr-error "No example or source block defines (ref:nope)"))
   ;; White space cannot be part of an id.
+  ($e!l (org-export-string-as "Intro.\n\nSee [[(a b)]]." 'w3ctr t)
+        '(org-w3ctr-error "Invalid code reference label: a b at line 3"))
   ($e!l (t--link-coderef "a b" nil nil)
         '(org-w3ctr-error "Invalid code reference label: a b"))
   ;; A block whose id is explicitly suppressed cannot be a target.
@@ -8838,7 +9027,7 @@ using `signal' for WINNER when the dispatcher signals an error."
              "#+end_example\n\nSee [[(sc)]].")
          'w3ctr t)
         '(org-w3ctr-error
-          "Code reference sc is in a block with no id"))
+          "Code reference sc at line 6 is in a block with no id (block at line 2)"))
   ;; An unnamed block gets a generated id, and the link reuses it.
   (let* ((out (org-export-string-as
                "#+begin_example\nx (ref:sc)\n#+end_example\n\nSee [[(sc)]]."

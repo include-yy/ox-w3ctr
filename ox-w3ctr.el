@@ -3589,10 +3589,9 @@ malformed."
 ;; See (info "(org)Literal Examples")
 ;; The block is a bare <pre>: `.example' would turn a layout block into
 ;; a numbered example box, so unlike ox-html no class is added.  The
-;; value is emitted as parsed: the parser already removed the `:'
-;; marker and the block indentation, so any remaining leading spaces are
-;; content.  ox-html strips the content's common indentation; this
-;; back-end keeps it.
+;; parser removes indentation before each colon, the colon itself, and
+;; at most one ordinary space after it.  The remaining leading spaces
+;; and tabs are content and are preserved in the <pre>.
 
 (defun t-fixed-width (fixed-width _contents info)
   "Transcode a FIXED-WIDTH element from Org to HTML.
@@ -3683,8 +3682,11 @@ malformed."
 CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
 
 Return a <p> element as a string: leading whitespace on each line
-becomes &#xa0;, trailing whitespace before a newline is stripped, and
-each newline becomes <br> (absorbing an existing trailing <br>).
+becomes &#xa0;, trailing spaces and tabs before a newline are stripped,
+and each newline becomes <br>.  A literal lowercase
+<br> immediately before the newline, allowing intervening spaces or
+tabs, counts as that break.  Other raw HTML spellings such as <br/>
+and <br /> remain in the output alongside the generated break.
 Accept `#+attr__:' and `#+attr_html:' for custom attributes; only
 named blocks get an automatic id.  Captions are dropped."
   (declare (ftype (function (t (or null string) list) string))
@@ -4222,9 +4224,9 @@ export settings and reference registry.
 A standalone image gets a <figure> with its caption and figure
 attributes.  A compact list item's first paragraph omits <p> when
 alone or followed only by a sub-list; its attributes go on a <span>.
-Other non-empty paragraphs use <p>.  An empty paragraph with an id
-emits an empty <span> as its link target; other empty paragraphs
-yield \"\".  Accept attributes from `#+attr__:' and `#+attr_html:'.
+Other non-empty paragraphs use <p>.  An empty paragraph emits a <span>
+with its attributes, or \"\" when all attributes are absent or omitted.
+Accept attributes from `#+attr__:' and `#+attr_html:'.
 Only named paragraphs get an automatic id.  Captions apply only to
 standalone images."
   (declare (ftype (function (t (or null string) list) string))
@@ -4235,15 +4237,14 @@ standalone images."
              (figure-attrs (cdr (t--standalone-img-attrs paragraph))))
         (t--wrap-image (or contents "") cap
                        (t--format-ir-attrs figure-attrs paragraph info t)))
-    (if-let* ((body (t--nw-trim contents)))
-        (let ((attrs (t--element-attrs paragraph info t)))
-          (if (t--compact-item-paragraph-p paragraph info)
-              (if (string-empty-p attrs) body
-                (format "<span%s>%s</span>" attrs body))
-            (format "<p%s>%s</p>" attrs body)))
-      (if-let* ((id (t--element-id paragraph info t)))
-          (format "<span id=\"%s\"></span>" (t--encode-plain-text* id))
-        ""))))
+    (let ((body (t--nw-trim contents))
+          (attrs (t--element-attrs paragraph info t)))
+      (cond
+       ((null body)
+        (if (string-empty-p attrs) "" (format "<span%s></span>" attrs)))
+       ((t--compact-item-paragraph-p paragraph info)
+        (if (string-empty-p attrs) body (format "<span%s>%s</span>" attrs body)))
+       (t (format "<p%s>%s</p>" attrs body))))))
 
 ;;;; Code references
 
@@ -4275,7 +4276,9 @@ another when the point happens to sit in a block with `-l'."
          (pos (and (stringp fmt) (string-search "%s" fmt)))
          (case-fold-search nil))
     (unless (and pos (not (string-search "%s" fmt (+ pos 2))))
-      (t-error "Invalid code reference label format: %S" fmt))
+      (let ((line (t--fontify-line element)))
+        (t-error "Invalid code reference label format: %S%s" fmt
+                 (if line (format " at line %d" line) ""))))
     (org-src-coderef-regexp fmt)))
 
 (defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
@@ -4284,17 +4287,55 @@ another when the point happens to sit in a block with `-l'."
 Definitions and links use the same label syntax: ASCII letters,
 digits, underscores, and hyphens.  Each label identifies its block.")
 
-(defun t--match-coderef-label (line regexp)
+(defun t--coderef-definition-line (block label)
+  "Return the first source line defining LABEL in BLOCK, if available.
+Search only the body in the current buffer.  A filter may have changed
+the block value, so its line offsets need not match the source."
+  (declare (ftype (function (t string) (or null integer)))
+           (important-return-value t))
+  (let ((beg (org-element-property :post-affiliated block))
+        (end (org-element-property :end block)))
+    (when (and (eq (org-element-property :buffer block) (current-buffer))
+               (integerp beg) (integerp end)
+               (<= (point-min) beg end (point-max)))
+      (save-excursion
+        (goto-char end)
+        (skip-chars-backward " \t\r\n" beg)
+        (let ((limit (line-beginning-position))
+              (regexp (t--coderef-regexp block))
+              (case-fold-search nil)
+              found)
+          (goto-char beg)
+          (forward-line 1)
+          (while (and (not found) (< (point) limit)
+                      (re-search-forward regexp limit t))
+            (when (equal label (match-string-no-properties 3))
+              (setq found (line-number-at-pos))))
+          found)))))
+
+(defun t--coderef-where (node &optional label)
+  "Return a line suffix for NODE, or an empty string if unavailable.
+For LABEL use its first definition in NODE.  Otherwise use NODE's
+opening line, after any affiliated keywords."
+  (declare (ftype (function (t &optional string) string))
+           (important-return-value t))
+  (let ((line (if label (t--coderef-definition-line node label)
+                (t--fontify-line node))))
+    (if line (format " at line %d" line) "")))
+
+(defun t--match-coderef-label (line regexp &optional element)
   "Return the code-reference label in LINE matching REGEXP, or nil.
 On success, leave the match data for removing group 1 from LINE.
-Signal `org-w3ctr-error' if the matched label has invalid syntax."
-  (declare (ftype (function (string string) (or null string)))
+Signal `org-w3ctr-error' for an invalid label.  When supplied, use
+block ELEMENT to locate the definition in the source."
+  (declare (ftype (function (string string &optional t) (or null string)))
            (important-return-value t))
   (let ((case-fold-search nil))
     (when (string-match regexp line)
       (let ((label (match-string 3 line)))
         (unless (string-match-p t--coderef-label-regexp label)
-          (t-error "Invalid code reference label: %s" label))
+          (t-error "Invalid code reference label: %s%s" label
+                   (if element (t--coderef-where element label) "")))
         label))))
 
 (defun t--normalize-code-newlines (code)
@@ -4318,7 +4359,7 @@ for an invalid label."
                  (or (org-element-property :value element) "")))
          (regexp (t--coderef-regexp element))
          (stripped (mapconcat (lambda (line)
-                                (if (t--match-coderef-label line regexp)
+                                (if (t--match-coderef-label line regexp element)
                                     (replace-match "" nil nil line 1)
                                   line))
                               (split-string value "\n") "\n"))
@@ -4341,7 +4382,7 @@ label does not match `org-w3ctr--coderef-label-regexp'."
                 (or (org-element-property :value element) "")))
         labels)
     (dolist (line (split-string value "\n"))
-      (when-let* ((label (t--match-coderef-label line regexp)))
+      (when-let* ((label (t--match-coderef-label line regexp element)))
         (push label labels)))
     (delete-dups (nreverse labels))))
 
@@ -4359,8 +4400,12 @@ Signal `org-w3ctr-error' when two blocks define the same label."
           (org-element-map root '(example-block src-block)
             (lambda (block)
               (dolist (label (t--coderef-labels block))
-                (when (gethash label table)
-                  (t-error "Duplicate code reference label: %s" label))
+                (when-let* ((first (gethash label table)))
+                  (let ((where (t--coderef-where first label)))
+                    (t-error "Duplicate code reference label: %s%s%s"
+                             label (t--coderef-where block label)
+                             (if (string-empty-p where) ""
+                               (concat " (first defined" where ")")))))
                 (puthash label block table)))
             info nil '(footnote-definition footnote-reference)))
         (when info (t--pput info :html-coderef-cache table))
@@ -6795,25 +6840,29 @@ DESC is the link description, or nil.  INFO is the info plist."
       ;; place a `<<target>>' beside it, or use native TeX \label/\eqref).
       (_ (t--link-target destination desc info)))))
 
-(defun t--link-coderef (label desc info)
+(defun t--link-coderef (label desc info &optional link)
   "Transcode the code-reference link [[(LABEL)]].
 
 LABEL is the reference name, DESC the link description or nil, and
-INFO the info plist.  The href is the id of the block that defines
+INFO the info plist.  LINK supplies the source position for errors.
+The href is the id of the block that defines
 `(ref:LABEL)', so every label in one block shares a target.  The
 link text is LABEL, or DESC with its first `(LABEL)' replaced by
 LABEL.  Signal `org-w3ctr-error' when LABEL has invalid syntax, or when
 no block defines it."
-  (declare (ftype (function (string (or null string) list) string))
+  (declare (ftype (function (string (or null string) list &optional t) string))
            (important-return-value t))
   (unless (string-match-p t--coderef-label-regexp label)
-    (t-error "Invalid code reference label: %s" label))
+    (t-error "Invalid code reference label: %s%s" label (t--coderef-where link)))
   (let ((block (or (t--coderef-block label info)
-                   (t-error "No example or source block defines (ref:%s)"
-                            label))))
+                   (t-error "No example or source block defines (ref:%s)%s"
+                            label (t--coderef-where link)))))
     (let ((id (or (t--element-id block info)
-                  (t-error "Code reference %s is in a block with no id"
-                           label)))
+                  (let ((where (t--coderef-where block)))
+                    (t-error "Code reference %s%s is in a block with no id%s"
+                             label (t--coderef-where link)
+                             (if (string-empty-p where) ""
+                               (concat " (block" where ")"))))))
           (text (if (not desc) label
                   (let* ((needle (concat "(" label ")"))
                          (pos (string-search needle desc)))
@@ -6880,7 +6929,7 @@ LINK's protocol and `:type'."
       (t--link-dispatch link desc info))
      ;; Coderef: point at the block that defines the label.
      ((string= type "coderef")
-      (t--link-coderef (org-element-property :path link) desc info))
+      (t--link-coderef (org-element-property :path link) desc info link))
      ;; External or file link.
      (t
       (t--link-external (t--link-path link info) desc)))))

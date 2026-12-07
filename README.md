@@ -40,6 +40,10 @@ After installation and load, use `C-c C-e w o` to export an Org buffer
 to an HTML file. See more information from docstrings and comments (at
 least now).
 
+To suppress the HTML ID on a named block, write `#+ATTR_HTML: :id nil`.
+Org also treats a bare `:id` as omitted. The explicit `nil` makes the
+intent clear. A block with its ID suppressed cannot be a link target.
+
 The Node helper in `jstools/` is optional. It renders math for the
 `mathml-by-mathjax` and `svg-by-mathjax` modes and highlights code for
 the `shiki` engine. It needs `node` on `exec-path` and its packages:
