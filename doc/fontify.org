@@ -24,6 +24,10 @@ exports as
 <pre><code class="language-emacs-lisp">(<span class="tok-k">defun</span> <span class="tok-f">hello</span> () (message <span class="tok-s">"hi"</span>))</code></pre></div>
 #+end_src
 
+Source and example blocks both use =<pre>=.  If a block has
+=#+ATTR_HTML: :textarea t=, its outer =<div>= carries the ordinary
+HTML attribute =textarea="t"= and the block keeps its usual markup.
+
 For languages Emacs cannot highlight (no major mode, or a tree-sitter
 mode without its grammar), add the Node engine:
 
@@ -34,6 +38,25 @@ cd jstools && npm ci
 #+begin_src org
 ,#+OPTIONS: fontify:(font-lock shiki)
 #+end_src
+
+* Code references
+
+In source and example blocks, ox-w3ctr strips the code-reference label
+from the displayed line.  A reference links to the block and shows the
+label name by default.  The ox-html switches =-r= and =-k= currently
+have no effect on this behavior.
+
+#+begin_src org
+,#+name: listing
+,#+begin_example -n 10 -r
+alpha
+beta (ref:step)
+,#+end_example
+
+See [[(step)]].
+#+end_src
+
+Line 11 displays =beta=.  The link reads =step= and points to =#listing=.
 
 * Engines and methods
 
@@ -195,6 +218,16 @@ selectors and their slugs (=["keyword.operator", "op"]=).  To pick a
 slug, Shiki highlights with a synthetic theme whose "colours" encode
 the slugs, so its own scope matching decides, as for any theme.
 
+If the helper sends a slug absent from the active face tables, the
+Shiki engine sets that token's class to =nil= before returning it to
+the dispatcher.  Its text appears unstyled, and the rest of the block
+keeps its highlighting.  This applies both when you remove the last
+mapping for a slug and when the helper sends an unfamiliar slug.
+=M-x org-w3ctr-show-fontify-report= counts each affected token under
+its slug in “Slugs an engine sent but no table knows”.  Shiki remains
+available for subsequent blocks even with =org-w3ctr-fontify-on-error=
+set to =error=.
+
 Setup: =node= on =exec-path=, then =npm ci= in =jstools/=.  Without
 them the engine is /unavailable/: it is skipped, with one warning per
 export (see below).  =org-w3ctr-fontify-shiki-timeout= (10 s) bounds
@@ -331,7 +364,5 @@ character, or names an unknown slug, is a failure of the engine.
 - A language no engine knows is warned about (once per export).
 - New colours, in light and dark pairs; =pre > code.src= and inline
   code now have a background in the dark theme too.
-- A =:textarea= source block escapes its code, so =</textarea>= in the
-  code no longer ends the element.
 - =org-w3ctr-fontify-code= takes two more optional arguments, INFO and
   ELEMENT; existing two-argument calls work as before.

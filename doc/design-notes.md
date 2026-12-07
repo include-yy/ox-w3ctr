@@ -114,6 +114,20 @@ order. For example, `#+LATEX: \newcommand{\R}{\mathbb{R}}` makes
 `\(x \in \R\)` available throughout the document. Client MathJax
 processes the preamble in a hidden element before the visible body.
 
+The selected renderer receives the whole LaTeX environment, including
+its opening and closing commands. This lets MathJax render environments
+defined with `\newenvironment` in the document preamble. If MathJax
+does not recognize an environment such as `tabular`, client-side
+MathJax displays the error on the page. Server-side MathML and SVG
+export stops with an `org-w3ctr-error` naming the environment and its
+source line when available.
+
+With `tex:custom`, `org-w3ctr-math-custom-format-function` receives the
+unescaped TeX and can handle non-math environments such as `tabular`.
+Org handles `tex:nil` and `tex:verbatim` before the renderer runs,
+dropping the environment or displaying its source as text, respectively.
+Selecting `tex:html` for a LaTeX environment raises an unknown-mode error.
+
 In MathML and SVG modes the first formula or bare `\ref` or `\eqref`
 triggers one `renderMathDocument` request containing the preamble and
 the formulas in the default navbar, visible title and subtitle, pruned

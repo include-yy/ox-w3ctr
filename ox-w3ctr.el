@@ -3357,13 +3357,13 @@ DATA may be:
 - A symbol, string, or number: convert via `org-w3ctr--2str' and
   escape via `org-w3ctr--encode-plain-text'.
 - A proper list (TAG ATTRS . CHILDREN): TAG is validated and lowercased
-  by `org-w3ctr--sexp2html-tag' (void tags ignore children),
+  by `org-w3ctr--sexp2html-tag',
   ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
   and CHILDREN are converted recursively.  For example,
   (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
-- Anything else (for example a vector): dropped as \"\".
 
-Signal `org-w3ctr-error' for an improper list or invalid TAG or ATTRS."
+Signal `org-w3ctr-error' for an unsupported node (such as a vector),
+an improper list, invalid TAG or ATTRS, or any child of a void element."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (pcase data
@@ -3374,12 +3374,17 @@ Signal `org-w3ctr-error' for an improper list or invalid TAG or ATTRS."
      (unless (proper-list-p data)
        (t-error "Invalid S-expression form: %S" data))
      (let ((tag (t--sexp2html-tag (nth 0 data)))
-           (attrs (t--sexp2html-attrs (nth 1 data))))
+           (attrs (t--sexp2html-attrs (nth 1 data)))
+           (children (cddr data)))
        (if (string-match-p t--void-element-regexp tag)
-           (format "<%s%s>" tag attrs)
+           (progn
+             (when children
+               (t-error "Void element <%s> cannot have children: %S"
+                        tag children))
+             (format "<%s%s>" tag attrs))
          (format "<%s%s>%s</%s>" tag attrs
-                 (mapconcat #'t--sexp2html (cddr data)) tag))))
-    (_ "")))
+                 (mapconcat #'t--sexp2html children) tag))))
+    (_ (t-error "Unsupported S-expression node: %S" data))))
 
 (defun t--node-line-number (node pos)
   "Return the line number of NODE's position POS in the current buffer.
@@ -4315,25 +4320,29 @@ block defines LABEL.  INFO is the info plist."
 INFO is the export options plist.  Return nil when ELEMENT is not
 numbered.  Like `org-export-get-loc', except an empty numbered block
 contributes zero lines rather than one (since `org-count-lines' returns
-1 on \"\")."
+1 on \"\").  Signal `org-w3ctr-error' if ELEMENT requests continued
+numbering and cannot be found in the export parse tree."
   (declare (ftype (function (t list) (or null integer)))
            (important-return-value t))
   (pcase (org-element-property :number-lines element)
     (`(new . ,n) n)
     (`(continued . ,n)
      (let ((loc 0))
-       (org-element-map (t--pget info :parse-tree) '(src-block example-block)
-         (lambda (el)
-           (if (eq el element) (+ loc n)
-             (when-let* ((linum (org-element-property :number-lines el)))
-               (let* ((val (or (org-element-property :value el) ""))
-                      (lines (if (string-empty-p val) 0
-                               (org-count-lines val))))
-                 (pcase linum
-                   (`(new . ,m) (setq loc (+ m lines)))
-                   (`(continued . ,m) (setq loc (+ loc m lines))))))
-             nil))
-         info 'first-match)))))
+       (or (org-element-map (t--pget info :parse-tree) '(src-block example-block)
+             (lambda (el)
+               (if (eq el element) (+ loc n)
+                 (when-let* ((linum (org-element-property :number-lines el)))
+                   (let* ((val (or (org-element-property :value el) ""))
+                          (lines (if (string-empty-p val) 0
+                                   (org-count-lines val))))
+                     (pcase linum
+                       (`(new . ,m) (setq loc (+ m lines)))
+                       (`(continued . ,m) (setq loc (+ loc m lines))))))
+                 nil))
+             info 'first-match)
+           (let ((line (t--fontify-line element)))
+             (t-error "Cannot locate +n block in parse tree%s"
+                      (if line (format " at line %d" line) ""))))))))
 
 (defun t--example-block-pre (block info)
   "Render example BLOCK as a <pre> element using export plist INFO.

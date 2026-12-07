@@ -3298,9 +3298,12 @@ int a = 1;</code></p>\n</details>")
   (dolist (tag '(area base br col embed hr img input
                       link meta param source track wbr))
     ($l (t--sexp2html (list tag nil)) (format "<%s>" tag)))
-  ;; Void elements ignore any children (without recursing) and downcase
-  ($l (t--sexp2html '(br () "ignored" (nil))) "<br>")
-  ($l (t--sexp2html '(BR () "x")) "<br>")
+  ($l (t--sexp2html '(BR)) "<br>")
+  (dolist (child '(nil "x" (nil)))
+    ($e!l (t--sexp2html (list 'BR nil child))
+          (list 'org-w3ctr-error
+                (format "Void element <br> cannot have children: %S"
+                        (list child)))))
   ;; Symbol and number as content
   ($l (t--sexp2html 'foo) "foo")
   ($l (t--sexp2html '(p () a<b)) "<p>a&lt;b</p>")
@@ -3308,8 +3311,10 @@ int a = 1;</code></p>\n</details>")
   ;; Mixed content (text and elements)
   ($l (t--sexp2html '(div () "Text " (span () "inside") " more text"))
       "<div>Text <span>inside</span> more text</div>")
-  ;; Ignore unsupported types (e.g., vectors)
-  ($l (t--sexp2html '(div () [1 2 3])) "<div></div>")
+  ($l (t--sexp2html '(p nil "A" nil "B")) "<p>AB</p>")
+  (dolist (data '([1 2] (p nil "A" [1 2] "B")))
+    ($e!l (t--sexp2html data)
+          '(org-w3ctr-error "Unsupported S-expression node: [1 2]")))
   ;; Always downcase
   ($l (t--sexp2html '(DIV () "123")) "<div>123</div>")
   ;; Allow bare tags
@@ -3334,8 +3339,8 @@ int a = 1;</code></p>\n</details>")
 (ert-deftest t--sexp2html-contract ()
   "A form renders to a string or signals only `org-w3ctr-error'.
 Exhaustive over a small shape grammar: valid and invalid tags, every
-attribute-list shape, children of every accepted kind plus dropped and
-malformed ones.  Anything else -- a leaked `wrong-type-argument', say
+attribute-list shape, and both valid and invalid children.
+Anything else -- a leaked `wrong-type-argument', say
 -- fails the test."
   (let ((tags '(t0 My\ Tag nil 1.5 "s"))
         (attrs '(nil t ((id a)) ((id "a b") (class c))
@@ -4925,6 +4930,26 @@ malformed ones.  Anything else -- a leaked `wrong-type-argument', say
   "Return the expected wrapper around one numbered line of HTML."
   (concat "<span class=\"line\"><span class=\"line-content\">" html
           "</span></span>"))
+
+(ert-deftest t--block-line-offset ()
+  "Tests for `org-w3ctr--block-line-offset'."
+  (dolist (header '("src text" "example"))
+    (with-temp-buffer
+      (insert "#+caption: Caption\n#+begin_" header " +n\nx\n#+end_"
+              (car (split-string header)) "\n")
+      (org-mode)
+      (let* ((tree (org-element-parse-buffer))
+             (block (org-element-map tree '(src-block example-block)
+                      #'identity nil t))
+             (err '(org-w3ctr-error
+                    "Cannot locate +n block in parse tree at line 2")))
+        ($l (t--block-line-offset block (list :parse-tree tree)) 0)
+        ($e!l (t--block-line-offset block nil) err)
+        ($e!l (t--block-line-offset
+               block (list :parse-tree (org-element-parse-buffer))) err)
+        (with-temp-buffer
+          ($e!l (t--block-line-offset block nil)
+                '(org-w3ctr-error "Cannot locate +n block in parse tree")))))))
 
 (ert-deftest t-example-block ()
   "Tests for `org-w3ctr-example-block'."

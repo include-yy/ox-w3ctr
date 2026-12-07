@@ -20,6 +20,12 @@ This produces:
 
 Child strings become HTML text, attribute values are escaped for
 quoted attributes, and a nested form produces a child element.
+The value =nil= produces empty output, including when it appears among
+the children of an ordinary element.  Void elements such as =br= and
+=img= accept only a tag and optional attributes.  For example, =(br)=
+and =(br nil)= produce =<br>=.  A third item, even in =(br nil nil)=,
+signals =org-w3ctr-error=.  An unsupported node such as =[1 2]= also
+signals this error, whether it stands alone or occurs inside an element.
 
 * Generate content with ELISP
 
