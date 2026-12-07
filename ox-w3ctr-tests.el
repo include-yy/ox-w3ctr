@@ -3336,6 +3336,57 @@ int a = 1;</code></p>\n</details>")
         '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
   ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
 
+(ert-deftest t--sexp2html-ids ()
+  "Validate structured IDs and register each element across data entry points."
+  (let ((head "* Heading\n:PROPERTIES:\n:CUSTOM_ID: taken\n:END:\n")
+        (form "(div ((id first)) (b ((id taken)) \"X\"))"))
+    (dolist (template '("#+begin_export lisp-data\n%s\n#+end_export\n"
+                        "#+D: %s\n" "Text @@d:%s@@.\n"))
+      (dolist (attrs '("((id \"a b\"))" "((id \"\"))" "(id)"))
+        ($e! (org-export-string-as (format template (format "(i %s)" attrs))
+                                   'w3ctr t)
+             'org-w3ctr-error))
+      (let ((doc (format template form)))
+        (dolist (bad (list (concat doc "\n" head) (concat head "\n" doc)
+                           (concat doc "\n" doc)
+                           (format template "(p nil (i ((id x))) (b ((id x))))")))
+          (let ((err ($e! (org-export-string-as bad 'w3ctr t) 'org-w3ctr-error)))
+            ($s (string-search "Duplicate HTML id" (cadr err))))))
+      ($s (string-search "<i>X</i>"
+                         (org-export-string-as
+                          (format template "(i ((id nil)) \"X\")") 'w3ctr t))))
+    ;; Reading the same form twice creates fresh conses at the same positions.
+    (let ((info (list :parse-tree nil))
+          (source (org-element-create 'keyword (list :key "D" :value form))))
+      (dotimes (_ 2)
+        ($l (t-keyword source nil info)
+            "<div id=\"first\"><b id=\"taken\">X</b></div>"))
+      ;; A failed form must leave its other IDs available for a retry.
+      ($e! (t--sexp2html '(i ((id free)) (b ((id taken)))) 'other info)
+           'org-w3ctr-error)
+      ($l (t--register-id 'unrelated "free" info) "free")
+      (dolist (id '("first" "taken"))
+        ($e! (t--register-id 'other id info) 'org-w3ctr-error)))))
+
+(ert-deftest t--sexp2html-id-copies ()
+  "Keep IDs in the body while preserving markup in TOCs and caption lists."
+  (let ((doc (concat "#+OPTIONS: toc:nil num:nil\n#+TOC: headlines\n"
+                     "#+TOC: tables\n#+TOC: listings\n"
+                     "* Head @@d:(i ((id hpic)) \"H\")@@\n"
+                     ":PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
+                     "#+name: tab\n#+caption: Table @@d:(i ((id tpic)) \"T\")@@\n| a |\n\n"
+                     "#+name: src\n#+caption[Short @@d:(b ((id only)) \"S\")@@]: Long\n"
+                     "#+begin_src text\nx\n#+end_src\n"
+                     "* Next\n:PROPERTIES:\n:CUSTOM_ID: next\n"
+                     ":ALT_TITLE: Alt @@d:(i ((id tpic)) \"A\")@@\n:END:\n"))
+        (org-export-use-babel nil))
+    (with-temp-buffer
+      (insert (org-export-string-as doc 'w3ctr t '(:html-fontify-method nil)))
+      (dolist (markup '("id=\"hpic\"" "id=\"tpic\"" "Head <i>H</i>"
+                        "Table <i>T</i>" "Short <b>S</b>" "Alt <i>A</i>"))
+        ($l (count-matches (regexp-quote markup) (point-min) (point-max)) 1))
+      ($n (string-search "id=\"only\"" (buffer-string))))))
+
 (ert-deftest t--sexp2html-contract ()
   "A form renders to a string or signals only `org-w3ctr-error'.
 Exhaustive over a small shape grammar: valid and invalid tags, every
@@ -4162,6 +4213,24 @@ Anything else -- a leaked `wrong-type-argument', say
                     (concat doc "#+TOC: " requested "\n")
                     'w3ctr t info)
                    'org-w3ctr-error))))))))
+
+(ert-deftest t--latex-document-cache-short-caption-target ()
+  "Reject a rendered equation target in a table's index-only short caption."
+  (let ((doc (concat "#+TOC: tables\n#+NAME: sample\n"
+                     "#+CAPTION[Short \\(x\\)]: Full caption\n| a |\n"))
+        (opts '(:with-latex mathml-by-mathjax))
+        (markup "<math><mi>x</mi></math>"))
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 ($l (mapcar (lambda (e) (plist-get e :tex)) entries) '("x"))
+                 (vector markup))))
+      ($s (string-search (concat "<a href=\"#sample\">Short " markup "</a>")
+                         (org-export-string-as doc 'w3ctr t opts)))
+      (setq markup "<math id=\"mjx-eqn:x\"><mi>x</mi></math>")
+      (let ((err ($e! (org-export-string-as doc 'w3ctr t opts)
+                      'org-w3ctr-error)))
+        ($s (string-match-p "Equation target in index-only math.*: x\\'"
+                            (cadr err)))))))
 
 (ert-deftest t--latex-document-cache-index-labels ()
   "Reject equation targets, but allow math and references in indexes."
@@ -6985,7 +7054,7 @@ using `signal' for WINNER when the dispatcher signals an error."
             (cl-incf cases)))))
     ($l cases 324)))
 
-;;;; Source block
+;;;; Source Block
 
 (ert-deftest t--fontify-default-info ()
   "Tests for `org-w3ctr--fontify-default-info'."
@@ -7039,6 +7108,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     ;; Empty code or nil LANG escapes without touching `t--fontify-last-state'.
     ($l (t-fontify-code "" "emacs-lisp") "")
     ($l (t-fontify-code "(a < b)" nil) "(a &lt; b)")
+    ($l (t-fontify-code "one\rtwo" nil) "one\ntwo")
     ($n t--fontify-last-state)
     (let ((outer (t-test-fontify-info :html-fontify-method 'plain))
           (inner (t-test-fontify-info :html-fontify-method 'plain)))
@@ -7335,6 +7405,31 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (string-search
            "<pre class=\"line-numbers\">\n<span class=\"line\">" out))
       ($n (string-search "counter-reset" out)))))
+
+(ert-deftest t-src-block-line-numbers-raw-endings ()
+  "Preserve code references, physical lines and offsets across line endings."
+  (let* ((org-export-use-babel nil)
+         (t--fontify-last-state nil)
+         (org-coderef-label-format "(ref:%s)")
+         (doc (concat "#+name: src\n#+begin_src text -n\na\n(ref:s)\n#+end_src\n\n"
+                      "#+name: ex\n#+begin_example +n\nb (ref:e)\nc\n#+end_example\n\n"
+                      "#+begin_src text +n\nd\n#+end_src\n\n"
+                      "#+begin_example\ne\nf\n#+end_example\n\n"
+                      "[[(s)]] and [[(e)]]\n"))
+         (opts '(:html-fontify-method nil))
+         (expected (org-export-string-as doc 'w3ctr t opts)))
+    ($s (string-search "counter-reset: line 2" expected))
+    ($s (string-search "counter-reset: line 4" expected))
+    (dolist (eol '("\r\n" "\r"))
+      (let ((org-export-filter-parse-tree-functions
+             (list (lambda (tree _backend _info)
+                     (org-element-map tree '(src-block example-block)
+                       (lambda (block)
+                         (org-element-put-property
+                          block :value (string-replace
+                                        "\n" eol (org-element-property :value block)))))
+                     tree))))
+        ($l (org-export-string-as doc 'w3ctr t opts) expected)))))
 
 (ert-deftest t-src-block-line-numbers-empty-line ()
   "Both numbered block types count a blank or label-only line."
@@ -9289,9 +9384,9 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l (it "0" i2) nil)
       ;; An absent :html-self-link-headlines is falsy too.
       ($l (it "0" i3) nil)
-      ;; Special characters in ID are attribute-escaped.
+      ;; Encode special characters as part of the URL fragment.
       ($l (it "a\"&b" i1)
-          ($c "<a class=\"self-link\" href=\"#a&quot;&amp;b\" "
+          ($c "<a class=\"self-link\" href=\"#a%22%26b\" "
               "aria-label=\"Link to this section\"></a>")))))
 
 (ert-deftest t--headline-secno ()
@@ -10706,6 +10801,26 @@ that changes them fails here instead of corrupting a TOC silently."
               'w3ctr t)))
     ($s (string-match-p "<li><a href=\"#tbl1\">My Table</a></li>" out))
     ($s (string-match-p "<table id=\"tbl1\">" out))))
+
+(ert-deftest t--list-of-elements-fragment-links ()
+  "Encode fragments in heading self-links, the TOC and both block indexes."
+  (let* ((org-export-use-babel nil)
+         (doc (concat "#+OPTIONS: toc:nil num:nil\n"
+                      "#+TOC: headlines\n#+TOC: tables\n#+TOC: listings\n"
+                      "* Heading\n:PROPERTIES:\n:CUSTOM_ID: h%41\u00e9\n:END:\n"
+                      "#+caption: Table\n#+attr_html: :id t%41\u00e9\n| a |\n\n"
+                      "#+caption: Listing\n#+attr_html: :id s%41\u00e9\n"
+                      "#+begin_src text\na\n#+end_src\n\n"
+                      "#+caption: Anonymous\n#+begin_src text\nb\n#+end_src\n"))
+         (opts '(:html-fontify-method nil :html-self-link-headlines t))
+         (out (org-export-string-as doc 'w3ctr t opts)))
+    (dolist (markup '("id=\"h%41\u00e9\"" "id=\"t%41\u00e9\"" "id=\"s%41\u00e9\""
+                      "<a class=\"self-link\" href=\"#h%2541%C3%A9\""
+                      "<li><a href=\"#h%2541%C3%A9\">Heading</a></li>"
+                      "<li><a href=\"#t%2541%C3%A9\">Table</a></li>"
+                      "<li><a href=\"#s%2541%C3%A9\">Listing</a></li>"
+                      "<li>Anonymous</li>"))
+      ($s (string-search markup out)))))
 
 (ert-deftest t--list-of-elements-math ()
   "Index links flatten reference text and leave equation ids in the caption."

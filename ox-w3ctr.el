@@ -3336,20 +3336,83 @@ or hyphens.  Signal `org-w3ctr-error' for an invalid tag."
       (t-error "Invalid S-expression tag: %S" tag))
     (downcase name)))
 
-(defun t--sexp2html-attrs (attr-ls)
+(defun t--sexp2html-attrs (attr-ls &optional handle-id path)
   "Return the HTML attribute string for ATTR-LS.
 
 ATTR-LS is nil or t for no attributes, or a proper list of attribute
-specifications for `org-w3ctr--parse-attr-sexps'; anything else
-signals `org-w3ctr-error'."
-  (declare (ftype (function (t) string))
+specifications for `org-w3ctr--parse-attr-sexps'.  Signal
+`org-w3ctr-error' for malformed attributes or an invalid ID.
+If supplied, call HANDLE-ID with the validated ID and the element's
+PATH.  Emit its return value as the ID, omitting it if nil."
+  (declare (ftype (function (t &optional function list) string))
            (important-return-value t))
   (cond ((booleanp attr-ls) "")
         ((proper-list-p attr-ls)
-         (t--format-attrs (t--parse-attr-sexps attr-ls)))
+         (let* ((attrs (t--parse-attr-sexps attr-ls))
+                (entry (assoc "id" attrs)))
+           (when-let* ((value (cdr entry))
+                       (id (t--check-id value "id")))
+             (when handle-id (setcdr entry (funcall handle-id id path))))
+           (t--format-attrs attrs)))
         (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
 
-(defun t--sexp2html (data)
+(defun t--register-sexp-ids (ids source info)
+  "Register the IDs in IDS for Org node SOURCE in export INFO.
+IDS maps ID strings to non-empty child paths within the form.  Intern
+each path per source so a second render uses the same owner object.
+Check the whole form for conflicts before publishing any of its IDs."
+  (declare (ftype (function (hash-table t list) t)))
+  (let* ((sources (or (t--pget info :html-sexp-id-owners)
+                      (t--pput info :html-sexp-id-owners
+                               (make-hash-table :test #'eq))))
+         (paths (or (gethash source sources)
+                    (puthash source (make-hash-table :test #'equal) sources)))
+         (by-id (cdr (t--reference-cache info))))
+    (maphash (lambda (id path)
+               (when-let* ((taken (gethash id by-id)))
+                 (unless (eq taken (gethash path paths))
+                   (t-error "Duplicate HTML id %S" id))))
+             ids)
+    (maphash (lambda (id path)
+               (t--register-id (or (gethash path paths)
+                                   (puthash path (cons source path) paths))
+                               id info))
+             ids)))
+
+(defun t--sexp2html-node (node path handle-id)
+  "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
+PATH lists child positions from NODE back to the root of the form."
+  (declare (ftype (function (t list function) string))
+           (important-return-value t))
+  (pcase node
+    ('nil "")
+    ((or (pred symbolp) (pred stringp) (pred numberp))
+     (t--encode-plain-text (t--2str node)))
+    ((pred listp)
+     (unless (proper-list-p node)
+       (t-error "Invalid S-expression form: %S" node))
+     (let ((tag (t--sexp2html-tag (car node)))
+           (attrs (t--sexp2html-attrs (cadr node) handle-id path))
+           (children (cddr node))
+           (index 0))
+       (if (string-match-p t--void-element-regexp tag)
+           (progn
+             (when children
+               (t-error "Void element <%s> cannot have children: %S"
+                        tag children))
+             (format "<%s%s>" tag attrs))
+         (format "<%s%s>%s</%s>" tag attrs
+                 (mapconcat (lambda (child)
+                              (prog1 (t--sexp2html-node child (cons index path)
+                                                        handle-id)
+                                (setq index (1+ index))))
+                            children)
+                 tag))))
+    (_ (t-error "Unsupported S-expression node: %S" node))))
+
+(defvar t--toc-entry-backend)
+
+(defun t--sexp2html (data &optional source info)
   "Recursively convert Lisp S-expression DATA into an HTML string.
 
 DATA may be:
@@ -3362,29 +3425,23 @@ DATA may be:
   and CHILDREN are converted recursively.  For example,
   (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
 
-Signal `org-w3ctr-error' for an unsupported node (such as a vector),
+Register explicit IDs by their position within SOURCE, the Org node,
+when export INFO is supplied.  In TOC and index copies omit IDs.
+Signal `org-w3ctr-error' for conflicting IDs, an unsupported node,
 an improper list, invalid TAG or ATTRS, or any child of a void element."
-  (declare (ftype (function (t) string))
+  (declare (ftype (function (t &optional t list) string))
            (important-return-value t))
-  (pcase data
-    ('nil "")
-    ((or (pred symbolp) (pred stringp) (pred numberp))
-     (t--encode-plain-text (t--2str data)))
-    ((pred listp)
-     (unless (proper-list-p data)
-       (t-error "Invalid S-expression form: %S" data))
-     (let ((tag (t--sexp2html-tag (nth 0 data)))
-           (attrs (t--sexp2html-attrs (nth 1 data)))
-           (children (cddr data)))
-       (if (string-match-p t--void-element-regexp tag)
-           (progn
-             (when children
-               (t-error "Void element <%s> cannot have children: %S"
-                        tag children))
-             (format "<%s%s>" tag attrs))
-         (format "<%s%s>%s</%s>" tag attrs
-                 (mapconcat #'t--sexp2html children) tag))))
-    (_ (t-error "Unsupported S-expression node: %S" data))))
+  (let* ((copy (eq (t--pget info :back-end) t--toc-entry-backend))
+         ids
+         (html (t--sexp2html-node
+                data (list 0)
+                (lambda (id path)
+                  (unless ids (setq ids (make-hash-table :test #'equal)))
+                  (when (gethash id ids) (t-error "Duplicate HTML id %S" id))
+                  (puthash id path ids)
+                  (unless copy id)))))
+    (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
+    html))
 
 (defun t--node-line-number (node pos)
   "Return the line number of NODE's position POS in the current buffer.
@@ -3401,11 +3458,12 @@ separate buffer."
 ;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
 ;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
 ;; #+E:/#+D: keywords.
-(defun t--eval-lisp (element value type context)
+(defun t--eval-lisp (element value type context &optional info)
   "Read the single Lisp form in VALUE according to TYPE and return a string.
 ELEMENT is the Org element or object being exported.  VALUE is the raw
 Lisp text.  TYPE is `eval' or `sexp'.  CONTEXT is the construct label
-for error messages (for example, \"EMACS-LISP block\").
+for error messages (for example, \"EMACS-LISP block\").  INFO is the
+export options plist used to register IDs in structured data.
 
 When TYPE is `eval', require `org-w3ctr-allow-eval' before reading,
 evaluate the form with lexical binding, and convert the result via
@@ -3422,7 +3480,7 @@ prefixed with CONTEXT and the line number when available.  For export
 blocks and keywords, report the line after any affiliated keywords.
 Otherwise use ELEMENT's `:begin'.  Omit the line number for positions
 outside the current buffer."
-  (declare (ftype (function (t string symbol string) string))
+  (declare (ftype (function (t string symbol string &optional list) string))
            (important-return-value t))
   (unless (memq type '(eval sexp))
     (t-error "Unknown Lisp handling type: %S" type))
@@ -3443,7 +3501,7 @@ outside the current buffer."
                                   (eval form t))))
                      ""))
                 ('sexp
-                 (t--sexp2html form)))))
+                 (t--sexp2html form element info)))))
         (error
          ;; A nested `org-w3ctr-error' (from the gate, `eval', or
          ;; `org-w3ctr--sexp2html') has a clean message already; do not
@@ -3467,7 +3525,7 @@ outside the current buffer."
 ;; indentation included (stripping common indentation would alter a JS
 ;; template literal or a multi-line Lisp string).
 
-(defun t-export-block (export-block _contents _info)
+(defun t-export-block (export-block _contents info)
   "Transcode an EXPORT-BLOCK element from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
@@ -3493,7 +3551,7 @@ disabled or fails, or when an S-expression is malformed."
       ((or "EMACS-LISP" "ELISP")
        (t--eval-lisp export-block value 'eval "EMACS-LISP block"))
       ("LISP-DATA"
-       (t--eval-lisp export-block value 'sexp "LISP-DATA block"))
+       (t--eval-lisp export-block value 'sexp "LISP-DATA block" info))
       (_ ""))))
 
 ;;;; Export Snippet
@@ -3503,7 +3561,7 @@ disabled or fails, or when an S-expression is malformed."
 ;; independently of `org-export-snippet-translation-alist'.  Its h, e,
 ;; and d names mirror the #+H:, #+E:, and #+D: keywords.
 
-(defun t-export-snippet (export-snippet _contents _info)
+(defun t-export-snippet (export-snippet _contents info)
   "Transcode an EXPORT-SNIPPET object from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
 
@@ -3523,7 +3581,7 @@ malformed."
     (pcase (and (stringp backend) (downcase backend))
       ((or "h" "html") value)
       ("e" (t--eval-lisp export-snippet value 'eval "@@e snippet"))
-      ("d" (t--eval-lisp export-snippet value 'sexp "@@d snippet"))
+      ("d" (t--eval-lisp export-snippet value 'sexp "@@d snippet" info))
       (_ ""))))
 
 ;;;; Fixed Width
@@ -3609,7 +3667,7 @@ malformed."
     (pcase key
       ((or "H" "HTML") value)
       ("E" (t--eval-lisp keyword value 'eval "#+E keyword"))
-      ("D" (t--eval-lisp keyword value 'sexp "#+D keyword"))
+      ("D" (t--eval-lisp keyword value 'sexp "#+D keyword" info))
       ("TOC" (t--keyword-toc keyword value info))
       (_ nil))))
 
@@ -4239,6 +4297,14 @@ Signal `org-w3ctr-error' if the matched label has invalid syntax."
           (t-error "Invalid code reference label: %s" label))
         label))))
 
+(defun t--normalize-code-newlines (code)
+  "Return CODE with each CRLF or lone CR replaced by LF."
+  (declare (ftype (function (string) string))
+           (pure t) (important-return-value t))
+  (if (string-search "\r" code)
+      (replace-regexp-in-string "\r\n?" "\n" code t t)
+    code))
+
 (defun t--code-text (element)
   "Return the code text of source or example block ELEMENT.
 
@@ -4248,7 +4314,8 @@ with `-i').  Use ELEMENT's label format and signal `org-w3ctr-error'
 for an invalid label."
   (declare (ftype (function (t) string))
            (important-return-value t))
-  (let* ((value (or (org-element-property :value element) ""))
+  (let* ((value (t--normalize-code-newlines
+                 (or (org-element-property :value element) "")))
          (regexp (t--coderef-regexp element))
          (stripped (mapconcat (lambda (line)
                                 (if (t--match-coderef-label line regexp)
@@ -4269,9 +4336,11 @@ on several lines is returned once.  The label format is ELEMENT's own
 label does not match `org-w3ctr--coderef-label-regexp'."
   (declare (ftype (function (t) list))
            (important-return-value t))
-  (let ((regexp (t--coderef-regexp element)) labels)
-    (dolist (line (split-string
-                   (or (org-element-property :value element) "") "\n"))
+  (let ((regexp (t--coderef-regexp element))
+        (value (t--normalize-code-newlines
+                (or (org-element-property :value element) "")))
+        labels)
+    (dolist (line (split-string value "\n"))
       (when-let* ((label (t--match-coderef-label line regexp)))
         (push label labels)))
     (delete-dups (nreverse labels))))
@@ -4301,8 +4370,8 @@ Signal `org-w3ctr-error' when two blocks define the same label."
   "Return the block in INFO that defines code-reference LABEL.
 
 Search the index built by `org-w3ctr--coderef-table' and return nil
-when no block defines LABEL.  Signal `org-w3ctr-error' when more than one
-block defines LABEL.  INFO is the info plist."
+when no block defines LABEL.  Building the index signals `org-w3ctr-error'
+if any two blocks define the same label.  INFO is the info plist."
   (declare (ftype (function (string list) t))
            (important-return-value t))
   (gethash label (t--coderef-table info)))
@@ -4332,7 +4401,8 @@ numbering and cannot be found in the export parse tree."
              (lambda (el)
                (if (eq el element) (+ loc n)
                  (when-let* ((linum (org-element-property :number-lines el)))
-                   (let* ((val (or (org-element-property :value el) ""))
+                   (let* ((val (t--normalize-code-newlines
+                                (or (org-element-property :value el) "")))
                           (lines (if (string-empty-p val) 0
                                    (org-count-lines val))))
                      (pcase linum
@@ -5694,7 +5764,7 @@ Return (ENGINE . TOKENS), falling back to `plain' if none succeeds."
       (t--fontify-unknown lang element info))
     (or result (cons 'plain (t--plain-tokens code lang info)))))
 
-;;;; Source block
+;;;; Source Block
 
 (defun t--fontify-default-info ()
   "Return a fresh plist of the current values of the fontify options.
@@ -5726,9 +5796,7 @@ non-nil, wrap each line in `<span class=\"line\">' via
   (declare (ftype (function (string (or null string) list t &optional boolean)
                             (cons symbol string)))
            (important-return-value t))
-  (let ((code (if (string-search "\r" code)
-                  (replace-regexp-in-string "\r\n?" "\n" code t t)
-                code))
+  (let ((code (t--normalize-code-newlines code))
         (chain (t--fontify-chain-for element info)))
     (t--fontify-check-options info)
     (if (or (string-empty-p code) (null lang))
@@ -7157,7 +7225,7 @@ non-nil, else nil."
     ;; name for screen readers (WCAG 2.4.4/4.1.2).
     (format (concat "<a class=\"self-link\" href=\"#%s\""
                     " aria-label=\"Link to this section\"></a>")
-            (t--encode-plain-text* id))))
+            (url-hexify-string id))))
 
 (defun t--headline-secno (headline info)
   "Return the section number for HEADLINE as an HTML span.
@@ -8065,7 +8133,7 @@ headlines get no section number."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (format "<a href=\"#%s\">%s</a>"
-          (t--encode-plain-text* (t--reference headline info))
+          (url-hexify-string (t--reference headline info))
           (concat (and (not (t--low-level-headline-p headline info))
                        (t--toc-headline-secno headline info))
                   (t--build-toc-headline headline info))))
@@ -8287,7 +8355,7 @@ COLLECT-FN returns no elements."
              (format "<li>%s</li>"
                      (if (not label) title
                        (format "<a href=\"#%s\">%s</a>"
-                               (t--encode-plain-text* label) title)))))
+                               (url-hexify-string label) title)))))
          entries "\n")
         "\n</ul>")))))
 

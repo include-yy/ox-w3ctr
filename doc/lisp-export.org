@@ -27,6 +27,18 @@ and =(br nil)= produce =<br>=.  A third item, even in =(br nil nil)=,
 signals =org-w3ctr-error=.  An unsupported node such as =[1 2]= also
 signals this error, whether it stands alone or occurs inside an element.
 
+An explicit =id= follows the same rules as an Org element's HTML ID.
+Each element in the form can have its own ID.  An invalid value or a
+duplicate within the form or elsewhere among registered IDs stops the
+export.  Use =(id nil)= to omit the attribute.  A heading or caption
+copied into a table of contents or a list keeps its markup and text;
+its IDs belong to the body.  An ID used only in a short caption or an
+alternate title creates no target in the index.
+
+To supply raw HTML directly, use an =HTML= export block, a =#+H:=
+keyword, or an =@@html:...@@= snippet.  The author manages IDs in
+that markup.
+
 * Generate content with ELISP
 
 Use =ELISP= (also spelled =EMACS-LISP=) when the value comes from the
