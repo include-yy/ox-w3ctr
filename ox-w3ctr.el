@@ -86,6 +86,7 @@
 (require 'inline)
 (require 'pcase)
 (require 'seq)
+(require 'time-date)
 (require 'jsonrpc)
 (require 'url-util)
 (require 'ox)
@@ -6447,6 +6448,46 @@ value."
            (cdr fmts) (car fmts))))
      (t (t-error "Invalid timestamp formats: %s" fmts)))))
 
+(defun t--check-timestamp (timestamp)
+  "Signal `org-w3ctr-error' for an invalid date or time in TIMESTAMP.
+TIMESTAMP is a parsed, non-diary timestamp.  Check both endpoints
+of a range before formatting can normalize their fields."
+  (declare (ftype (function (t) null)))
+  (let* ((raw (org-element-property :raw-value timestamp))
+         (invalid
+          (lambda ()
+            (let ((line (t--node-line-number
+                         timestamp (org-element-property :begin timestamp))))
+              (t-error "Invalid timestamp%s: %s"
+                       (if line (format " at line %d" line) "") raw)))))
+    (dolist (end (if (memq (org-element-property :type timestamp)
+                           '(active-range inactive-range))
+                     '(nil t) '(nil)))
+      (let ((year (org-element-property (if end :year-end :year-start) timestamp))
+            (month (org-element-property (if end :month-end :month-start) timestamp))
+            (day (org-element-property (if end :day-end :day-start) timestamp))
+            (hour (org-element-property (if end :hour-end :hour-start) timestamp))
+            (minute (org-element-property (if end :minute-end :minute-start) timestamp)))
+        (unless (and (> year 0) (<= 1 month 12)
+                     (<= 1 day (date-days-in-month year month))
+                     (or (null hour) (<= 0 hour 23))
+                     (or (null minute) (<= 0 minute 59)))
+          (funcall invalid))))
+    ;; Org can parse HH:MM-14:65 as a single time, dropping the
+    ;; second clock from the fields but retaining it in the source.
+    (when raw
+      (save-match-data
+        (let ((pos 0))
+          (while (string-match
+                  (rx blank (repeat 1 2 digit) ":" (= 2 digit) "-"
+                      (group (repeat 1 2 digit)) ":" (group (= 2 digit))
+                      (or blank (any "]>")))
+                  raw pos)
+            (unless (and (< (string-to-number (match-string 1 raw)) 24)
+                         (< (string-to-number (match-string 2 raw)) 60))
+              (funcall invalid))
+            (setq pos (match-end 0))))))))
+
 (defun t-timestamp-default-format-function (timestamp info)
   "Format TIMESTAMP into HTML under INFO.
 
@@ -6455,7 +6496,8 @@ wrapper (using `:raw-value' when `:html-timestamp-formats' is
 `raw', else `org-w3ctr--interpret-timestamp').  Any other
 timestamp is wrapped in one or two <time datetime=\"...\">
 elements, joined by \"--\" (or an en dash when
-`:with-special-strings' is non-nil).
+`:with-special-strings' is non-nil).  Signal `org-w3ctr-error' if
+either endpoint contains an invalid date or clock time.
 
 This is the default value of `org-w3ctr-timestamp-format-function'."
   (declare (ftype (function (t list) string))
@@ -6466,6 +6508,7 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
            (or (org-element-property :raw-value timestamp) "")
          (t--interpret-timestamp timestamp))
        info)
+    (t--check-timestamp timestamp)
     (pcase (t--timestamp-parts timestamp info)
       (`(,s1)
        (concat "<time" (t--format-ts-datetime timestamp info) ">"

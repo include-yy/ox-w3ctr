@@ -8529,6 +8529,29 @@ using `signal' for WINNER when the dispatcher signals an error."
            '(:html-timestamp-formats nil))
           "&lt;%%(diary-float t 4 2) 22:00&gt;"))))
 
+(ert-deftest t-timestamp-default-format-function-invalid-dates ()
+  "Reject impossible dates and clock times before formatting either endpoint."
+  (dolist (raw '("[2025-02-29]" "[2025-04-31]" "[2025-00-01]"
+                 "[2025-13-01]" "[2025-01-00]" "[0000-01-01]"
+                 "[2025-06-18 24:00]"
+                 "[2025-06-18 23:60]" "[2025-06-06 14:00-25:00]"
+                 "[2025-06-06 14:00-14:65]" "<2025-02-28>--<2025-02-29>"
+                 "[2025-06-06]--[2025-06-07 23:60]"))
+    (dolist (fmts '(raw nil ("%F" . "%F %R")))
+      (let ((err (should-error
+                  (org-export-string-as
+                   (concat "Intro\n\n" raw) 'w3ctr t
+                   (list :html-timestamp-formats fmts))
+                  :type 'org-w3ctr-error)))
+        (should (string-search (concat "at line 3: " raw)
+                               (error-message-string err))))))
+  ;; A valid leap day at the source can cross midnight in the export zone.
+  (let ((html (org-export-string-as
+               "[2024-02-29 23:59]--[2024-03-01 00:00]" 'w3ctr t
+               '(:html-timezone "UTC" :html-export-timezone "+0100"))))
+    (should (string-search "datetime=\"2024-03-01T00:59+01:00\"" html))
+    (should (string-search "datetime=\"2024-03-01T01:00+01:00\"" html))))
+
 (ert-deftest t-timestamp ()
   "Tests for `org-w3ctr-timestamp'."
   ;; Default export (`raw' inside <time>, RFC 3339 with colon).
