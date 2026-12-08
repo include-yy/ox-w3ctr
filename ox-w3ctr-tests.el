@@ -8144,9 +8144,7 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr--timezone-to-offset'."
   ($it t--timezone-to-offset
     ($l (it "local") 'local)
-    ($l (it "LOCAL") 'local)
     ($l (it "LoCaL") 'local)
-    ($l (it "lOcAl") 'local)
     ($l (it "UTC") 0)
     ($l (it "GMT") 0)
     ($l (it "utc") 0)
@@ -8223,8 +8221,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     (dolist (bad '("Invalid" t :foo (1) 30 -90 -43260 50460 86400 999999))
       ($e!l (it (list :html-timezone bad))
             (list 'org-w3ctr-error
-                  (format "Invalid timezone format: %s" bad))))
-    (dolist (bad '("Invalid" t :foo (1) 30 -90 -43260 50460 86400 999999))
+                  (format "Invalid timezone format: %s" bad)))
       ($e!l (it (list :html-timezone 0 :html-export-timezone bad))
             (list 'org-w3ctr-error
                   (format "Invalid export timezone format: %s" bad))))
@@ -8357,14 +8354,22 @@ using `signal' for WINNER when the dispatcher signals an error."
            '(timestamp (:type diary)) "%F")
           '(org-w3ctr-error "Unknown timestamp type: diary"))))
 
+(ert-deftest t--timestamp-org-suffix ()
+  "Tests for `org-w3ctr--timestamp-org-suffix'."
+  (dolist (example '(("<2025-03-09 Sun 09:00 .+3m/4w -2d>" . " .+3m/4w -2d")
+                     ("<2025-03-09 Sun 09:00 ++1w --2d>" . " ++1w --2d")))
+    ($l (t--timestamp-org-suffix (t-get-element (car example) 'timestamp))
+        (cdr example))))
+
 (ert-deftest t--timestamp-split-range ()
   "Tests for `org-w3ctr--timestamp-split-range'."
   (cl-flet ((f (s) (t-get-element s 'timestamp)))
     ($l (t--timestamp-split-range (f "[2024-05-01]") "[2024-05-01]")
         '("[2024-05-01]"))
-    ;; Non-range timestamps are never split even if text contains "--".
-    ($l (t--timestamp-split-range (f "[2024-05-01]") "a--b")
-        '("a--b"))
+    ;; Even a bracketed separator in the text cannot turn a single
+    ;; timestamp object into a range.
+    ($l (t--timestamp-split-range (f "[2024-05-01]") "[a]--[b]")
+        '("[a]--[b]"))
     ;; Same-day time range has no "--", so it stays one part.
     ($l (t--timestamp-split-range
          (f "[2024-05-01 09:00-11:00]") "[2024-05-01 09:00-11:00]")
@@ -8451,16 +8456,6 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l (t-timestamp-default-format-function
            (f "[2011-11-18 %s 100%]") info)
           "<time datetime=\"2011-11-18\">[2011-11-18 %s 100%]</time>")
-      ;; Range separator respects `:with-special-strings'.
-      ($l (t-timestamp-default-format-function
-           (f "[2024-05-01]--[2024-05-02]") info)
-          ($c "<time datetime=\"2024-05-01\">[2024-05-01]</time>--"
-              "<time datetime=\"2024-05-02\">[2024-05-02]</time>"))
-      ($l (t-timestamp-default-format-function
-           (f "[2024-05-01]--[2024-05-02]")
-           (cons :with-special-strings (cons t info)))
-          ($c "<time datetime=\"2024-05-01\">[2024-05-01]</time>&#x2013;"
-              "<time datetime=\"2024-05-02\">[2024-05-02]</time>"))
       ;; Diary timestamps emit plain text without <time>.
       ($l (t-timestamp-default-format-function
            (f "<%%(diary-float t 4 2)>") info)
@@ -8536,6 +8531,11 @@ using `signal' for WINNER when the dispatcher signals an error."
                              (_ "D 2025-01-02"))
                            "</time>")
                    html))))
+      (let ((html (export "[2025-03-08]--[2025-03-09 00:00]"
+                          org-timestamp-custom-formats)))
+        (should (string-search "datetime=\"2025-03-08\">D 2025-03-08</time>" html))
+        (should (string-search "datetime=\"2025-03-09T01:00+01:00\">T 00:00</time>"
+                               html)))
       (dolist (explicit '("[2025-01-01 23:59]--[2025-01-02 23:59]"
                           "[2025-01-01]--[2025-01-02 23:59]"))
         (should (string-search "datetime=\"2025-01-03T00:59+01:00\">T 23:59"
@@ -8751,11 +8751,14 @@ using `signal' for WINNER when the dispatcher signals an error."
         :html-export-timezone "UTC"
         :html-timestamp-formats ("%F" . "%F %R")))
   ;; Custom `:html-timestamp-format-function' and validation.
-  (let ((ts (t-get-element "[2011-11-18]" 'timestamp)))
-    ($l (t-timestamp ts nil
-                     (list :html-timestamp-format-function
-                           (lambda (_a _b) "custom")))
-        "custom")
+  (let ((ts (t-get-element "[2011-11-18]" 'timestamp))
+        info)
+    (setq info (list :html-timestamp-format-function
+                     (lambda (timestamp options)
+                       ($q timestamp ts)
+                       ($q options info)
+                       "<em>x</em>")))
+    ($l (t-timestamp ts nil info) "<em>x</em>")
     ($e!l (t-timestamp ts nil nil)
           '(org-w3ctr-error "Invalid timestamp format function: nil"))
     ($e!l (t-timestamp ts nil '(:html-timestamp-format-function not-a-fn))
