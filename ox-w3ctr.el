@@ -6296,16 +6296,15 @@ either timezone is malformed (even when `:html-timezone' is
       (t-error "Cannot convert a floating source time to fixed offset %s" z2))
     (cons eff delta)))
 
-(defun t--get-datetime-format (offset &optional notime)
-  "Return an RFC 3339 datetime format string for HTML <time> tags.
+(defun t--get-datetime-format (offset)
+  "Return an HTML datetime format string for OFFSET.
 
-OFFSET is the timezone offset in seconds, or `local'.  When NOTIME is
-non-nil, return \"%F\".  Otherwise return \"%FT%R\" for `local',
+OFFSET is the timezone offset in seconds, or `local'.  Return
+\"%FT%R\" for `local',
 \"%FT%RZ\" for UTC (0), or \"%FT%R[+-]HH:MM\" for a non-zero offset."
-  (declare (ftype (function ((or fixnum symbol) &optional boolean) string))
+  (declare (ftype (function ((or fixnum symbol)) string))
            (pure t) (important-return-value t))
   (cond
-   (notime "%F")
    ((eq offset 'local) "%FT%R")
    ((= offset 0) "%FT%RZ")
    (t (let* ((hours (/ (abs offset) 3600))
@@ -6313,20 +6312,18 @@ non-nil, return \"%F\".  Otherwise return \"%FT%R\" for `local',
         (format "%%FT%%R%s%02d:%02d"
                 (if (plusp offset) "+" "-") hours minutes)))))
 
-(defun t--format-datetime (time info &optional notime)
-  "Format UTC-encoded TIME into an RFC 3339 datetime string.
+(defun t--format-datetime (time info)
+  "Format UTC-encoded TIME into an HTML datetime string under INFO.
 
 TIME is an Emacs time value encoded in UTC (see `encode-time').
-INFO is the info plist.  NOTIME, when non-nil, returns only the
-date (\"%F\") without timezone conversion.  Signal
-`org-w3ctr-error' when TIME cannot be formatted."
-  (declare (ftype (function (t list &optional boolean) string))
+INFO is the info plist.  Signal `org-w3ctr-error' when TIME cannot
+be formatted."
+  (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let* ((tz (t--resolve-timezones info notime))
-         (fmt (t--get-datetime-format (car tz) notime)))
+  (let* ((tz (t--resolve-timezones info))
+         (fmt (t--get-datetime-format (car tz))))
     (condition-case nil
-        (let ((time (if notime time (time-add time (cdr tz)))))
-          (format-time-string fmt time t))
+        (format-time-string fmt (time-add time (cdr tz)) t)
       (error (t-error "Invalid time value: %s" time)))))
 
 (defun t--call-with-invalid-time-spec-handler (fn timestamp &rest args)
@@ -6368,12 +6365,14 @@ END, when non-nil, format the end of a range.  Return a string
 suitable for an HTML <time> datetime attribute."
   (declare (ftype (function (t list &optional boolean) string))
            (important-return-value t))
-  (let ((time (t--encode-timestamp timestamp end t)))
-    (format " datetime=\"%s\""
-            (t--format-datetime
-             time info
-             (not (org-element-property
-                   (if end :hour-end :hour-start) timestamp))))))
+  (if (org-element-property (if end :hour-end :hour-start) timestamp)
+      (format " datetime=\"%s\""
+              (t--format-datetime (t--encode-timestamp timestamp end t) info))
+    (ignore (t--resolve-timezones info t))
+    (format " datetime=\"%04d-%02d-%02d\""
+            (org-element-property (if end :year-end :year-start) timestamp)
+            (org-element-property (if end :month-end :month-start) timestamp)
+            (org-element-property (if end :day-end :day-start) timestamp))))
 
 (defun t--interpret-timestamp (timestamp)
   "Interpret an Org TIMESTAMP object with improved error reporting.

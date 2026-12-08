@@ -8247,10 +8247,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (it 50400) "%FT%R+14:00")
     ($l (it -43200) "%FT%R-12:00")
     ($l (it 37800) "%FT%R+10:30")
-    ($l (it 'local) "%FT%R")
-    ($l (it 'local t) "%F")
-    ($l (it 28800 t) "%F")
-    ($l (it 0 t) "%F")))
+    ($l (it 'local) "%FT%R")))
 
 (ert-deftest t--format-datetime ()
   "Tests for `org-w3ctr--format-datetime'."
@@ -8272,13 +8269,11 @@ using `signal' for WINNER when the dispatcher signals an error."
         (info4 '(:html-timezone 19800 :html-export-timezone 19800)))
     ($l (t--format-datetime test-time info4)
         "2023-12-31T18:45+05:30"))
-  ;; Timezone conversion (non-zero delta, including across midnight) and notime.
+  ;; Timezone conversion with a non-zero delta, including across midnight.
   (let ((test-time (encode-time 0 0 12 1 1 2023 t))
         (info-conv '(:html-timezone 28800 :html-export-timezone 0)))
     ($l (t--format-datetime test-time info-conv)
-        "2023-01-01T04:00Z")
-    ($l (t--format-datetime test-time info-conv t)
-        "2023-01-01"))
+        "2023-01-01T04:00Z"))
   (let ((test-time (encode-time 0 0 2 1 1 2023 t))
         (info-conv '(:html-timezone 28800 :html-export-timezone 0)))
     ($l (t--format-datetime test-time info-conv)
@@ -8338,9 +8333,7 @@ using `signal' for WINNER when the dispatcher signals an error."
          (ts4 (t-get-element
                "[2025-01-01 18:00]--[2026-01-01 15:00]" 'timestamp))
          (ts5 (t-get-element "<2022-06-07>--<2022-06-08 21:00>" 'timestamp)))
-    (when (eq system-type 'windows-nt)
-      ($e!l (t--format-ts-datetime ts0 info)
-            '(org-w3ctr-error "Invalid timestamp: [1900-01-01]")))
+    ($l (t--format-ts-datetime ts0 info) " datetime=\"1900-01-01\"")
     ($l (t--format-ts-datetime ts1 info) " datetime=\"2025-06-17T08:49Z\"")
     ($l (t--format-ts-datetime ts2 info) " datetime=\"2038-01-01\"")
     ($l (t--format-ts-datetime ts3 info) " datetime=\"2025-06-17\"")
@@ -8622,6 +8615,25 @@ using `signal' for WINNER when the dispatcher signals an error."
         (t-timestamp-default-format-function ts '(:html-timezone 0))
         (should (equal (org-element-property :hour-end ts) 23))
         (should (equal (org-element-property :minute-end ts) 59))))))
+
+(ert-deftest t-timestamp-default-format-function-calendar-dates ()
+  "Export validated calendar dates independently of the host time range."
+  (cl-letf (((symbol-function 't--encode-timestamp)
+             (lambda (&rest _) (ert-fail "Encoded a date-only timestamp"))))
+    (let ((html (org-export-string-as
+                 "[0001-01-02]--[1969-12-31]" 'w3ctr t
+                 '( :html-timezone "local" :html-export-timezone "+1400"
+                    :html-timestamp-formats raw))))
+      (should (string-search "datetime=\"0001-01-02\">[0001-01-02]</time>" html))
+      (should (string-search "datetime=\"1969-12-31\">[1969-12-31]</time>" html)))
+    (dolist (zones '(("+2400" "UTC") ("local" "+2400")))
+      (let ((err (should-error
+                  (org-export-string-as
+                   "[1900-01-01]" 'w3ctr t
+                   (list :html-timezone (car zones) :html-export-timezone (cadr zones)
+                         :html-timestamp-formats 'raw))
+                  :type 'org-w3ctr-error)))
+        (should (string-search "+2400" (error-message-string err)))))))
 
 (ert-deftest t-timestamp-default-format-function-invalid-dates ()
   "Reject impossible dates and clock times before formatting either endpoint."
