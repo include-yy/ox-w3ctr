@@ -7084,8 +7084,9 @@ DESC is the link description, or nil.  INFO is the info plist."
 (defun t--link-coderef (label desc info &optional link)
   "Transcode the code-reference link [[(LABEL)]].
 
-LABEL is the reference name, DESC the link description or nil, and
-INFO the info plist.  LINK supplies the source position for errors.
+LABEL is the reference name.  DESC is the nonblank HTML description,
+or nil for an absent or blank description.  INFO is the info plist.
+LINK supplies the source position for errors.
 The href is the id of the block that defines
 `(ref:LABEL)', so every label in one block shares a target.
 Use DESC verbatim as the link text, or LABEL when DESC is nil.
@@ -7138,12 +7139,13 @@ nil when there is no such paragraph."
 (defun t-link (link desc info)
   "Transcode a LINK object from Org to HTML.
 
-DESC is the link description (or nil).  INFO is the info plist.
+DESC is the transcoded description or nil.  Treat a blank description
+as absent.  INFO is the info plist.
 
-Return an <img> element for an inline image link, a custom protocol's
-string when matched, or an <a> element (or plain text for an unexported
-radio target, or <i> for an unresolved fuzzy link) after dispatching on
-LINK's protocol and `:type'."
+Return a custom protocol's result when it handles LINK, an <img> for
+an inline image, or an <a> for an ordinary link.  For an unexported
+radio target, return the description or an empty string.
+Org handles unresolved fuzzy links according to `:with-broken-links'."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((type (org-element-property :type link))
