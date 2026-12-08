@@ -956,7 +956,7 @@ It is called with five arguments: TYPE, RAW-PATH, PATH, OPTION, and INFO.
 - TYPE     `file' for a `file:' link with a search option, or `id' for
            a cross-file `id:' link.
 - RAW-PATH the target Org file path (string).
-- PATH     the converted HTML path (string).
+- PATH     the target file URL with its path percent-encoded (string).
 - OPTION   the search option string (for `file', such as \"#custom-id\"
            or \"*Heading\") or the Org ID string (for `id').
 - INFO     the export info plist.
@@ -6927,15 +6927,37 @@ or a cross-file `id' link."
              "link or a custom `org-w3ctr-external-link-function'")
      option raw-path))))
 
+(defconst t--file-url-path-chars
+  (let ((chars (copy-sequence url-path-allowed-chars)))
+    (aset chars ?% nil)
+    chars)
+  "Allowed URI bytes in a literal file path.")
+
+(defun t--file-link-url (filename info)
+  "Return the URL for literal file name FILENAME under INFO.
+Rewrite the Org extension before encoding the file path.  Keep the
+scheme and authority of absolute file URLs.  Encode colons in
+relative paths so they cannot introduce a scheme."
+  (declare (ftype (function (string list) string))
+           (important-return-value t))
+  (let ((url (t--link-org-files-as-html (org-export-file-uri filename) info)))
+    (if (file-name-absolute-p filename)
+        (let ((start (or (string-search "/" url (length "file://"))
+                         (length url))))
+          (concat (substring url 0 start)
+                  (url-hexify-string (substring url start)
+                                     t--file-url-path-chars)))
+      (string-replace ":" "%3A" (url-hexify-string url t--file-url-path-chars)))))
+
 (defun t--link-path (link info)
   "Return the URL string for LINK under INFO.
 
 INFO is the info plist.  A file link keeps a relative path or becomes
 a \"file://\" URI (see `org-export-file-uri'), with its \".org\"
 extension rewritten to `:html-extension' (default \"html\") when
-requested; a search option is resolved through
-`:html-external-link-function'.  Other link types get their \"TYPE:\"
-prefix and URL encoding."
+requested.  Percent-encode the file path before passing it to
+`:html-external-link-function' to resolve a search option.  Other
+link types get their \"TYPE:\" prefix and URL encoding."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let ((type (org-element-property :type link))
@@ -6946,8 +6968,7 @@ prefix and URL encoding."
       ;; rewriting is deliberately omitted.
       (let* ((rel-path (org-export-file-relative-name-maybe
                         raw-path (t--pget info :base-directory)))
-             (path (t--link-org-files-as-html
-                    (org-export-file-uri rel-path) info))
+             (path (t--file-link-url rel-path info))
              (option (org-element-property :search-option link)))
         (if (not option)
             path
@@ -7018,8 +7039,7 @@ DESC is the link description, or nil.  INFO is the info plist."
        ;; Delegate to `:html-external-link-function'.
        (let* ((rel-path (org-export-file-relative-name-maybe
                          destination (t--pget info :base-directory)))
-              (path (t--link-org-files-as-html
-                     (org-export-file-uri rel-path) info))
+              (path (t--file-link-url rel-path info))
               (href (funcall (or (t--pget info :html-external-link-function)
                                  #'t-external-link-default-function)
                              'id destination path

@@ -9049,12 +9049,20 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--link-path ()
   "Tests for `org-w3ctr--link-path'."
   (let ((default (list :html-link-org-files-as-html t :html-extension "html")))
-    ;; No search option: the path is returned unchanged.
+    ;; A file link without a search option uses the converted path.
     ($l (t--link-path (t-get-element "[[file:other.org]]" 'link) default)
         "other.html")
-    ;; Default resolver: #custom-id -> direct fragment.
+    ;; Append the fragment after converting the file path.
     ($l (t--link-path (t-get-element "[[file:other.org::#cid]]" 'link) default)
         "other.html#cid")
+    (dolist (example '(("a#b.org" . "a%23b.html")
+                       ("a%20b.org" . "a%2520b.html")
+                       ("a#b.org::#target" . "a%23b.html#target")
+                       ("//server/share/a#b.org"
+                        . "file://server/share/a%23b.html")))
+      ($l (t--link-path
+           (t-get-element (format "[[file:%s]]" (car example)) 'link) default)
+          (cdr example)))
     ;; Default resolver rejects non-`#' search options.
     (dolist (opt '("*heading" "fuzzy"))
       ($e! (t--link-path
@@ -9068,10 +9076,10 @@ using `signal' for WINNER when the dispatcher signals an error."
                          (lambda (type raw path opt _info)
                            (setq seen (list type raw path opt))
                            (concat path "#resolved")))))
-      ($l (t--link-path (t-get-element "[[file:other.org::*heading]]" 'link)
+      ($l (t--link-path (t-get-element "[[file:a#b.org::*heading]]" 'link)
                         custom)
-          "other.html#resolved")
-      ($l seen '(file "other.org" "other.html" "*heading"))))
+          "a%23b.html#resolved")
+      ($l seen '(file "a#b.org" "a%23b.html" "*heading"))))
   ;; Non-file links get their protocol prefix and URL encoding.
   ($l (t--link-path (t-get-element "[[https://example.com/a b]]" 'link) nil)
       "https://example.com/a%20b"))
@@ -9165,20 +9173,20 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($e! (t--link-dispatch link nil
                            (list :id-alist '(("xyz" . "other.org"))))
          'org-w3ctr-error)
-    ;; Custom `:html-external-link-function' resolves cross-file id: links.
+    ;; The custom resolver receives both the literal file name and its URL.
     (let* ((seen nil)
            (info (list :html-link-org-files-as-html t
                        :html-extension "html"
-                       :id-alist '(("xyz" . "other.org"))
+                       :id-alist '(("xyz" . "a#b.org"))
                        :html-external-link-function
                        (lambda (type raw path opt _info)
                          (setq seen (list type raw path opt))
-                         (concat path "#ID-" opt)))))
+                         (concat path "#target")))))
       ($l (t--link-dispatch link "desc" info)
-          "<a href=\"other.html#ID-xyz\">desc</a>")
-      ($l seen '(id "other.org" "other.html" "xyz"))
+          "<a href=\"a%23b.html#target\">desc</a>")
+      ($l seen '(id "a#b.org" "a%23b.html" "xyz"))
       ($l (t--link-dispatch link nil info)
-          "<a href=\"other.html#ID-xyz\">other.org</a>")))
+          "<a href=\"a%23b.html#target\">a#b.org</a>")))
   ;; Unresolved nil destination emits italicized text (matching ox-html).
   (cl-letf (((symbol-function 'org-export-resolve-fuzzy-link)
              (lambda (_l _i) nil)))
@@ -9311,7 +9319,7 @@ using `signal' for WINNER when the dispatcher signals an error."
        ("[[file:other.org][other]]"
         "<a href=\"other.html\">other</a>")
        ("[[file:a\"b.html][go]]"
-        "<a href=\"a&quot;b.html\">go</a>")
+        "<a href=\"a%22b.html\">go</a>")
        ("[[file:img.png]]"
         "<img src=\"img.png\" alt=\"\">")
        ;; SVG uses <img> (unlike ox-html's <object>).
