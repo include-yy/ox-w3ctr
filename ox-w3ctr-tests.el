@@ -8810,6 +8810,9 @@ using `signal' for WINNER when the dispatcher signals an error."
       ;; non-image link all fail.
       ($n (t--sole-image-link-p (objs "x [[file:a.png]]") img-p))
       ($n (t--sole-image-link-p (objs "*b* [[file:a.png]]") img-p))
+      ($n (t--sole-image-link-p
+           (objs "text [[file:a.png]]")
+           (lambda (_) (ert-fail "Reached link after disqualifying text"))))
       ($n (t--sole-image-link-p nil img-p))
       ($n (t--sole-image-link-p (objs "[[file:a.png]] [[file:b.png]]") img-p))
       ($n (t--sole-image-link-p (objs "[[file:a.txt]]") img-p)))))
@@ -8822,7 +8825,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       (insert "[[https://example.com][file:a.png]]\n"
               "[[https://example.com][file:a.txt]]\n")
       (let ((tree (org-element-parse-buffer)))
-        (org-export-insert-image-links tree nil rules)
+        (t--expand-image-links tree (list :html-inline-image-rules rules))
         (let ((links (org-element-map tree 'link #'identity nil nil 'link)))
           ($s (t--link-description-image-p (nth 0 links) rules))
           ;; Recheck the expanded PNG link with a rule that rejects it.
@@ -8845,11 +8848,9 @@ using `signal' for WINNER when the dispatcher signals an error."
           (org-mode)
           (insert "[[https://example.com][file:img.png]]")
           (let ((tree (org-element-parse-buffer)))
-            (org-export-insert-image-links
-             tree info (t--pget info :html-inline-image-rules))
+            (t--expand-image-links tree info)
             (let ((link (car (org-element-map tree 'link #'identity))))
-              (org-element-set-contents
-               link (cons " " (org-element-contents link)))
+              (apply #'org-element-set-contents link " " (org-element-contents link))
               (t-inline-image-p link info)))))))
 
 (ert-deftest t-standalone-image-p ()
@@ -8861,8 +8862,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       (insert "[[file:a.png]]\n\ntext [[file:b.png]]\n\n"
               "[[https://example.com][file:c.png]]\n")
       (let* ((tree (org-element-parse-buffer))
-             (_ (org-export-insert-image-links
-                 tree info (t--pget info :html-inline-image-rules)))
+             (_ (t--expand-image-links tree info))
              (ps (org-element-map tree 'paragraph #'identity))
              (ls (org-element-map tree 'link #'identity nil nil 'link))
              (inner (car (org-element-contents (nth 2 ls)))))
@@ -9159,6 +9159,24 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]." 'w3ctr t)
         '(org-w3ctr-error "Link to table #tab requires a description")))
 
+(ert-deftest t--headline-id-tables ()
+  "Tests for `org-w3ctr--headline-id-tables'."
+  (let* ((tree (with-temp-buffer
+                 (org-mode)
+                 (insert "* A\n:PROPERTIES:\n:ID: x\n:END:\n"
+                         "* B\n:PROPERTIES:\n:ID: x\n:CUSTOM_ID: x\n:END:\n")
+                 (org-element-parse-buffer)))
+         (heads (org-element-map tree 'headline #'identity))
+         (info (list :parse-tree tree))
+         (tables (t--headline-id-tables info)))
+    ($q (gethash "x" (alist-get :ID tables)) (car heads))
+    ($q (gethash "x" (alist-get :CUSTOM_ID tables)) (cadr heads))
+    ($q (t--headline-id-tables info) tables)
+    ;; A separate export of the same tree may ignore a different headline.
+    (let ((other (t--headline-id-tables
+                  (list :parse-tree tree :ignore-list (list (car heads))))))
+      ($q (gethash "x" (alist-get :ID other)) (cadr heads)))))
+
 (ert-deftest t--resolve-id-link ()
   "Tests for `org-w3ctr--resolve-id-link'."
   (let* ((tree (with-temp-buffer
@@ -9328,8 +9346,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       (org-mode)
       (insert "#+attr_html: :width 4\n[[https://example.com][file:a.png]]")
       (let* ((tree (org-element-parse-buffer))
-             (_ (org-export-insert-image-links
-                 tree info (t--pget info :html-inline-image-rules)))
+             (_ (t--expand-image-links tree info))
              (outer (car (org-element-map tree 'link #'identity)))
              (inner (car (org-element-contents outer))))
         ($l (t--link-img-attrs inner info) '(("width" . "4")))))))
@@ -11719,29 +11736,24 @@ that changes them fails here instead of corrupting a TOC silently."
 
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
-  (let ((info (list :html-inline-images t
-                    :html-inline-image-rules '(("file" . "\\.png\\'"))))
-        seen)
-    (cl-letf (((symbol-function 'org-export-insert-image-links)
-               (lambda (data info rules)
-                 (setq seen (list data info rules))
-                 'TREE)))
-      ($q (t-image-link-filter 'DATA 'backend info) 'TREE)
-      ($l seen (list 'DATA info '(("file" . "\\.png\\'"))))
-      ;; Forward nil rules to Org for its default rules.
-      (let ((no-rules (list :html-inline-images t :html-inline-image-rules nil)))
-        ($q (t-image-link-filter 'DATA 'backend no-rules) 'TREE)
-        ($l seen (list 'DATA no-rules nil)))))
-  ;; real parse-tree smoke test: image description becomes a nested link
-  (let* ((tree (with-temp-buffer
-                 (insert "[[https://example.com][file:a.png]]")
-                 (org-element-parse-buffer)))
-         (info (list :html-inline-images t
-                     :html-inline-image-rules '(("file" . "\\.png\\'"))))
-         (out (t-image-link-filter tree 'w3ctr info))
-         (links (org-element-map out 'link #'identity)))
-    ($l (length links) 2)
-    ($l (org-element-property :path (cadr links)) "a.png")))
+  (dolist (rules '(nil (("file" . "\\.png\\'"))))
+    (let* ((tree (with-temp-buffer
+                   (insert "[[https://example.com][file:a.png]]")
+                   (org-element-parse-buffer)))
+           (info (list :html-inline-images t :html-inline-image-rules rules))
+           (out (t-image-link-filter tree 'w3ctr info))
+           (links (org-element-map out 'link #'identity)))
+      ($q out tree)
+      ($l (length links) 2)
+      ($l (org-element-property :path (cadr links)) "a.png"))))
+
+(ert-deftest t-image-link-filter-search-option ()
+  "Match the parsed file path even when a search option has an image suffix."
+  (t-check-element-values
+   #'t-paragraph
+   '(("[[https://example.com][file:notes.org::#target.png]]"
+      "<p><a href=\"https://example.com\">file:notes.org::#target.png</a></p>"))
+   t '(:html-inline-images t :html-inline-image-rules nil)))
 
 (ert-deftest t-image-link-filter-disabled ()
   "Export a clickable image description as text when images are disabled."

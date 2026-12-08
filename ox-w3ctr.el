@@ -6718,26 +6718,41 @@ return value is not a string."
   "Return t if OBJECTS contain a single image link apart from white space.
 
 OBJECTS is a list of elements or objects, such as the contents of a
-paragraph or a link description.  Call LINK-IMAGE-P with the first
-link encountered.  It must return non-nil if that link counts as an
-image.
-
-Traverse nested objects and skip the descriptions of links."
+paragraph or a link description.  LINK-IMAGE-P must return non-nil
+for the sole top-level link.  Stop at the first disqualifying object."
   (declare (ftype (function (list function) boolean))
            (important-return-value t))
-  (let ((link-count 0)
-        (clean t))
-    (org-element-map objects
-        (cons 'plain-text org-element-all-objects)
-      (lambda (obj)
-        (when (pcase (org-element-type obj)
-                (`plain-text (t--nw-p obj))
-                (`link (or (> (incf link-count) 1)
-                           (not (funcall link-image-p obj))))
-                (_ t))
-          (setq clean nil)))
-      nil nil 'link)
-    (and clean (= link-count 1))))
+  (let (found)
+    (catch 'invalid
+      (dolist (obj objects found)
+        (cond
+         ((stringp obj) (when (t--nw-p obj) (throw 'invalid nil)))
+         ((and (not found) (org-element-type-p obj 'link)
+               (funcall link-image-p obj))
+          (setq found t))
+         (t (throw 'invalid nil)))))))
+
+(defun t--expand-image-links (data info)
+  "Expand image descriptions in DATA using the inline image rules in INFO.
+Return DATA with each matching description replaced by its parsed link."
+  (declare (ftype (function (t list) t)))
+  (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'" org-link-plain-re org-link-angle-re))
+        (rules (t--pget info :html-inline-image-rules))
+        (case-fold-search t))
+    (org-element-map data 'link
+      (lambda (outer)
+        (when-let* ((desc (org-element-contents outer))
+                    (text (org-element-interpret-data desc))
+                    ((string-match-p link-re text))
+                    (inner (with-temp-buffer
+                             (insert text)
+                             (goto-char (point-min))
+                             (org-element-link-parser)))
+                    ;; `org-export-insert-image-links' also matches the search option.
+                    ((org-export-inline-image-p inner rules)))
+          (org-element-adopt (org-element-set-contents outer) inner)))
+      info nil 'link t))
+  data)
 
 (defun t--link-description-image-p (link rules)
   "Return non-nil when LINK's description is a single image link.
@@ -6745,7 +6760,7 @@ Traverse nested objects and skip the descriptions of links."
 The description may hold only white space and one link, and that link
 must match RULES (see `org-w3ctr-inline-image-rules').
 
-Use `org-export-insert-image-links' to expand a plain-text image
+Use `org-w3ctr--expand-image-links' to expand a plain-text image
 description into a link object before calling this function."
   (declare (ftype (function (t list) boolean))
            (important-return-value t))
@@ -6766,7 +6781,7 @@ The second case is the \"clickable image\" construct.  Org does not
 parse nested links, so `[[URL][file:img.png]]' starts out as a link
 whose description is the plain text \"file:img.png\".  The
 `org-w3ctr-image-link-filter' parse-tree filter turns that text into a
-real nested link (see `org-export-insert-image-links'), after which the
+real nested link, after which the
 outer link is recognized here as an image.
 
 The description has to be link-like (\"file:...\", \"https://...\"); a
@@ -7030,6 +7045,24 @@ or when DESTINATION emits no id.  INFO is the info plist."
             (url-hexify-string id)
             desc)))
 
+(defun t--headline-id-tables (info)
+  "Return the headline indexes for `:ID' and `:CUSTOM_ID' in INFO.
+Build both tables on first use.  Each maps a value to the first
+exported headline with that property value."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  (or (t--pget info :html-headline-id-tables)
+      (let ((tables (list (cons :ID (make-hash-table :test #'equal))
+                          (cons :CUSTOM_ID (make-hash-table :test #'equal)))))
+        (org-element-map (t--pget info :parse-tree) 'headline
+          (lambda (headline)
+            (dolist (entry tables)
+              (when-let* ((value (org-element-property (car entry) headline))
+                          ((not (gethash value (cdr entry)))))
+                (puthash value headline (cdr entry)))))
+          info)
+        (when info (t--pput info :html-headline-id-tables tables))
+        tables)))
+
 ;; FIXME: Upstream `org-export-resolve-id-link' puts `:ID' and
 ;; `:CUSTOM_ID' into the same `:id-local-cache' table and also falls
 ;; back to `:id-alist' for `custom-id' links.  Report upstream and
@@ -7045,11 +7078,7 @@ to `:id-alist' for cross-file targets) for \"id\" links.  Signal
   (let* ((type (org-element-property :type link))
          (id (org-element-property :path link))
          (prop (if (string= type "custom-id") :CUSTOM_ID :ID)))
-    (or (org-element-map (t--pget info :parse-tree) 'headline
-          (lambda (headline)
-            (and (equal (org-element-property prop headline) id)
-                 headline))
-          info t)
+    (or (gethash id (alist-get prop (t--headline-id-tables info)))
         (and (string= type "id")
              (cdr (assoc id (t--pget info :id-alist))))
         (signal 'org-link-broken (list id)))))
@@ -8871,8 +8900,7 @@ Signal `org-w3ctr-error' for any other content."
     (when-let* ((desc (and link (org-element-contents link)))
                 ((seq-every-p #'stringp desc)))
       (setq link (copy-tree link))
-      (org-export-insert-image-links
-       link info (t--pget info :html-inline-image-rules)))
+      (t--expand-image-links link info))
     (unless (and link (t-inline-image-p link info))
       (t-error "Invalid HTML_LOGO: expected one image link, got %s"
                (or (ignore-errors (org-element-interpret-data objects))
@@ -9053,13 +9081,12 @@ BACKEND is unused.  INFO is the info plist.
 
 This is the backend's `:filter-parse-tree' filter.  When
 `:html-inline-images' is enabled, expand descriptions matching
-`:html-inline-image-rules' with `org-export-insert-image-links'.
+`:html-inline-image-rules' after parsing the candidate link.
 Return DATA."
   (declare (ftype (function (t t list) t))
            (important-return-value t))
   (if (t--pget info :html-inline-images)
-      (org-export-insert-image-links
-       data info (t--pget info :html-inline-image-rules))
+      (t--expand-image-links data info)
     data))
 
 (defun t-final-function (contents _backend info)
