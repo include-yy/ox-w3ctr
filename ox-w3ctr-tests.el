@@ -9109,6 +9109,11 @@ using `signal' for WINNER when the dispatcher signals an error."
           "a%23b.html#resolved")
       ($q seen-info custom)
       ($l seen '(file "a#b.org" "a%23b.html" "*heading"))))
+  ($e!l (t--link-path (t-get-element "[[file:a#b.org::#target]]" 'link)
+                      (list :html-external-link-function #'ignore))
+        (list 'org-w3ctr-error
+              ($c "External link resolver returned nil for file:a#b.org::#target; "
+                  "expected a URL string")))
   ;; Non-file links get their protocol prefix and URL encoding.
   ($l (t--link-path (t-get-element "[[https://example.com/a b]]" 'link) nil)
       "https://example.com/a%20b"))
@@ -9239,6 +9244,12 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($e! (t--link-dispatch link nil
                            (list :id-alist '(("xyz" . "other.org"))))
          'org-w3ctr-error)
+    ($e!l (t--link-dispatch link "desc"
+                            (list :id-alist '(("xyz" . "a#b.org"))
+                                  :html-external-link-function (lambda (&rest _) 42)))
+          (list 'org-w3ctr-error
+                ($c "External link resolver returned 42 for id:xyz (a#b.org); "
+                    "expected a URL string")))
     ;; The custom resolver receives both the literal file name and its URL.
     (let* ((seen nil)
            (seen-info nil)

@@ -898,19 +898,18 @@ for any timestamps it wants to handle in the usual way."
 
 ;;;; Link and Images
 (defcustom t-link-org-files-as-html t
-  "Non-nil means make file links to \"file.org\" point to \"file.html\".
-
-When nil, the links still point to the plain \".org\" file.
-
-See `org-html-link-org-files-as-html' for more information."
+  "Non-nil means rewrite the final Org extension in file links.
+Replace a final \".org\" extension, ignoring case, with the extension
+specified by `org-w3ctr-extension'.  When nil, keep the original
+extension."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
 
 (defcustom t-inline-images t
-  "Non-nil means inline images into exported HTML pages.
-
-When nil, an anchor with href is used to link to the image."
+  "Non-nil means render matching image links as <img> elements.
+When nil, export image links as ordinary links.  An image description
+such as file:a.png in `[[URL][file:a.png]]' then remains text."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
@@ -936,9 +935,10 @@ mistaken for an image.")
   `(("file" . ,t-inline-image-path-regexp)
     ("http" . ,t-inline-image-path-regexp)
     ("https" . ,t-inline-image-path-regexp))
-  "Rules characterizing image files that can be inlined into HTML.
-
-See `org-html-inline-image-rules' for more information.
+  "Alist of (TYPE . REGEXP) rules for recognizing inline images.
+TYPE is a link type string.  Match REGEXP against the parsed link path,
+ignoring case.  A nil alist uses `org-export-default-inline-image-rule'.
+Set `org-w3ctr-inline-images' to nil to disable inline images.
 
 Data-URI images are supported explicitly, without automatic encoding:
 evaluate (org-link-set-parameters \"data\") once and add
@@ -949,7 +949,10 @@ marker)."
   :type '(alist :key-type string :value-type regexp))
 
 (defcustom t-extension "html"
-  "The extension for exported HTML files."
+  "File extension for exported HTML, without the leading dot.
+Use the empty string for extensionless output.  This extension also
+applies to Org file links when `org-w3ctr-link-org-files-as-html' is
+non-nil."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -971,8 +974,7 @@ It must return the resolved href string (for example
 `org-w3ctr-external-link-default-function', which accepts `#custom-id'
 fragments on `file:' links and signals `org-w3ctr-error' otherwise."
   :group 'org-export-w3ctr
-  :type 'function
-  :safe #'functionp)
+  :type 'function)
 
 ;;;; Todo
 (defcustom t-todo-kwd-class-prefix ""
@@ -6997,6 +6999,21 @@ or a cross-file `id' link."
              "link or a custom `org-w3ctr-external-link-function'")
      option raw-path))))
 
+(defun t--resolve-external-link (type raw-path path option info)
+  "Return the URL resolved by `org-w3ctr-external-link-function'.
+Pass TYPE, RAW-PATH, PATH, OPTION and INFO to the resolver.
+Signal `org-w3ctr-error' if its result is not a string."
+  (declare (ftype (function (symbol string string string list) string))
+           (important-return-value t))
+  (let ((href (funcall (or (t--pget info :html-external-link-function)
+                           #'t-external-link-default-function)
+                       type raw-path path option info)))
+    (unless (stringp href)
+      (t-error "External link resolver returned %S for %s; expected a URL string"
+               href (if (eq type 'file) (concat "file:" raw-path "::" option)
+                      (format "id:%s (%s)" option raw-path))))
+    href))
+
 (defconst t--file-url-path-chars
   (let ((chars (copy-sequence url-path-allowed-chars)))
     (aset chars ?% nil)
@@ -7042,9 +7059,7 @@ link types get their \"TYPE:\" prefix and URL encoding."
              (option (org-element-property :search-option link)))
         (if (not option)
             path
-          (funcall (or (t--pget info :html-external-link-function)
-                       #'t-external-link-default-function)
-                   'file raw-path path option info))))))
+          (t--resolve-external-link 'file raw-path path option info))))))
 
 (defun t--link-radio (link desc info)
   "Transcode a radio link LINK with description DESC.
@@ -7149,10 +7164,8 @@ DESC is the link description, or nil.  INFO is the info plist."
        (let* ((rel-path (org-export-file-relative-name-maybe
                          destination (t--pget info :base-directory)))
               (path (t--file-link-url rel-path info))
-              (href (funcall (or (t--pget info :html-external-link-function)
-                                 #'t-external-link-default-function)
-                             'id destination path
-                             (org-element-property :path link) info)))
+              (href (t--resolve-external-link
+                     'id destination path (org-element-property :path link) info)))
          (format "<a href=\"%s\">%s</a>"
                  (t--encode-plain-text* href)
                  (or desc (t--encode-plain-text destination)))))
