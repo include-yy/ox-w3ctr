@@ -8452,58 +8452,65 @@ using `signal' for WINNER when the dispatcher signals an error."
          (f "<2024-05-01>--<2024-05-02>") "<2024-05-01>--<2024-05-02>")
         '("<2024-05-01>" "<2024-05-02>"))))
 
+(ert-deftest t--checked-timestamp-formats ()
+  "Tests for `org-w3ctr--checked-timestamp-formats'."
+  (let ((validate (symbol-function 't--timestamp-formats-p))
+        (checks 0))
+    (cl-letf (((symbol-function 't--timestamp-formats-p)
+               (lambda (value) (incf checks) (funcall validate value))))
+      (dolist (value (list nil 'raw (cons "%F" "%R")))
+        (let ((info (list :html-timestamp-formats value)))
+          (setq checks 0)
+          (dotimes (_ 2) (should (eq (t--checked-timestamp-formats info) value)))
+          (should (= checks 1))
+          (when (consp value)
+            (setcdr value 123)
+            (should-error (t--checked-timestamp-formats info) :type 'org-w3ctr-error))
+          (t--pput info :html-timestamp-formats 'bogus)
+          (should-error (t--checked-timestamp-formats info) :type 'org-w3ctr-error))))))
+
 (ert-deftest t--timestamp-parts ()
   "Tests for `org-w3ctr--timestamp-parts'."
   (cl-flet ((f (s) (t-get-element s 'timestamp)))
     ;; `raw': keeps raw value, splits two-date ranges at "--".
-    (let ((info '(:html-timestamp-formats raw)))
-      ($l (t--timestamp-parts (f "[2011-11-18]") info) '("[2011-11-18]"))
-      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") info)
+    (let ((fmts 'raw))
+      ($l (t--timestamp-parts (f "[2011-11-18]") fmts) '("[2011-11-18]"))
+      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
           '("[2011-11-18 06:54-14:54]"))
       ($l (t--timestamp-parts
-           (f "<2011-11-18 06:54>--[2011-11-18 14:54]") info)
+           (f "<2011-11-18 06:54>--[2011-11-18 14:54]") fmts)
           '("<2011-11-18 06:54>" "[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts '(timestamp (:type inactive)) info) '("")))
+      ($l (t--timestamp-parts '(timestamp (:type inactive)) fmts) '("")))
     ;; nil: follows Org default and respects `org-display-custom-times'.
-    (let ((info '(:html-timestamp-formats nil)))
+    (let ((fmts nil))
       (dlet ((org-display-custom-times nil))
-        ($l (t--timestamp-parts (f "[2011-11-18]") info)
+        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
             '("[2011-11-18 Fri]"))
         ($l (t--timestamp-parts
-             (f "[2011-11-18]--[2011-11-19]") info)
+             (f "[2011-11-18]--[2011-11-19]") fmts)
             '("[2011-11-18 Fri]" "[2011-11-19 Sat]")))
       (dlet ((org-display-custom-times t)
              (org-timestamp-custom-formats
               '("%m/%d/%y" . "%m/%d/%y %H:%M")))
-        ($l (t--timestamp-parts (f "[2011-11-18]") info)
+        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
             '("11/18/11"))
-        ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") info)
+        ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
             '("11/18/11 06:54" "11/18/11 14:54")))
       (dlet ((org-display-custom-times t)
              (org-timestamp-custom-formats '("[%F]" . "<%F %R>")))
-        ($l (t--timestamp-parts (f "[2011-11-18]") info)
+        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
             '("[2011-11-18]"))
-        ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") info)
+        ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
             '("[2022-06-07]" "<2022-06-08 21:00>"))))
     ;; (DATE . DATETIME): literal format strings, no {} stripping.
-    (let ((info '(:html-timestamp-formats ("%F" . "[%F %R]"))))
-      ($l (t--timestamp-parts (f "[2011-11-18]") info) '("2011-11-18"))
-      ($l (t--timestamp-parts (f "<2011-11-18 14:54>") info)
+    (let ((fmts '("%F" . "[%F %R]")))
+      ($l (t--timestamp-parts (f "[2011-11-18]") fmts) '("2011-11-18"))
+      ($l (t--timestamp-parts (f "<2011-11-18 14:54>") fmts)
           '("[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") info)
+      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
           '("[2011-11-18 06:54]" "[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") info)
-          '("2022-06-07" "[2022-06-08 21:00]")))
-    ;; Invalid `:html-timestamp-formats' signals `org-w3ctr-error'.
-    ($e!l (t--timestamp-parts (f "[2011-11-18]")
-                              '(:html-timestamp-formats bogus))
-          '(org-w3ctr-error "Invalid timestamp formats: bogus"))
-    ($e!l (t--timestamp-parts (f "[2011-11-18]")
-                              '(:html-timestamp-formats (123 . "%F %R")))
-          '(org-w3ctr-error "Invalid timestamp formats: (123 . %F %R)"))
-    ($e!l (t--timestamp-parts (f "[2011-11-18]")
-                              '(:html-timestamp-formats ("%F" . 123)))
-          '(org-w3ctr-error "Invalid timestamp formats: (%F . 123)"))))
+      ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
+          '("2022-06-07" "[2022-06-08 21:00]")))))
 
 (ert-deftest t-timestamp-default-format-function ()
   "Tests for `org-w3ctr-timestamp-default-format-function'."
@@ -8537,6 +8544,27 @@ using `signal' for WINNER when the dispatcher signals an error."
            (f "<%%(diary-float t 4 2) 22:00>--<2222-02-22 23:00>")
            '(:html-timestamp-formats nil))
           "&lt;%%(diary-float t 4 2) 22:00&gt;"))))
+
+(ert-deftest t-timestamp-default-format-function-formats ()
+  "Validate default formats for both diary and ordinary timestamps."
+  (let ((diary "<%%(diary-float t 4 2)>"))
+    (dolist (input (list diary "[2025-06-01]"))
+      (dolist (bad '(bogus (123 . "%R") ("%F" . 123) ("%F" "%R")))
+        (let ((err (should-error
+                    (org-export-string-as input 'w3ctr t
+                                          (list :html-timestamp-formats bad))
+                    :type 'org-w3ctr-error)))
+          (should (equal (cadr err) (format "Invalid timestamp formats: %s" bad)))))
+      (should (string-search
+               "<p>custom</p>"
+               (org-export-string-as
+                input 'w3ctr t
+                (list :html-timestamp-formats 'bogus :html-timestamp-format-function
+                      (lambda (_ts _info) "custom"))))))
+    (dolist (valid '(raw nil ("%F" . "%R")))
+      (should (string-search "<p>&lt;%%(diary-float t 4 2)&gt;</p>"
+                             (org-export-string-as
+                              diary 'w3ctr t (list :html-timestamp-formats valid)))))))
 
 (ert-deftest t-timestamp-default-format-function-raw-text ()
   "Escape raw timestamp text and typeset the range separator independently."

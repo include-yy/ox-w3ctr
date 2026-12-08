@@ -840,6 +840,12 @@ The visible text always uses the source clock time."
   :type '(choice (const nil) string)
   :safe (lambda (v) (or (null v) (t--timezone-string-p v))))
 
+(defun t--timestamp-formats-p (value)
+  "Return t if VALUE is a valid timestamp format option."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (or (null value) (eq value 'raw)
+      (and (consp value) (stringp (car value)) (stringp (cdr value)))))
+
 (defcustom t-timestamp-formats 'raw
   "Control how timestamp text is formatted inside <time> elements.
 
@@ -849,7 +855,8 @@ Possible values:
 - nil: Use Org timestamp syntax, or `org-timestamp-custom-formats'
   when `org-display-custom-times' is non-nil.
 - (DATE . DATE-TIME): A cons cell of `format-time-string' format strings
-  with literal brackets only when the format includes them.
+  with literal brackets only when the format includes them.  Diary
+  entries use Org syntax with this setting.
 
 With a fixed source offset, all regenerated text uses the source zone.
 %z gives its numeric offset and %Z gives UTC or UTC+HH:MM/UTC-HH:MM.
@@ -861,9 +868,7 @@ datetime attribute."
                  (const :tag "Org default" nil)
                  (cons (string :tag "Date format")
                        (string :tag "Date-time format")))
-  :safe (lambda (v)
-          (or (memq v '(raw nil))
-              (and (consp v) (stringp (car v)) (stringp (cdr v))))))
+  :safe #'t--timestamp-formats-p)
 
 (defcustom t-timestamp-format-function #'t-timestamp-default-format-function
   "Function used to format Org timestamps into HTML.
@@ -1650,7 +1655,7 @@ byte-compiled code."
       :html-use-cc-badges :html-license :html-license-format-function
       ;; Internal export state
       :html-special-block-registry-checked :html-table-align-cache
-      :html-coderef-cache)
+      :html-coderef-cache :html-timestamp-formats-checked)
     "List of property keys cached by the OINFO oclosures.
 
 Access these keys only through `org-w3ctr--pget' and `org-w3ctr--pput',
@@ -6508,50 +6513,58 @@ one-element list containing TEXT."
       (list (substring text 0 (1+ pos)) (substring text (+ pos 3)))
     (list text)))
 
-(defun t--timestamp-parts (timestamp info)
-  "Return the display text parts for TIMESTAMP under INFO.
+(defun t--checked-timestamp-formats (info)
+  "Return the validated timestamp formats from INFO.
+
+Cache successful checks, including nil, for this export.  Signal
+`org-w3ctr-error' with the option value if it is malformed."
+  (declare (ftype (function (list) t)) (important-return-value t))
+  (let ((formats (t--pget info :html-timestamp-formats))
+        (checked (t--pget info :html-timestamp-formats-checked)))
+    (unless (and checked (equal formats (car checked)))
+      (unless (t--timestamp-formats-p formats)
+        (t-error "Invalid timestamp formats: %s" formats))
+      ;; A snapshot also detects destructive changes to a format pair.
+      (t--pput info :html-timestamp-formats-checked
+               (list (if (consp formats) (cons (car formats) (cdr formats)) formats))))
+    formats))
+
+(defun t--timestamp-parts (timestamp fmts &optional offset)
+  "Return the display text parts for TIMESTAMP with validated FMTS.
 
 Return a list of one string for a single timestamp (or a same-day
 time range in `raw' or default Org form), or two strings for a
-range.  Formatting follows INFO's `:html-timestamp-formats':
+range.  Formatting follows FMTS:
 - `raw': use TIMESTAMP's `:raw-value' property;
 - nil: follow Org's default formatting (respecting
   `org-display-custom-times');
 - (DATE-FMT . DATETIME-FMT): use the specified format strings.
 
-Signal `org-w3ctr-error' on an invalid `:html-timestamp-formats'
-value."
-  (declare (ftype (function (t list) list))
+OFFSET is the source offset in seconds, or nil for floating time."
+  (declare (ftype (function (t t &optional (or null fixnum)) list))
            (important-return-value t))
-  (let* ((fmts (t--pget info :html-timestamp-formats))
-         (zone (t--pget info :html-timezone))
-         (source (if (stringp zone) (t--timezone-to-offset zone) zone))
-         (offset (and (fixnump source) source)))
-    (cond
-     ((eq fmts 'raw)
-      (t--timestamp-split-range
-       timestamp (or (org-element-property :raw-value timestamp) "")))
-     ((null fmts)
-      (if org-display-custom-times
-          (t--timestamp-format-parts
-           timestamp
-           (org-time-stamp-format
-            (org-element-property :hour-start timestamp) 'keep-format 'custom)
-           (org-time-stamp-format
-            (org-element-property :hour-end timestamp) 'keep-format 'custom)
-           offset)
-        (t--timestamp-org-parts timestamp offset)))
-     ((consp fmts)
-      (unless (and (stringp (car fmts)) (stringp (cdr fmts)))
-        (t-error "Invalid timestamp formats: %s" fmts))
-      (t--timestamp-format-parts
-       timestamp
-       (if (org-element-property :hour-start timestamp)
-           (cdr fmts) (car fmts))
-       (if (org-element-property :hour-end timestamp)
-           (cdr fmts) (car fmts))
-       offset))
-     (t (t-error "Invalid timestamp formats: %s" fmts)))))
+  (cond
+   ((eq fmts 'raw)
+    (t--timestamp-split-range
+     timestamp (or (org-element-property :raw-value timestamp) "")))
+   ((null fmts)
+    (if org-display-custom-times
+        (t--timestamp-format-parts
+         timestamp
+         (org-time-stamp-format
+          (org-element-property :hour-start timestamp) 'keep-format 'custom)
+         (org-time-stamp-format
+          (org-element-property :hour-end timestamp) 'keep-format 'custom)
+         offset)
+      (t--timestamp-org-parts timestamp offset)))
+   (t
+    (t--timestamp-format-parts
+     timestamp
+     (if (org-element-property :hour-start timestamp)
+         (cdr fmts) (car fmts))
+     (if (org-element-property :hour-end timestamp)
+         (cdr fmts) (car fmts))
+     offset))))
 
 (defun t--check-timestamp (timestamp)
   "Signal `org-w3ctr-error' for an invalid date or time in TIMESTAMP.
@@ -6608,7 +6621,8 @@ either endpoint contains an invalid date or clock time.
 This is the default value of `org-w3ctr-timestamp-format-function'."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let* ((raw (eq (t--pget info :html-timestamp-formats) 'raw))
+  (let* ((formats (t--checked-timestamp-formats info))
+         (raw (eq formats 'raw))
          (render (if raw #'t--encode-plain-text
                    (lambda (text) (t-plain-text text info)))))
     (if (eq (org-element-property :type timestamp) 'diary)
@@ -6629,7 +6643,8 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
       ;; Formatting the first attribute validates and caches both timezones
       ;; before the display formatter uses the source offset.
       (let* ((start (t--format-ts-datetime timestamp info))
-             (parts (t--timestamp-parts timestamp info)))
+             (source (t--pget info :html-timezone))
+             (parts (t--timestamp-parts timestamp formats (and (fixnump source) source))))
         (concat "<time" start ">" (funcall render (car parts)) "</time>"
                 (when (cdr parts)
                   (concat (if (t--pget info :with-special-strings) "&#x2013;" "--")
