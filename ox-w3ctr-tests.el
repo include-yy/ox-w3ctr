@@ -9547,30 +9547,36 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t-todo-default-format-function "DONE&lt;X" nil)
         "<span class=\"done DONE_lt_X\">DONE&lt;X</span>")))
 
+(ert-deftest t-todo-default-format-function-headline-status ()
+  "Render parsed status and escaped classes in the TOC and body."
+  (let* ((doc "#+TODO: WAIT | FIN--ISH\n* FIN--ISH Example\n")
+         (html (org-export-string-as
+                doc 'w3ctr t
+                '( :with-toc t :with-todo-keywords t :with-special-strings t
+                   :html-todo-kwd-class-prefix "p\"&-")))
+         (marker "<span class=\"done p&quot;&amp;-FIN__x2013_ISH\">FIN&#x2013;ISH</span>")
+         (main (string-search "<main>" html)))
+    ($s main)
+    ($s (string-search marker (substring html 0 main)))
+    ($s (string-search marker (substring html main)))))
+
 (ert-deftest t--todo ()
   "Tests for `org-w3ctr--todo'."
-  ($n (t--todo nil nil))
-  ($l (t--todo "TODO" nil)
-      "<span class=\"todo TODO\">TODO</span>")
-  ($l (t--todo "TODO" '(:html-todo-kwd-class-prefix "org1-"))
-      "<span class=\"todo org1-TODO\">TODO</span>")
-  (let ((org-done-keywords '("DONE")))
-    ($l (t--todo "DONE" '(:html-todo-kwd-class-prefix "status-"))
-        "<span class=\"done status-DONE\">DONE</span>"))
-  ($l (t--todo "TODO" '(:html-todo-kwd-class-prefix "org-status-"))
-      "<span class=\"todo org-status-TODO\">TODO</span>")
-  (let ((org-done-keywords '("WTF")))
-    ($l (t--todo "WTF" '(:html-todo-kwd-class-prefix "status-"))
-        "<span class=\"done status-WTF\">WTF</span>"))
-  ;; custom format function
-  ($l (t--todo "TODO" '( :html-todo-format-function
-                         (lambda (todo _info)
-                           (format "<b>%s</b>" todo))))
-      "<b>TODO</b>")
-  ($l (t--todo "DONE" '( :html-todo-format-function
-                         (lambda (todo _info)
-                           (format "<i class=\"done\">%s</i>" todo))))
-      "<i class=\"done\">DONE</i>"))
+  ($n (t--todo nil nil nil))
+  ($l (t--todo "WAIT" 'todo nil) "<span class=\"todo WAIT\">WAIT</span>")
+  (let* (seen
+         (info (list :html-todo-format-function
+                     (lambda (kwd options)
+                       (setq seen options)
+                       (concat "<b>" kwd "</b>")))))
+    ($l (t--todo "A&amp;B" 'done info) "<b>A&amp;B</b>")
+    ($q seen info))
+  ($n (t--todo "DONE" 'done (list :html-todo-format-function #'ignore)))
+  ($e!l (t--todo "WAIT" 'todo '(:html-todo-format-function 42))
+        '(org-w3ctr-error "Invalid :html-todo-format-function for \"WAIT\": 42"))
+  ($e!l (t--todo "WAIT" 'todo
+                 (list :html-todo-format-function (lambda (_kwd _info) '(65 66))))
+        '(org-w3ctr-error "TODO formatter for \"WAIT\" returned (65 66); expected HTML or nil")))
 
 ;;;; Priority
 

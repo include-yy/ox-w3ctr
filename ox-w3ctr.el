@@ -991,8 +991,8 @@ With the default empty prefix, a TODO item therefore has the class
 (defcustom t-todo-format-function #'t-todo-default-format-function
   "Custom function for formatting TODO keywords.
 
-The function must accept two arguments: a TODO keyword string and
-an INFO plist.  It must return a string (HTML) or nil.  The
+The function receives the transcoded TODO keyword and the export INFO
+plist.  Return an HTML string, or nil to omit the keyword.  The
 default is `org-w3ctr-todo-default-format-function', which wraps
 the keyword in a <span> with status-based CSS classes."
   :group 'org-export-w3ctr
@@ -7304,35 +7304,42 @@ with \"_\"."
            (pure t) (important-return-value t))
   (replace-regexp-in-string "[^a-zA-Z0-9_]" "_" kwd nil t))
 
-(defun t-todo-default-format-function (todo info)
-  "Format TODO keyword as a <span> with status-based CSS class.
+(defvar t--todo-type nil
+  "Parsed TODO type of the headline being formatted, either `todo' or `done'.
+Nil outside headline formatting.")
 
-TODO is the keyword string.  INFO is the info plist.  Return a
-<span> element with class=\"status prefix+keyword\"."
+(defun t-todo-default-format-function (todo info)
+  "Format the transcoded TODO keyword as a <span> using export INFO.
+Use the headline's parsed TODO type for the status class.  When called
+without a headline type, recognize done keywords in `org-done-keywords'."
   (declare (ftype (function (string list) string))
            (important-return-value t))
-  (let ((donep (or (member todo org-done-keywords)
-                   (catch 'done
-                     (dolist (k org-done-keywords)
-                       (when (equal todo (t--encode-plain-text k))
-                         (throw 'done t)))))))
-    (format "<span class=\"%s %s%s\">%s</span>"
-            (if donep "done" "todo")
-            (or (t--pget info :html-todo-kwd-class-prefix) "")
-            (t--fix-class-name todo)
-            todo)))
+  (let* ((donep (if t--todo-type (eq t--todo-type 'done)
+                  (or (member todo org-done-keywords)
+                      (seq-some (lambda (kwd) (equal todo (t--encode-plain-text kwd)))
+                                org-done-keywords))))
+         (class (concat (if donep "done " "todo ")
+                        (t--pget info :html-todo-kwd-class-prefix)
+                        (t--fix-class-name todo))))
+    (format "<span class=\"%s\">%s</span>" (t--encode-plain-text* class) todo)))
 
-(defun t--todo (todo info)
-  "Format TODO keyword into HTML.
-
-TODO is the keyword string, or nil.  INFO is the info plist.
-Return the formatted HTML string, or nil when TODO is nil."
-  (declare (ftype (function ((or null string) list) (or null string)))
+(defun t--todo (todo todo-type info)
+  "Format the transcoded keyword TODO of type TODO-TYPE using INFO.
+Return HTML, or nil when TODO is absent or the formatter omits it.
+Signal `org-w3ctr-error' for an invalid formatter or return value."
+  (declare (ftype (function ((or null string) symbol list) (or null string)))
            (important-return-value t))
   (when todo
-    (funcall (or (t--pget info :html-todo-format-function)
-                 #'t-todo-default-format-function)
-             todo info)))
+    (let ((formatter (or (t--pget info :html-todo-format-function)
+                         #'t-todo-default-format-function))
+          (t--todo-type todo-type))
+      (unless (functionp formatter)
+        (t-error "Invalid :html-todo-format-function for %S: %S" todo formatter))
+      (let ((html (funcall formatter todo info)))
+        (unless (string-or-null-p html)
+          (t-error "TODO formatter for %S returned %S; expected HTML or nil"
+                   todo html))
+        html))))
 
 ;;;; Priority
 
@@ -7420,7 +7427,7 @@ Return the formatted HTML string, or nil when TAGS is empty."
 ;; - `org-footnote-section'
 
 (defun t-headline-default-format-function
-    (todo _todo-type priority text tags info)
+    (todo todo-type priority text tags info)
   "Format a headline from its todo, priority, text, and tags.
 
 See `org-w3ctr-headline-format-function' for details and the
@@ -7430,7 +7437,7 @@ arguments."
                              (or null fixnum) (or null string) list list)
                             string))
            (important-return-value t))
-  (let ((todo (t--todo todo info))
+  (let ((todo (t--todo todo todo-type info))
         (priority (t--priority priority info))
         (tags (t--tags tags info)))
     (concat todo (and todo " ")
