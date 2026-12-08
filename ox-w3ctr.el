@@ -6814,8 +6814,7 @@ as checked by `org-export-inline-image-p'."
 
 (defconst t--img-attr-names
   '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
-    "width" "height" "referrerpolicy" "decoding" "loading"
-    "fetchpriority"
+    "width" "height" "referrerpolicy" "decoding" "loading" "fetchpriority"
     "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
     "datasrc" "datafld")
   "HTML attribute names routed from a standalone image to its <img>.
