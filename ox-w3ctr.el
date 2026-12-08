@@ -6600,7 +6600,8 @@ A `diary' timestamp is exported as plain text without a <time>
 wrapper (using `:raw-value' when `:html-timestamp-formats' is
 `raw', else `org-w3ctr--interpret-timestamp').  Any other
 timestamp is wrapped in one or two <time datetime=\"...\">
-elements, joined by \"--\" (or an en dash when
+elements.  Each endpoint uses the precision written in the source.
+The elements are joined by \"--\" (or an en dash when
 `:with-special-strings' is non-nil).  Signal `org-w3ctr-error' if
 either endpoint contains an invalid date or clock time.
 
@@ -6614,6 +6615,17 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
         (funcall render (if raw (or (org-element-property :raw-value timestamp) "")
                           (t--interpret-timestamp timestamp)))
       (t--check-timestamp timestamp)
+      ;; Org can fill a date-only end with the starting clock time.
+      ;; Consult the endpoint itself before choosing its attribute and
+      ;; display formats.  Keep the parsed tree intact for other users.
+      (when-let* (((eq (org-element-property :range-type timestamp) 'daterange))
+                  ((org-element-property :hour-end timestamp))
+                  (text (org-element-property :raw-value timestamp))
+                  (end (cadr (t--timestamp-split-range timestamp text)))
+                  ((null (decoded-time-hour (org-parse-time-string end t)))))
+        (setq timestamp (org-element-copy timestamp))
+        (org-element-put-property timestamp :hour-end nil)
+        (org-element-put-property timestamp :minute-end nil))
       ;; Formatting the first attribute validates and caches both timezones
       ;; before the display formatter uses the source offset.
       (let* ((start (t--format-ts-datetime timestamp info))

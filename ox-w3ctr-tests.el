@@ -8337,8 +8337,7 @@ using `signal' for WINNER when the dispatcher signals an error."
          (ts3 (t-get-element "[2025-06-17]--[2035-06-17]" 'timestamp))
          (ts4 (t-get-element
                "[2025-01-01 18:00]--[2026-01-01 15:00]" 'timestamp))
-         (ts5 (t-get-element "<2022-06-07>--<2022-06-08 21:00>" 'timestamp))
-         (ts6 (t-get-element "[2022-06-07 09:00]--[2022-06-08]" 'timestamp)))
+         (ts5 (t-get-element "<2022-06-07>--<2022-06-08 21:00>" 'timestamp)))
     (when (eq system-type 'windows-nt)
       ($e!l (t--format-ts-datetime ts0 info)
             '(org-w3ctr-error "Invalid timestamp: [1900-01-01]")))
@@ -8349,9 +8348,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--format-ts-datetime ts4 info) " datetime=\"2025-01-01T10:00Z\"")
     ($l (t--format-ts-datetime ts4 info t) " datetime=\"2026-01-01T07:00Z\"")
     ($l (t--format-ts-datetime ts5 info) " datetime=\"2022-06-07\"")
-    ($l (t--format-ts-datetime ts5 info t) " datetime=\"2022-06-08T13:00Z\"")
-    ($l (t--format-ts-datetime ts6 info) " datetime=\"2022-06-07T01:00Z\"")
-    ($l (t--format-ts-datetime ts6 info t) " datetime=\"2022-06-08T01:00Z\"")))
+    ($l (t--format-ts-datetime ts5 info t) " datetime=\"2022-06-08T13:00Z\"")))
 
 (ert-deftest t--interpret-timestamp ()
   "Tests for `org-w3ctr--interpret-timestamp'."
@@ -8563,6 +8560,40 @@ using `signal' for WINNER when the dispatcher signals an error."
            (org-export-string-as "[2025-05-01]" 'w3ctr t
                                  '( :html-timestamp-formats ("%F..." . "%R")
                                     :with-special-strings t)))))
+
+(ert-deftest t-timestamp-default-format-function-range-precision ()
+  "Use the written precision of each endpoint across a zone rollover."
+  (cl-flet ((export (input formats)
+              (org-export-string-as
+               input 'w3ctr t (list :html-timezone "UTC"
+                                    :html-export-timezone "+0100"
+                                    :html-timestamp-formats formats))))
+    (let ((input "[2025-01-01 23:59]--[2025-01-02]")
+          (org-display-custom-times nil)
+          (org-timestamp-custom-formats '("D %F" . "T %R")))
+      (dolist (mode '(raw nil explicit custom))
+        (let* ((org-display-custom-times (eq mode 'custom))
+               (formats (pcase mode ('raw 'raw) ('explicit org-timestamp-custom-formats)))
+               (html (export input formats)))
+          (should (string-search "datetime=\"2025-01-02T00:59+01:00\"" html))
+          (should (string-search
+                   (concat "<time datetime=\"2025-01-02\">"
+                           (pcase mode
+                             ('raw "[2025-01-02]") ('nil "[2025-01-02 Thu]")
+                             (_ "D 2025-01-02"))
+                           "</time>")
+                   html))))
+      (dolist (explicit '("[2025-01-01 23:59]--[2025-01-02 23:59]"
+                          "[2025-01-01]--[2025-01-02 23:59]"))
+        (should (string-search "datetime=\"2025-01-03T00:59+01:00\">T 23:59"
+                               (export explicit org-timestamp-custom-formats))))
+      (should (string-search "datetime=\"2025-01-01T12:00+01:00\">T 11:00"
+                             (export "[2025-01-01 09:00-11:00]"
+                                     org-timestamp-custom-formats)))
+      (let ((ts (t-get-element input 'timestamp)))
+        (t-timestamp-default-format-function ts '(:html-timezone 0))
+        (should (equal (org-element-property :hour-end ts) 23))
+        (should (equal (org-element-property :minute-end ts) 59))))))
 
 (ert-deftest t-timestamp-default-format-function-invalid-dates ()
   "Reject impossible dates and clock times before formatting either endpoint."
