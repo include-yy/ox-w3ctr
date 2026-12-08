@@ -8229,9 +8229,9 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($e!l (it (list :html-timezone "local" :html-export-timezone "Invalid"))
           '(org-w3ctr-error "Invalid export timezone format: Invalid"))))
 
-(ert-deftest t--get-datetime-format ()
-  "Tests for `org-w3ctr--get-datetime-format'."
-  ($it t--get-datetime-format
+(ert-deftest t--datetime-format-string ()
+  "Tests for `org-w3ctr--datetime-format-string'."
+  ($it t--datetime-format-string
     ($l (it 28800) "%FT%R+08:00")
     ($l (it 18000) "%FT%R+05:00")
     ($l (it -28800) "%FT%R-08:00")
@@ -8246,48 +8246,48 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (it 37800) "%FT%R+10:30")
     ($l (it 'local) "%FT%R")))
 
-(ert-deftest t--format-datetime ()
-  "Tests for `org-w3ctr--format-datetime'."
+(ert-deftest t--format-datetime-value ()
+  "Tests for `org-w3ctr--format-datetime-value'."
   ;; Positive and negative offsets (times encoded in UTC).
   (let ((test-time (encode-time 0 0 12 1 1 2023 t))
         (info1 '(:html-timezone 28800 :html-export-timezone 28800)))
-    ($l (t--format-datetime test-time info1)
+    ($l (t--format-datetime-value test-time info1)
         "2023-01-01T12:00+08:00"))
   (let ((test-time (encode-time 0 30 9 15 6 2023 t))
         (info2 '(:html-timezone -14400 :html-export-timezone -14400)))
-    ($l (t--format-datetime test-time info2)
+    ($l (t--format-datetime-value test-time info2)
         "2023-06-15T09:30-04:00"))
   ;; UTC uses Zulu suffix.
   (let ((test-time (encode-time 0 0 0 1 1 2023 t))
         (info3 '(:html-timezone 0 :html-export-timezone 0)))
-    ($l (t--format-datetime test-time info3)
+    ($l (t--format-datetime-value test-time info3)
         "2023-01-01T00:00Z"))
   (let ((test-time (encode-time 0 45 18 31 12 2023 t))
         (info4 '(:html-timezone 19800 :html-export-timezone 19800)))
-    ($l (t--format-datetime test-time info4)
+    ($l (t--format-datetime-value test-time info4)
         "2023-12-31T18:45+05:30"))
   ;; Timezone conversion with a non-zero delta, including across midnight.
   (let ((test-time (encode-time 0 0 12 1 1 2023 t))
         (info-conv '(:html-timezone 28800 :html-export-timezone 0)))
-    ($l (t--format-datetime test-time info-conv)
+    ($l (t--format-datetime-value test-time info-conv)
         "2023-01-01T04:00Z"))
   (let ((test-time (encode-time 0 0 2 1 1 2023 t))
         (info-conv '(:html-timezone 28800 :html-export-timezone 0)))
-    ($l (t--format-datetime test-time info-conv)
+    ($l (t--format-datetime-value test-time info-conv)
         "2022-12-31T18:00Z"))
   ;; Local timezone omits offset suffix.
   (let ((test-time (encode-time 0 0 12 1 1 2023 t))
         (info6 (list :html-timezone "local" :html-export-timezone "local")))
-    ($l (t--format-datetime test-time info6)
+    ($l (t--format-datetime-value test-time info6)
         "2023-01-01T12:00"))
   ;; Invalid timezone, invalid time spec, and out-of-range time.
   (let ((test-time (encode-time 0 0 12 1 1 2023 t)))
-    ($e! (t--format-datetime test-time '(:html-timezone "Invalid"))
+    ($e! (t--format-datetime-value test-time '(:html-timezone "Invalid"))
          'org-w3ctr-error))
-  ($e!l (t--format-datetime 'invalid '(:html-timezone 0))
+  ($e!l (t--format-datetime-value 'invalid '(:html-timezone 0))
         '(org-w3ctr-error "Invalid time value: invalid"))
   (when (eq system-type 'windows-nt)
-    ($e!l (t--format-datetime -65536 '(:html-timezone 0))
+    ($e!l (t--format-datetime-value -65536 '(:html-timezone 0))
           '(org-w3ctr-error "Invalid time value: -65536"))))
 
 (ert-deftest t--encode-timestamp ()
@@ -8314,8 +8314,8 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($e!l (t--encode-timestamp (nth 2 ts) nil t)
             '(org-w3ctr-error "Invalid timestamp: [1945-08-15]")))))
 
-(ert-deftest t--format-ts-datetime ()
-  "Tests for `org-w3ctr--format-ts-datetime'."
+(ert-deftest t--timestamp-datetime-attr ()
+  "Tests for `org-w3ctr--timestamp-datetime-attr'."
   (let* ((info '(:html-timezone 28800 :html-export-timezone 0))
          (ts0 (t-get-element "[1900-01-01]" 'timestamp))
          (ts1 (t-get-element "[2025-06-17 16:49]" 'timestamp))
@@ -8324,33 +8324,37 @@ using `signal' for WINNER when the dispatcher signals an error."
          (ts4 (t-get-element
                "[2025-01-01 18:00]--[2026-01-01 15:00]" 'timestamp))
          (ts5 (t-get-element "<2022-06-07>--<2022-06-08 21:00>" 'timestamp)))
-    ($l (t--format-ts-datetime ts0 info) " datetime=\"1900-01-01\"")
-    ($l (t--format-ts-datetime ts1 info) " datetime=\"2025-06-17T08:49Z\"")
-    ($l (t--format-ts-datetime ts2 info) " datetime=\"2038-01-01\"")
-    ($l (t--format-ts-datetime ts3 info) " datetime=\"2025-06-17\"")
-    ($l (t--format-ts-datetime ts3 info t) " datetime=\"2035-06-17\"")
-    ($l (t--format-ts-datetime ts4 info) " datetime=\"2025-01-01T10:00Z\"")
-    ($l (t--format-ts-datetime ts4 info t) " datetime=\"2026-01-01T07:00Z\"")
-    ($l (t--format-ts-datetime ts5 info) " datetime=\"2022-06-07\"")
-    ($l (t--format-ts-datetime ts5 info t) " datetime=\"2022-06-08T13:00Z\"")))
+    ($l (t--timestamp-datetime-attr ts0 info) " datetime=\"1900-01-01\"")
+    ($l (t--timestamp-datetime-attr ts1 info)
+        " datetime=\"2025-06-17T08:49Z\"")
+    ($l (t--timestamp-datetime-attr ts2 info) " datetime=\"2038-01-01\"")
+    ($l (t--timestamp-datetime-attr ts3 info) " datetime=\"2025-06-17\"")
+    ($l (t--timestamp-datetime-attr ts3 info t) " datetime=\"2035-06-17\"")
+    ($l (t--timestamp-datetime-attr ts4 info)
+        " datetime=\"2025-01-01T10:00Z\"")
+    ($l (t--timestamp-datetime-attr ts4 info t)
+        " datetime=\"2026-01-01T07:00Z\"")
+    ($l (t--timestamp-datetime-attr ts5 info) " datetime=\"2022-06-07\"")
+    ($l (t--timestamp-datetime-attr ts5 info t)
+        " datetime=\"2022-06-08T13:00Z\"")))
 
-(ert-deftest t--timestamp-format-parts ()
-  "Tests for `org-w3ctr--timestamp-format-parts'."
+(ert-deftest t--format-timestamp-endpoints ()
+  "Tests for `org-w3ctr--format-timestamp-endpoints'."
   (cl-flet ((f (s) (t-get-element s 'timestamp)))
-    ($l (t--timestamp-format-parts (f "[2011-11-18]") "%F")
+    ($l (t--format-timestamp-endpoints (f "[2011-11-18]") "%F")
         '("2011-11-18"))
-    ($l (t--timestamp-format-parts (f "<2011-11-18 14:54>") "<%F %R>")
+    ($l (t--format-timestamp-endpoints (f "<2011-11-18 14:54>") "<%F %R>")
         '("<2011-11-18 14:54>"))
-    ($l (t--timestamp-format-parts
+    ($l (t--format-timestamp-endpoints
          (f "[2011-11-18 06:54-14:54]") "%F %R")
         '("2011-11-18 06:54" "2011-11-18 14:54"))
-    ($l (t--timestamp-format-parts
+    ($l (t--format-timestamp-endpoints
          (f "<2011-11-18 06:54>--[2011-11-18 14:54]") "%F %R")
         '("2011-11-18 06:54" "2011-11-18 14:54"))
-    ($l (t--timestamp-format-parts
+    ($l (t--format-timestamp-endpoints
          (f "<2022-06-07>--<2022-06-08 21:00>") "%F" "%F %R")
         '("2022-06-07" "2022-06-08 21:00"))
-    ($e!l (t--timestamp-format-parts
+    ($e!l (t--format-timestamp-endpoints
            '(timestamp (:type diary)) "%F")
           '(org-w3ctr-error "Unknown timestamp type: diary"))))
 
@@ -8396,50 +8400,51 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($e!l (t--checked-timestamp-formats info)
           '(org-w3ctr-error "Invalid timestamp formats: bogus"))))
 
-(ert-deftest t--timestamp-parts ()
-  "Tests for `org-w3ctr--timestamp-parts'."
+(ert-deftest t--timestamp-text-parts ()
+  "Tests for `org-w3ctr--timestamp-text-parts'."
   (cl-flet ((f (s) (t-get-element s 'timestamp)))
     ;; `raw': keeps raw value, splits two-date ranges at "--".
     (let ((fmts 'raw))
-      ($l (t--timestamp-parts (f "[2011-11-18]") fmts) '("[2011-11-18]"))
-      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
+      ($l (t--timestamp-text-parts (f "[2011-11-18]") fmts) '("[2011-11-18]"))
+      ($l (t--timestamp-text-parts (f "[2011-11-18 06:54-14:54]") fmts)
           '("[2011-11-18 06:54-14:54]"))
-      ($l (t--timestamp-parts
+      ($l (t--timestamp-text-parts
            (f "<2011-11-18 06:54>--[2011-11-18 14:54]") fmts)
           '("<2011-11-18 06:54>" "[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts '(timestamp (:type inactive)) fmts) '("")))
+      ($l (t--timestamp-text-parts '(timestamp (:type inactive)) fmts) '("")))
     ;; nil: follows Org default and respects `org-display-custom-times'.
     (let ((fmts nil))
       (dlet ((org-display-custom-times nil))
-        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
+        ($l (t--timestamp-text-parts (f "[2011-11-18]") fmts)
             '("[2011-11-18 Fri]"))
-        ($l (t--timestamp-parts
+        ($l (t--timestamp-text-parts
              (f "[2011-11-18]--[2011-11-19]") fmts)
             '("[2011-11-18 Fri]" "[2011-11-19 Sat]"))
-        ($l (t--timestamp-parts
+        ($l (t--timestamp-text-parts
              (f "<2025-03-09 +1w>--<2025-03-10 --2d>") fmts)
             '("<2025-03-09 Sun +1w --2d>" "<2025-03-10 Mon +1w --2d>")))
       (dlet ((org-display-custom-times t)
              (org-timestamp-custom-formats
               '("%m/%d/%y" . "%m/%d/%y %H:%M")))
-        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
+        ($l (t--timestamp-text-parts (f "[2011-11-18]") fmts)
             '("11/18/11"))
-        ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
+        ($l (t--timestamp-text-parts (f "[2011-11-18 06:54-14:54]") fmts)
             '("11/18/11 06:54" "11/18/11 14:54")))
       (dlet ((org-display-custom-times t)
              (org-timestamp-custom-formats '("[%F]" . "<%F %R>")))
-        ($l (t--timestamp-parts (f "[2011-11-18]") fmts)
+        ($l (t--timestamp-text-parts (f "[2011-11-18]") fmts)
             '("[2011-11-18]"))
-        ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
+        ($l (t--timestamp-text-parts
+             (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
             '("[2022-06-07]" "<2022-06-08 21:00>"))))
     ;; (DATE . DATETIME): literal format strings, no {} stripping.
     (let ((fmts '("%F" . "[%F %R]")))
-      ($l (t--timestamp-parts (f "[2011-11-18]") fmts) '("2011-11-18"))
-      ($l (t--timestamp-parts (f "<2011-11-18 14:54>") fmts)
+      ($l (t--timestamp-text-parts (f "[2011-11-18]") fmts) '("2011-11-18"))
+      ($l (t--timestamp-text-parts (f "<2011-11-18 14:54>") fmts)
           '("[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts (f "[2011-11-18 06:54-14:54]") fmts)
+      ($l (t--timestamp-text-parts (f "[2011-11-18 06:54-14:54]") fmts)
           '("[2011-11-18 06:54]" "[2011-11-18 14:54]"))
-      ($l (t--timestamp-parts (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
+      ($l (t--timestamp-text-parts (f "<2022-06-07>--<2022-06-08 21:00>") fmts)
           '("2022-06-07" "[2022-06-08 21:00]")))))
 
 (ert-deftest t-timestamp-default-format-function ()
@@ -8608,7 +8613,7 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-timestamp-default-format-function-invalid-offsets ()
   "Reject invalid offsets before rendering text, even with a local endpoint."
-  (cl-letf (((symbol-function 't--timestamp-parts)
+  (cl-letf (((symbol-function 't--timestamp-text-parts)
              (lambda (&rest _) (ert-fail "Rendered text before validation"))))
     (dolist (zones '(("local" 50460 "Invalid export timezone format: 50460")
                      (-90 "local" "Invalid timezone format: -90")))

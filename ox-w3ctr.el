@@ -6299,7 +6299,7 @@ uses (local . 0)."
      (t (t-error "Cannot convert a floating source time to fixed offset %s"
                  target)))))
 
-(defun t--get-datetime-format (offset)
+(defun t--datetime-format-string (offset)
   "Return a `format-time-string' format for an HTML datetime at OFFSET.
 
 OFFSET is `local' for a floating time or a whole-minute offset in
@@ -6316,7 +6316,7 @@ such as +05:45."
                 (if (< offset 0) "-" "+")
                 (/ minutes 60) (% minutes 60))))))
 
-(defun t--format-datetime (time info)
+(defun t--format-datetime-value (time info)
   "Format the source clock time TIME as an HTML datetime under INFO.
 
 TIME is an Emacs time value holding the source calendar and clock
@@ -6330,7 +6330,7 @@ TIME cannot be converted or formatted."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (pcase-let* ((`(,offset . ,delta) (t--resolve-timezones info))
-               (fmt (t--get-datetime-format offset)))
+               (fmt (t--datetime-format-string offset)))
     (condition-case nil
         (format-time-string fmt (time-add time delta) t)
       (error (t-error "Invalid time value: %s" time)))))
@@ -6361,7 +6361,7 @@ errors unchanged."
                     (org-element-property :raw-value timestamp))
          (signal err))))))
 
-(defun t--format-ts-datetime (timestamp info &optional end)
+(defun t--timestamp-datetime-attr (timestamp info &optional end)
   "Return the HTML datetime attribute for TIMESTAMP under INFO.
 
 Use the start of TIMESTAMP by default, or its end when END is non-nil.
@@ -6374,7 +6374,8 @@ month and day directly."
            (important-return-value t))
   (if (org-element-property (if end :hour-end :hour-start) timestamp)
       (format " datetime=\"%s\""
-              (t--format-datetime (t--encode-timestamp timestamp end t) info))
+              (t--format-datetime-value
+               (t--encode-timestamp timestamp end t) info))
     ;; Validate and cache the zones even though the date needs no conversion.
     (ignore (t--resolve-timezones info t))
     (format " datetime=\"%04d-%02d-%02d\""
@@ -6382,7 +6383,7 @@ month and day directly."
             (org-element-property (if end :month-end :month-start) timestamp)
             (org-element-property (if end :day-end :day-start) timestamp))))
 
-(defun t--timestamp-display-format (fmt offset timestamp)
+(defun t--prepare-timestamp-format (fmt offset timestamp)
   "Prepare FMT for displaying TIMESTAMP at source OFFSET in seconds.
 
 For a nonzero OFFSET, expand %Z to a UTC name with a numeric offset.
@@ -6416,19 +6417,19 @@ requires a zone or an instant.  Preserve escaped percent signs."
             (t directive))))
        fmt t t))))
 
-(defun t--timestamp-display-field (timestamp fmt end offset)
+(defun t--format-timestamp-endpoint (timestamp fmt end offset)
   "Format TIMESTAMP with FMT at source OFFSET, using end fields if END.
 
 OFFSET is in seconds east of UTC, or nil for a floating wall-clock
 time.  Signal `org-w3ctr-error' if FMT needs an unspecified offset."
   (declare (ftype (function (t string boolean (or null fixnum)) string))
            (important-return-value t))
-  (let* ((format (t--timestamp-display-format fmt offset timestamp))
+  (let* ((format (t--prepare-timestamp-format fmt offset timestamp))
          (zone (or offset 0))
          (time (t--encode-timestamp timestamp end zone)))
     (format-time-string format time (if (zerop zone) '(0 "UTC") zone))))
 
-(defun t--timestamp-format-parts (timestamp fmt &optional end-fmt offset)
+(defun t--format-timestamp-endpoints (timestamp fmt &optional end-fmt offset)
   "Format TIMESTAMP with FMT into one or two strings.
 
 Use END-FMT (defaulting to FMT) for a range's end.  OFFSET is the
@@ -6440,10 +6441,11 @@ Signal `org-w3ctr-error' on an unknown timestamp type."
   (let ((type (org-element-property :type timestamp)))
     (pcase type
       ((or `active `inactive)
-       (list (t--timestamp-display-field timestamp fmt nil offset)))
+       (list (t--format-timestamp-endpoint timestamp fmt nil offset)))
       ((or `active-range `inactive-range)
-       (list (t--timestamp-display-field timestamp fmt nil offset)
-             (t--timestamp-display-field timestamp (or end-fmt fmt) t offset)))
+       (list (t--format-timestamp-endpoint timestamp fmt nil offset)
+             (t--format-timestamp-endpoint
+              timestamp (or end-fmt fmt) t offset)))
       (_ (t-error "Unknown timestamp type: %s" type)))))
 
 (defun t--timestamp-org-suffix (timestamp)
@@ -6468,7 +6470,7 @@ space if nonempty and excludes the closing timestamp bracket."
                   " --" " -")
               :warning-value :warning-unit))))
 
-(defun t--timestamp-org-parts (timestamp offset)
+(defun t--timestamp-org-text-parts (timestamp offset)
   "Render TIMESTAMP as Org syntax using source OFFSET in seconds.
 
 A nil OFFSET denotes floating time.  Preserve Org's brackets, time
@@ -6485,7 +6487,7 @@ the parsed repeater and warning on both ends as Org does."
           (lambda (end)
             (concat
              (if inactive "[" "<")
-             (t--timestamp-display-field
+             (t--format-timestamp-endpoint
               timestamp (org-time-stamp-format
                          (org-element-property
                           (if end :hour-end :hour-start) timestamp)
@@ -6523,7 +6525,7 @@ Signal `org-w3ctr-error' with the option value if it is malformed."
       (t-error "Invalid timestamp formats: %s" formats))
     formats))
 
-(defun t--timestamp-parts (timestamp fmts &optional offset)
+(defun t--timestamp-text-parts (timestamp fmts &optional offset)
   "Return a list of display strings for non-diary TIMESTAMP using FMTS.
 
 FMTS is a validated value of `org-w3ctr-timestamp-formats'.
@@ -6543,10 +6545,10 @@ produces one string in raw or Org syntax, and two with a format pair."
     (t--timestamp-split-range
      timestamp (or (org-element-property :raw-value timestamp) "")))
    ((and (null fmts) (not org-display-custom-times))
-    (t--timestamp-org-parts timestamp offset))
+    (t--timestamp-org-text-parts timestamp offset))
    (t
     (let ((formats (or fmts org-timestamp-custom-formats)))
-      (t--timestamp-format-parts
+      (t--format-timestamp-endpoints
        timestamp
        (if (org-element-property :hour-start timestamp)
            (cdr formats) (car formats))
@@ -6660,16 +6662,17 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
         (org-element-put-property timestamp :minute-end nil))
       ;; Formatting the first attribute validates and caches both timezones
       ;; before the display formatter uses the source offset.
-      (let* ((start-attr (t--format-ts-datetime timestamp info))
+      (let* ((start-attr (t--timestamp-datetime-attr timestamp info))
              (source (t--pget info :html-timezone))
-             (parts (t--timestamp-parts timestamp formats
-                                        (and (fixnump source) source))))
+             (parts (t--timestamp-text-parts timestamp formats
+                                             (and (fixnump source) source))))
         (concat "<time" start-attr ">"
                 (funcall render-text (car parts)) "</time>"
                 (when (cdr parts)
                   (concat (if (t--pget info :with-special-strings)
                               "&#x2013;" "--")
-                          "<time" (t--format-ts-datetime timestamp info t) ">"
+                          "<time" (t--timestamp-datetime-attr timestamp info t)
+                          ">"
                           (funcall render-text (cadr parts)) "</time>")))))))
 
 (defun t-timestamp (timestamp _contents info)
