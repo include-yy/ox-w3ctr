@@ -1002,9 +1002,10 @@ the keyword in a <span> with status-based CSS classes."
 (defcustom t-priority-format-function #'t-priority-default-format-function
   "Custom function for formatting priority markers.
 
-The function must accept two arguments: a PRIORITY value (number
-or character) and an INFO plist.  It must return a string (HTML)
-or nil.  The default is `org-w3ctr-priority-default-format-function'."
+The function receives the parsed priority integer and the export INFO
+plist.  For example, [#A] supplies 65 and [#1] supplies 1.  Return an
+HTML string, or nil to omit the marker.  The default is
+`org-w3ctr-priority-default-format-function'."
   :group 'org-export-w3ctr
   :type 'function)
 
@@ -7353,27 +7354,36 @@ Signal `org-w3ctr-error' for an invalid formatter or return value."
 (defun t-priority-default-format-function (priority _info)
   "Format PRIORITY as a <span> element.
 
-PRIORITY is the priority number or character, or nil.  INFO is the
-info plist (unused).  Return a <span> element with
-class=\"priority\", or nil when PRIORITY is nil."
+PRIORITY is an integer representing a number from 0 to 64 or a letter
+from A to Z.  Return nil for a nil PRIORITY.  Signal `org-w3ctr-error'
+for an invalid value.  INFO is the unused export plist."
   (declare (ftype (function ((or null fixnum) list) (or null string)))
            (important-return-value t))
-  (and priority
-       (format "<span class=\"priority\">[%s]</span>"
-               (org-priority-to-string priority))))
+  (when priority
+    (unless (org-priority-valid-value-p priority t)
+      (t-error "Invalid priority value: %S" priority))
+    (format "<span class=\"priority\">[%s]</span>"
+            (org-priority-to-string priority))))
 
 (defun t--priority (priority info)
   "Format PRIORITY into HTML.
 
-PRIORITY is the priority number or character, or nil.  INFO is the
-info plist.  Return the formatted HTML string, or nil when PRIORITY
-is nil."
+Use the formatter in INFO.  Return nil when PRIORITY is absent or the
+formatter omits it.  Signal `org-w3ctr-error' for an invalid formatter
+or return value."
   (declare (ftype (function ((or null fixnum) list) (or null string)))
            (important-return-value t))
   (when priority
-    (funcall (or (t--pget info :html-priority-format-function)
-                 #'t-priority-default-format-function)
-             priority info)))
+    (let ((formatter (or (t--pget info :html-priority-format-function)
+                         #'t-priority-default-format-function)))
+      (unless (functionp formatter)
+        (t-error "Invalid :html-priority-format-function for %S: %S"
+                 priority formatter))
+      (let ((html (funcall formatter priority info)))
+        (unless (string-or-null-p html)
+          (t-error "Priority formatter for %S returned %S; expected HTML or nil"
+                   priority html))
+        html))))
 
 ;;;; Tags
 

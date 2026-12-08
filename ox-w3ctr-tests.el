@@ -9586,22 +9586,28 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (t-priority-default-format-function 65 nil)
       "<span class=\"priority\">[A]</span>")
   ($l (t-priority-default-format-function 1 nil)
-      "<span class=\"priority\">[1]</span>"))
+      "<span class=\"priority\">[1]</span>")
+  ($e!l (t-priority-default-format-function -1 nil)
+        '(org-w3ctr-error "Invalid priority value: -1")))
 
 (ert-deftest t--priority ()
   "Tests for `org-w3ctr--priority'."
   ($n (t--priority nil nil))
   ($l (t--priority 66 nil)
       "<span class=\"priority\">[B]</span>")
-  ($l (t--priority 65 nil)
-      "<span class=\"priority\">[A]</span>")
-  ($l (t--priority 67 nil)
-      "<span class=\"priority\">[C]</span>")
-  ($e!l (t--priority -1 nil) '(error "Invalid priority value `-1'"))
-  ;; custom format function
-  ($l (t--priority 66 '(:html-priority-format-function
-                        (lambda (p _i) (format "<i>%c</i>" p))))
-      "<i>B</i>"))
+  (let* (seen
+         (info (list :html-priority-format-function
+                     (lambda (priority options)
+                       (setq seen options)
+                       (format "<i>%d</i>" priority)))))
+    ($l (t--priority 66 info) "<i>66</i>")
+    ($q seen info))
+  ($n (t--priority 66 (list :html-priority-format-function #'ignore)))
+  ($e!l (t--priority 66 '(:html-priority-format-function 42))
+        '(org-w3ctr-error "Invalid :html-priority-format-function for 66: 42"))
+  ($e!l (t--priority 66 (list :html-priority-format-function
+                              (lambda (_priority _info) '(65 66))))
+        '(org-w3ctr-error "Priority formatter for 66 returned (65 66); expected HTML or nil")))
 
 ;;;; Tags
 
