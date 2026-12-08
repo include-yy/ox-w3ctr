@@ -8601,8 +8601,8 @@ using `signal' for WINNER when the dispatcher signals an error."
                    (concat "Intro\n\n" raw) 'w3ctr t
                    (list :html-timestamp-formats fmts))
                   :type 'org-w3ctr-error)))
-        (should (string-search (concat "at line 3: " raw)
-                               (error-message-string err)))))))
+        (should (equal (cadr err)
+                       (concat "Clock range inside a date range at line 3: " raw)))))))
 
 (ert-deftest t-timestamp-default-format-function-invalid-offsets ()
   "Reject invalid offsets before rendering text, even with a local endpoint."
@@ -8760,6 +8760,8 @@ using `signal' for WINNER when the dispatcher signals an error."
           '(org-w3ctr-error "Invalid timestamp format function: nil"))
     ($e!l (t-timestamp ts nil '(:html-timestamp-format-function not-a-fn))
           '(org-w3ctr-error "Invalid timestamp format function: not-a-fn"))
+    ($e!l (t-timestamp ts nil '(:html-timestamp-format-function "not-a-fn"))
+          '(org-w3ctr-error "Invalid timestamp format function: \"not-a-fn\""))
     ($e!l (t-timestamp ts nil
                        (list :html-timestamp-format-function
                              (lambda (_a _b) 42)))
