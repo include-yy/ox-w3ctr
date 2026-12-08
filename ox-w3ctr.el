@@ -6707,14 +6707,14 @@ return value is not a string."
 ;; while refactoring `ox-html.el'; see
 ;; https://lists.gnu.org/archive/html/emacs-orgmode/2026-09/msg00073.html
 (defun t--sole-image-link-p (objects link-image-p)
-  "Return non-nil when OBJECTS hold white space and one image link.
+  "Return t if OBJECTS contain a single image link apart from white space.
 
-OBJECTS is a list of elements or objects (a link's description, or a
-paragraph's contents).  LINK-IMAGE-P is called with each link object
-and must return non-nil when that link counts as an image.
+OBJECTS is a list of elements or objects, such as the contents of a
+paragraph or a link description.  Call LINK-IMAGE-P with the first
+link encountered.  It must return non-nil if that link counts as an
+image.
 
-Links nested inside another link's description are not visited, so
-only the top-level links are counted."
+Traverse nested objects and skip the descriptions of links."
   (declare (ftype (function (list function) boolean))
            (important-return-value t))
   (let ((link-count 0)
@@ -6735,7 +6735,10 @@ only the top-level links are counted."
   "Return non-nil when LINK's description is a single image link.
 
 The description may hold only white space and one link, and that link
-must match RULES (see `org-w3ctr-inline-image-rules')."
+must match RULES (see `org-w3ctr-inline-image-rules').
+
+Use `org-export-insert-image-links' to expand a plain-text image
+description into a link object before calling this function."
   (declare (ftype (function (t list) boolean))
            (important-return-value t))
   (t--sole-image-link-p
@@ -6743,7 +6746,7 @@ must match RULES (see `org-w3ctr-inline-image-rules')."
    (lambda (obj) (org-export-inline-image-p obj rules))))
 
 (defun t-inline-image-p (link info)
-  "Return non-nil when LINK is meant to appear as an image.
+  "Return non-nil if LINK satisfies the inline image rules.
 
 INFO is the info plist, supplying `:html-inline-image-rules'.  LINK
 is an inline image in either of two cases:
@@ -6768,18 +6771,15 @@ bare file name such as `[[URL][img.png]]' is not enough."
       (t--link-description-image-p link rules))))
 
 (defun t-standalone-image-p (element info &optional predicate)
-  "Return non-nil if ELEMENT is a standalone image.
+  "Return t if ELEMENT is a standalone image.
 
-INFO is the info plist.  PREDICATE, when non-nil, is called with the
-containing paragraph and must return non-nil for ELEMENT to count as
-a standalone image.
+INFO is the info plist and must enable `:html-inline-images'.
+ELEMENT must be a paragraph or a link whose direct parent is a
+paragraph.  Apart from white space, the paragraph must contain
+exactly one link that satisfies the inline image rules.
 
-An element or object is a standalone image when inline images are
-enabled (`:html-inline-images') and:
-- its type is `paragraph' and its sole content, save for white space,
-  is a link that qualifies as an inline image; or
-- its type is `link' and its containing paragraph has no other
-  content save white space."
+If PREDICATE is non-nil, call it with the paragraph before checking
+its contents.  A nil result rejects ELEMENT."
   (declare (ftype (function (t list &optional (or null function)) boolean))
            (important-return-value t))
   (let ((paragraph (pcase (org-element-type element)
@@ -6795,9 +6795,9 @@ enabled (`:html-inline-images') and:
 (defun t--link-image-p (link info)
   "Return non-nil when LINK should be exported as an inline image.
 
-INFO is the info plist.  Inline images (`:html-inline-images') must
-be enabled and LINK itself must match `:html-inline-image-rules' (see
-`org-w3ctr-inline-image-p')."
+INFO is the info plist.  It must enable `:html-inline-images'.
+LINK must have no description and match `:html-inline-image-rules'
+as checked by `org-export-inline-image-p'."
   (declare (ftype (function (t list) t))
            (important-return-value t))
   (and (t--pget info :html-inline-images)
@@ -9013,13 +9013,16 @@ and INFO the export options plist."
   "Insert image links inside link descriptions in DATA.
 BACKEND is unused.  INFO is the info plist.
 
-This is the backend's `:filter-parse-tree' filter.  Return DATA with
-any image link description turned into a nested link according to
-`:html-inline-image-rules'.  See `org-export-insert-image-links'."
+This is the backend's `:filter-parse-tree' filter.  When
+`:html-inline-images' is enabled, expand descriptions matching
+`:html-inline-image-rules' with `org-export-insert-image-links'.
+Return DATA."
   (declare (ftype (function (t t list) t))
            (important-return-value t))
-  (org-export-insert-image-links
-   data info (t--pget info :html-inline-image-rules)))
+  (if (t--pget info :html-inline-images)
+      (org-export-insert-image-links
+       data info (t--pget info :html-inline-image-rules))
+    data))
 
 (defun t-final-function (contents _backend info)
   "Indent HTML CONTENTS when `:html-indent' is non-nil, and return it.

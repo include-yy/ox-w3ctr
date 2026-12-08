@@ -8832,6 +8832,9 @@ using `signal' for WINNER when the dispatcher signals an error."
         (org-export-insert-image-links tree nil rules)
         (let ((links (org-element-map tree 'link #'identity nil nil 'link)))
           ($s (t--link-description-image-p (nth 0 links) rules))
+          ;; Recheck the expanded PNG link with a rule that rejects it.
+          ($n (t--link-description-image-p (nth 0 links)
+                                           '(("file" . "\\.txt\\'"))))
           ($n (t--link-description-image-p (nth 1 links) rules)))))))
 
 (ert-deftest t-inline-image-p ()
@@ -8839,6 +8842,8 @@ using `signal' for WINNER when the dispatcher signals an error."
   (let* ((info '(:html-inline-image-rules (("file" . "\\.png\\'"))))
          (p (lambda (s) (t-inline-image-p (t-get-element s 'link) info))))
     ($s (funcall p "[[file:img.png]]"))
+    ($s (funcall p "[[file:img.png][]]"))
+    ($n (funcall p "[[file:img.png][ ]]"))
     ($n (funcall p "[[https://example.com][ ]]"))
     ($n (funcall p "[[https://example.com][  x  ]]"))
     ($n (funcall p "[[https://example.com][]]"))
@@ -11668,7 +11673,8 @@ that changes them fails here instead of corrupting a TOC silently."
 
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
-  (let ((info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
+  (let ((info (list :html-inline-images t
+                    :html-inline-image-rules '(("file" . "\\.png\\'"))))
         seen)
     (cl-letf (((symbol-function 'org-export-insert-image-links)
                (lambda (data info rules)
@@ -11676,19 +11682,29 @@ that changes them fails here instead of corrupting a TOC silently."
                  'TREE)))
       ($q (t-image-link-filter 'DATA 'backend info) 'TREE)
       ($l seen (list 'DATA info '(("file" . "\\.png\\'"))))
-      ;; missing or nil rules forward nil unchanged
-      (let ((empty (list :html-inline-image-rules nil)))
-        ($q (t-image-link-filter 'DATA 'backend empty) 'TREE)
-        ($l seen (list 'DATA empty nil)))))
+      ;; Forward nil rules to Org for its default rules.
+      (let ((no-rules (list :html-inline-images t :html-inline-image-rules nil)))
+        ($q (t-image-link-filter 'DATA 'backend no-rules) 'TREE)
+        ($l seen (list 'DATA no-rules nil)))))
   ;; real parse-tree smoke test: image description becomes a nested link
   (let* ((tree (with-temp-buffer
                  (insert "[[https://example.com][file:a.png]]")
                  (org-element-parse-buffer)))
-         (info (list :html-inline-image-rules '(("file" . "\\.png\\'"))))
+         (info (list :html-inline-images t
+                     :html-inline-image-rules '(("file" . "\\.png\\'"))))
          (out (t-image-link-filter tree 'w3ctr info))
          (links (org-element-map out 'link #'identity)))
     ($l (length links) 2)
     ($l (org-element-property :path (cadr links)) "a.png")))
+
+(ert-deftest t-image-link-filter-disabled ()
+  "Export a clickable image description as text when images are disabled."
+  (t-check-element-values
+   #'t-paragraph
+   '(("[[https://example.com][file:a.png]]"
+      "<p><a href=\"https://example.com\">file:a.png</a></p>"))
+   t '( :html-inline-images nil
+        :html-inline-image-rules (("file" . "\\.png\\'")))))
 
 (ert-deftest t-final-function ()
   "Tests for `org-w3ctr-final-function'."
