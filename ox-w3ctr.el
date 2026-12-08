@@ -7031,6 +7031,30 @@ or when DESTINATION emits no id.  INFO is the info plist."
             (url-hexify-string id)
             desc)))
 
+;; FIXME: Upstream `org-export-resolve-id-link' puts `:ID' and
+;; `:CUSTOM_ID' into the same `:id-local-cache' table and also falls
+;; back to `:id-alist' for `custom-id' links.  Report upstream and
+;; remove this workaround once fixed.
+(defun t--resolve-id-link (link info)
+  "Resolve an \"id\" or \"custom-id\" LINK in INFO.
+
+Match `:CUSTOM_ID' for \"custom-id\" links, and `:ID' (falling back
+to `:id-alist' for cross-file targets) for \"id\" links.  Signal
+`org-link-broken' if no match is found."
+  (declare (ftype (function (t list) t))
+           (important-return-value t))
+  (let* ((type (org-element-property :type link))
+         (id (org-element-property :path link))
+         (prop (if (string= type "custom-id") :CUSTOM_ID :ID)))
+    (or (org-element-map (t--pget info :parse-tree) 'headline
+          (lambda (headline)
+            (and (equal (org-element-property prop headline) id)
+                 headline))
+          info t)
+        (and (string= type "id")
+             (cdr (assoc id (t--pget info :id-alist))))
+        (signal 'org-link-broken (list id)))))
+
 (defun t--link-dispatch (link desc info)
   "Transcode LINK resolved through its ID, custom ID or fuzzy target.
 
@@ -7040,7 +7064,7 @@ DESC is the link description, or nil.  INFO is the info plist."
   (let* ((type (org-element-property :type link))
          (destination (if (string= type "fuzzy")
                           (org-export-resolve-fuzzy-link link info)
-                        (org-export-resolve-id-link link info))))
+                        (t--resolve-id-link link info))))
     (pcase (org-element-type destination)
       (`plain-text
        ;; Cross-file id: link: destination is the target file path.
@@ -7055,12 +7079,6 @@ DESC is the link description, or nil.  INFO is the info plist."
          (format "<a href=\"%s\">%s</a>"
                  (t--encode-plain-text* href)
                  (or desc (t--encode-plain-text destination)))))
-      (`nil
-       ;; Fuzzy link points nowhere.
-       (format "<i>%s</i>"
-               (or desc
-                   (org-export-data
-                    (org-element-property :raw-link link) info))))
       (`headline (t--link-to-headline destination desc info))
       ;; Equation links (`org-w3ctr--link-equation') were removed: a link
       ;; to a `latex-environment' falls through to `org-w3ctr--link-target'

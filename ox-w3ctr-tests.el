@@ -9159,6 +9159,29 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]." 'w3ctr t)
         '(org-w3ctr-error "Link to table #tab requires a description")))
 
+(ert-deftest t--resolve-id-link ()
+  "Tests for `org-w3ctr--resolve-id-link'."
+  (let* ((tree (with-temp-buffer
+                 (insert ($c "* First\n:PROPERTIES:\n:ID: shared\n:END:\n"
+                             "* Second\n:PROPERTIES:\n:CUSTOM_ID: shared\n:END:\n"))
+                 (org-mode)
+                 (org-element-parse-buffer)))
+         (info (list :parse-tree tree
+                     :id-alist '(("ext" . "other.org")))))
+    ($l (org-element-property
+         :raw-value (t--resolve-id-link (t-get-element "[[id:shared]]" 'link) info))
+        "First")
+    ($l (org-element-property
+         :raw-value (t--resolve-id-link (t-get-element "[[#shared]]" 'link) info))
+        "Second")
+    ;; Cross-file `:id-alist' applies only to `id:' links, not `custom-id'.
+    ($l (t--resolve-id-link (t-get-element "[[id:ext]]" 'link) info)
+        "other.org")
+    ($e!l (t--resolve-id-link (t-get-element "[[#ext]]" 'link) info)
+          '(org-link-broken "ext"))
+    ($e!l (t--resolve-id-link (t-get-element "[[id:missing]]" 'link) info)
+          '(org-link-broken "missing"))))
+
 (ert-deftest t--link-dispatch ()
   "Tests for `org-w3ctr--link-dispatch'."
   (let ((link (t-get-element "[[id:xyz]]" 'link)))
@@ -9180,12 +9203,24 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l seen '(id "a#b.org" "a%23b.html" "xyz"))
       ($l (t--link-dispatch link nil info)
           "<a href=\"a%23b.html#target\">a#b.org</a>")))
-  ;; Unresolved nil destination emits italicized text (matching ox-html).
-  (cl-letf (((symbol-function 'org-export-resolve-fuzzy-link)
-             (lambda (_l _i) nil)))
+  ;; Same-named `:ID:' and `:CUSTOM_ID:' resolve independently regardless of order.
+  (dolist (heads (list ($c "* By ID\n:PROPERTIES:\n:ID: shared\n:END:\n"
+                           "* By CID\n:PROPERTIES:\n:CUSTOM_ID: shared\n:END:\n")
+                       ($c "* By CID\n:PROPERTIES:\n:CUSTOM_ID: shared\n:END:\n"
+                           "* By ID\n:PROPERTIES:\n:ID: shared\n:END:\n")))
     (let ((out (org-export-string-as
-                "[[missing]] and [[missing][desc]]" 'w3ctr t)))
-      ($s (string-match-p "<i>missing</i> and <i>desc</i>" out)))))
+                (concat heads "\n[[id:shared][to-id]] [[#shared][to-cid]]\n")
+                'w3ctr t)))
+      ($s (string-search "<a href=\"#ID-shared\">to-id</a>" out))
+      ($s (string-search "<a href=\"#shared\">to-cid</a>" out))))
+  ;; Unresolved links follow Org's `:with-broken-links' handling.
+  ($e! (org-export-string-as "[[missing]]" 'w3ctr t) 'user-error)
+  ($s (string-search "[BROKEN LINK: missing]"
+                     (org-export-string-as
+                      "[[missing]]" 'w3ctr t '(:with-broken-links mark))))
+  ($n (string-search "missing"
+                     (org-export-string-as
+                      "[[missing]]" 'w3ctr t '(:with-broken-links t)))))
 
 (ert-deftest t--link-coderef ()
   "Tests for `org-w3ctr--link-coderef'."
