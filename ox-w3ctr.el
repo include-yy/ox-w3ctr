@@ -6886,14 +6886,14 @@ follows `src'.  Both `src' and attribute values are attribute-escaped."
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.
 
-Only rewrite when `:html-link-org-files-as-html' in INFO is non-nil
-and RAW-PATH ends in \".org\" (ignoring case); otherwise return
-RAW-PATH unchanged."
+Rewrite only when `:html-link-org-files-as-html' in INFO is non-nil
+and RAW-PATH ends with a \".org\" extension, ignoring case.
+Return RAW-PATH otherwise."
   (declare (ftype (function (string list) string))
            (important-return-value t))
-  (if-let* ((_ (t--pget info :html-link-org-files-as-html))
-            (src-ext (file-name-extension raw-path "."))
-            (_ (string= ".org" (downcase src-ext))))
+  (if (and (t--pget info :html-link-org-files-as-html)
+           (string-suffix-p ".org" raw-path t)
+           (file-name-extension raw-path))
       (let* ((ext (or (t--pget info :html-extension) ""))
              (dot (if (string-empty-p ext) "" ".")))
         (concat (file-name-sans-extension raw-path) dot ext))
