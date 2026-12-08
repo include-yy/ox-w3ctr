@@ -9535,11 +9535,9 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-todo-default-format-function ()
   "Tests for `org-w3ctr-todo-default-format-function'."
-  ($l (t-todo-default-format-function "TODO" nil)
-      "<span class=\"todo TODO\">TODO</span>")
-  ($l (t-todo-default-format-function "WAIT-1" nil)
-      "<span class=\"todo WAIT_1\">WAIT-1</span>")
   (let ((org-done-keywords '("DONE" "DONE<X")))
+    ($l (t-todo-default-format-function "WAIT-1" nil)
+        "<span class=\"todo WAIT_1\">WAIT-1</span>")
     ($l (t-todo-default-format-function
          "DONE" '(:html-todo-kwd-class-prefix "p-"))
         "<span class=\"done p-DONE\">DONE</span>")
@@ -9554,7 +9552,8 @@ using `signal' for WINNER when the dispatcher signals an error."
                 doc 'w3ctr t
                 '( :with-toc t :with-todo-keywords t :with-special-strings t
                    :html-todo-kwd-class-prefix "p\"&-")))
-         (marker "<span class=\"done p&quot;&amp;-FIN__x2013_ISH\">FIN&#x2013;ISH</span>")
+         (marker ($c "<span class=\"done p&quot;&amp;-FIN__x2013_ISH\">"
+                     "FIN&#x2013;ISH</span>"))
          (main (string-search "<main>" html)))
     ($s main)
     ($s (string-search marker (substring html 0 main)))
@@ -9562,7 +9561,7 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--todo ()
   "Tests for `org-w3ctr--todo'."
-  ($n (t--todo nil nil nil))
+  ($n (t--todo nil nil '(:html-todo-format-function 42)))
   ($l (t--todo "WAIT" 'todo nil) "<span class=\"todo WAIT\">WAIT</span>")
   (let* (seen
          (info (list :html-todo-format-function
@@ -9576,23 +9575,26 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error "Invalid :html-todo-format-function for \"WAIT\": 42"))
   ($e!l (t--todo "WAIT" 'todo
                  (list :html-todo-format-function (lambda (_kwd _info) '(65 66))))
-        '(org-w3ctr-error "TODO formatter for \"WAIT\" returned (65 66); expected HTML or nil")))
+        (list 'org-w3ctr-error
+              ($c "TODO formatter for \"WAIT\" returned (65 66); "
+                  "expected HTML or nil"))))
 
 ;;;; Priority
 
 (ert-deftest t-priority-default-format-function ()
   "Tests for `org-w3ctr-priority-default-format-function'."
   ($n (t-priority-default-format-function nil nil))
-  ($l (t-priority-default-format-function 65 nil)
-      "<span class=\"priority\">[A]</span>")
-  ($l (t-priority-default-format-function 1 nil)
-      "<span class=\"priority\">[1]</span>")
-  ($e!l (t-priority-default-format-function -1 nil)
-        '(org-w3ctr-error "Invalid priority value: -1")))
+  ;; Numeric priorities end immediately before the character code for A.
+  (dolist (case '((0 . "0") (64 . "64") (65 . "A") (90 . "Z")))
+    ($l (t-priority-default-format-function (car case) nil)
+        (format "<span class=\"priority\">[%s]</span>" (cdr case))))
+  (dolist (invalid '(-1 91))
+    ($e!l (t-priority-default-format-function invalid nil)
+          (list 'org-w3ctr-error (format "Invalid priority value: %d" invalid)))))
 
 (ert-deftest t--priority ()
   "Tests for `org-w3ctr--priority'."
-  ($n (t--priority nil nil))
+  ($n (t--priority nil '(:html-priority-format-function 42)))
   ($l (t--priority 66 nil)
       "<span class=\"priority\">[B]</span>")
   (let* (seen
@@ -9607,7 +9609,9 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error "Invalid :html-priority-format-function for 66: 42"))
   ($e!l (t--priority 66 (list :html-priority-format-function
                               (lambda (_priority _info) '(65 66))))
-        '(org-w3ctr-error "Priority formatter for 66 returned (65 66); expected HTML or nil")))
+        (list 'org-w3ctr-error
+              ($c "Priority formatter for 66 returned (65 66); "
+                  "expected HTML or nil"))))
 
 ;;;; Tags
 
@@ -9621,7 +9625,7 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--tags ()
   "Tests for `org-w3ctr--tags'."
-  ($n (t--tags nil nil))
+  ($n (t--tags nil '(:html-tags-format-function 42)))
   ($l (t--tags '("a") nil)
       "<span class=\"tag\"><span class=\"a\">a</span></span>")
   (let* (seen
@@ -9636,7 +9640,9 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error "Invalid :html-tags-format-function for (\"a\"): 42"))
   ($e!l (t--tags '("a") (list :html-tags-format-function
                               (lambda (_tags _info) '(65 66))))
-        '(org-w3ctr-error "Tags formatter for (\"a\") returned (65 66); expected HTML or nil")))
+        (list 'org-w3ctr-error
+              ($c "Tags formatter for (\"a\") returned (65 66); "
+                  "expected HTML or nil"))))
 
 ;;;; Headline
 
@@ -9680,17 +9686,20 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--build-bare-headline-tag-visibility ()
   "Pass visible tags to the headline formatter in the TOC and body."
-  (dolist (case '((t t t) (not-in-toc nil t) (nil nil nil)))
-    (let* ((opts (list :with-toc t :with-tags (car case)
+  (pcase-dolist (`(,setting ,toc-title ,body-title)
+                 '((t "Heading:one+two" "Heading:one+two")
+                   (not-in-toc "Heading" "Heading:one+two")
+                   (nil "Heading" "Heading")))
+    (let* ((opts (list :with-toc t :with-tags setting
+                       :html-self-link-headlines nil
                        :html-headline-format-function
                        (lambda (_todo _type _priority text tags _info)
-                         (concat text (and tags (string-join tags "+"))))))
+                         (if tags (concat text ":" (string-join tags "+")) text))))
            (html (org-export-string-as "* Heading :one:two:" 'w3ctr t opts))
-           (main (string-search "<main>" html))
-           (marker "Headingone+two"))
+           (main (string-search "<main>" html)))
       ($s main)
-      ($l (and (string-search marker (substring html 0 main)) t) (nth 1 case))
-      ($l (and (string-search marker (substring html main)) t) (nth 2 case)))))
+      ($s (string-search (concat toc-title "</a>") (substring html 0 main)))
+      ($s (string-search (concat body-title "</h2>") (substring html main))))))
 
 (ert-deftest t--build-base-headline ()
   "Tests for `org-w3ctr--build-base-headline'."

@@ -980,10 +980,9 @@ fragments on `file:' links and signals `org-w3ctr-error' otherwise."
 (defcustom t-todo-kwd-class-prefix ""
   "Prefix for CSS classes applied to TODO keywords.
 
-The class of a TODO keyword is its status (\"todo\" or \"done\"),
-followed by a space, this prefix, and the fixed-up keyword name.
-With the default empty prefix, a TODO item therefore has the class
-\"todo TODO\"."
+The default formatter emits two classes: the status (\"todo\" or
+\"done\") and the normalized keyword with this prefix.  For example,
+the prefix \"kw-\" gives WAIT-1 the keyword class \"kw-WAIT_1\"."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -1024,9 +1023,8 @@ which wraps each tag in a <span> with a class based on
 (defcustom t-tag-class-prefix ""
   "Prefix for CSS classes applied to individual tags.
 
-The final class will be this prefix followed by the fixed-up tag
-name.  For example, if a tag is \"a\", its class will be
-\"tag-a\" when the prefix is \"tag-\"."
+The default formatter prepends this string to each normalized tag
+name.  For example, the prefix \"tag-\" gives a@b the class \"tag-a_b\"."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -7311,13 +7309,16 @@ Nil outside headline formatting.")
 
 (defun t-todo-default-format-function (todo info)
   "Format the transcoded TODO keyword as a <span> using export INFO.
+
 Use the headline's parsed TODO type for the status class.  When called
 without a headline type, recognize done keywords in `org-done-keywords'."
   (declare (ftype (function (string list) string))
            (important-return-value t))
-  (let* ((donep (if t--todo-type (eq t--todo-type 'done)
+  (let* ((donep (if t--todo-type
+                    (eq t--todo-type 'done)
                   (or (member todo org-done-keywords)
-                      (seq-some (lambda (kwd) (equal todo (t--encode-plain-text kwd)))
+                      (seq-some (lambda (kwd)
+                                  (equal todo (t--encode-plain-text kwd)))
                                 org-done-keywords))))
          (class (concat (if donep "done " "todo ")
                         (t--pget info :html-todo-kwd-class-prefix)
@@ -7326,6 +7327,7 @@ without a headline type, recognize done keywords in `org-done-keywords'."
 
 (defun t--todo (todo todo-type info)
   "Format the transcoded keyword TODO of type TODO-TYPE using INFO.
+
 Return HTML, or nil when TODO is absent or the formatter omits it.
 Signal `org-w3ctr-error' for an invalid formatter or return value."
   (declare (ftype (function ((or null string) symbol list) (or null string)))
@@ -7345,14 +7347,11 @@ Signal `org-w3ctr-error' for an invalid formatter or return value."
 ;;;; Priority
 
 ;; Options:
-;; - `org-priority-highest' (65)
-;; - `org-priority-default' (66)
-;; - `org-priority-lowest' (67)
 ;; - :with-priority (`org-export-with-priority')
 ;; - :html-priority-format-function (`org-w3ctr-priority-format-function')
 
 (defun t-priority-default-format-function (priority _info)
-  "Format PRIORITY as a <span> element.
+  "Render PRIORITY in brackets inside a <span> of class \"priority\".
 
 PRIORITY is an integer representing a number from 0 to 64 or a letter
 from A to Z.  Return nil for a nil PRIORITY.  Signal `org-w3ctr-error'
@@ -7393,12 +7392,11 @@ or return value."
 ;; - :html-tag-class-prefix (`org-w3ctr-tag-class-prefix')
 
 (defun t-tags-default-format-function (tags info)
-  "Format TAGS as a <span> element.
+  "Render the raw strings in TAGS as a <span> of class \"tag\".
 
-TAGS is a list of tag strings.  INFO is the info plist.  Return a
-<span> element with class=\"tag\", wrapping each tag in a <span>
-with a class based on `:html-tag-class-prefix' and the tag name,
-or nil when TAGS is empty."
+Use `:html-tag-class-prefix' from INFO for each tag's class.  Keep
+the tags in order and separate them with nonbreaking spaces.
+Return nil when TAGS is empty."
   (declare (ftype (function (list list) (or null string)))
            (important-return-value t))
   (when tags
@@ -7407,7 +7405,8 @@ or nil when TAGS is empty."
               (mapconcat
                (lambda (tag)
                  (format "<span class=\"%s\">%s</span>"
-                         (t--encode-plain-text* (concat prefix (t--fix-class-name tag)))
+                         (t--encode-plain-text*
+                          (concat prefix (t--fix-class-name tag)))
                          (t--encode-plain-text tag)))
                tags "&#xa0;")))))
 
