@@ -6344,7 +6344,8 @@ errors unchanged."
   (declare (ftype (function (t boolean t) t)) (important-return-value t))
   (let* ((properties (if end
                          '(:minute-end :hour-end :day-end :month-end :year-end)
-                       '(:minute-start :hour-start :day-start :month-start :year-start)))
+                       '(:minute-start :hour-start :day-start :month-start
+                                       :year-start)))
          (fields (mapcar (lambda (property)
                            (or (org-element-property property timestamp) 0))
                          properties)))
@@ -6395,8 +6396,9 @@ requires a zone or an instant.  Preserve escaped percent signs."
            (cond
             ((equal conversion "%") directive)
             ((null offset)
-             (t-error "Format %s requires a source offset for floating timestamp %s"
-                      directive (org-element-property :raw-value timestamp)))
+             (t-error
+              "Format %s requires a source offset for floating timestamp %s"
+              directive (org-element-property :raw-value timestamp)))
             ((equal conversion "Z")
              ;; Apply flags to UTC and reserve six columns for %:z.
              ;; The UTC name is constant, so any instant will do.
@@ -6468,7 +6470,8 @@ space if nonempty and excludes the closing timestamp bracket."
 A nil OFFSET denotes floating time.  Preserve Org's brackets, time
 ranges, repeaters and warning periods.
 Return a separate string for each endpoint of a date range."
-  (declare (ftype (function (t (or null fixnum)) list)) (important-return-value t))
+  (declare (ftype (function (t (or null fixnum)) list))
+           (important-return-value t))
   (let* ((inactive (memq (org-element-property :type timestamp)
                          '(inactive inactive-range)))
          (range (org-element-property :range-type timestamp))
@@ -6518,7 +6521,9 @@ Cache successful checks, including nil, for this export.  Signal
         (t-error "Invalid timestamp formats: %s" formats))
       ;; A snapshot also detects destructive changes to a format pair.
       (t--pput info :html-timestamp-formats-checked
-               (list (if (consp formats) (cons (car formats) (cdr formats)) formats))))
+               (list (if (consp formats)
+                         (cons (car formats) (cdr formats))
+                       formats))))
     formats))
 
 (defun t--timestamp-parts (timestamp fmts &optional offset)
@@ -6546,8 +6551,10 @@ produces one string in raw or Org syntax, and two with a format pair."
     (let ((formats (or fmts org-timestamp-custom-formats)))
       (t--timestamp-format-parts
        timestamp
-       (if (org-element-property :hour-start timestamp) (cdr formats) (car formats))
-       (if (org-element-property :hour-end timestamp) (cdr formats) (car formats))
+       (if (org-element-property :hour-start timestamp)
+           (cdr formats) (car formats))
+       (if (org-element-property :hour-end timestamp)
+           (cdr formats) (car formats))
        offset)))))
 
 (defun t--timestamp-clock-range-error (raw range-type)
@@ -6563,7 +6570,8 @@ endpoint.  Otherwise check the end clock of each written time range."
         (when (string-match-p clock-range raw)
           "Clock range inside a date range")
       (save-match-data
-        (let ((pattern (concat (rx blank) clock-range (rx (or blank (any "]>")))))
+        (let ((pattern (concat (rx blank) clock-range
+                               (rx (or blank (any "]>")))))
               (pos 0)
               reason)
           (while (and (not reason) (string-match pattern raw pos))
@@ -6593,18 +6601,24 @@ timestamp text and, when available, its source line."
     (dolist (end (if (memq (org-element-property :type timestamp)
                            '(active-range inactive-range))
                      '(nil t) '(nil)))
-      (let ((year (org-element-property (if end :year-end :year-start) timestamp))
-            (month (org-element-property (if end :month-end :month-start) timestamp))
-            (day (org-element-property (if end :day-end :day-start) timestamp))
-            (hour (org-element-property (if end :hour-end :hour-start) timestamp))
-            (minute (org-element-property (if end :minute-end :minute-start) timestamp)))
+      (let ((year (org-element-property
+                   (if end :year-end :year-start) timestamp))
+            (month (org-element-property
+                    (if end :month-end :month-start) timestamp))
+            (day (org-element-property
+                  (if end :day-end :day-start) timestamp))
+            (hour (org-element-property
+                   (if end :hour-end :hour-start) timestamp))
+            (minute (org-element-property
+                     (if end :minute-end :minute-start) timestamp)))
         (unless (and (> year 0) (<= 1 month 12)
                      (<= 1 day (date-days-in-month year month))
                      (or (null hour) (<= 0 hour 23))
                      (or (null minute) (<= 0 minute 59)))
           (funcall invalid))))
     (when-let* (raw (reason (t--timestamp-clock-range-error
-                             raw (org-element-property :range-type timestamp))))
+                             raw
+                             (org-element-property :range-type timestamp))))
       (funcall invalid reason))))
 
 (defun t-timestamp-default-format-function (timestamp info)
@@ -6637,11 +6651,14 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
       ;; Org can fill a date-only end with the starting clock time.
       ;; Consult the endpoint itself before choosing its attribute and
       ;; display formats.  Keep the parsed tree intact for other users.
-      (when-let* (((eq (org-element-property :range-type timestamp) 'daterange))
+      (when-let* (((eq (org-element-property :range-type timestamp)
+                       'daterange))
                   ((org-element-property :hour-end timestamp))
                   (raw-text (org-element-property :raw-value timestamp))
-                  (end-text (cadr (t--timestamp-split-range timestamp raw-text)))
-                  ((null (decoded-time-hour (org-parse-time-string end-text t)))))
+                  (end-text
+                   (cadr (t--timestamp-split-range timestamp raw-text)))
+                  ((null
+                    (decoded-time-hour (org-parse-time-string end-text t)))))
         (setq timestamp (org-element-copy timestamp))
         (org-element-put-property timestamp :hour-end nil)
         (org-element-put-property timestamp :minute-end nil))
@@ -6649,10 +6666,13 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
       ;; before the display formatter uses the source offset.
       (let* ((start-attr (t--format-ts-datetime timestamp info))
              (source (t--pget info :html-timezone))
-             (parts (t--timestamp-parts timestamp formats (and (fixnump source) source))))
-        (concat "<time" start-attr ">" (funcall render-text (car parts)) "</time>"
+             (parts (t--timestamp-parts timestamp formats
+                                        (and (fixnump source) source))))
+        (concat "<time" start-attr ">"
+                (funcall render-text (car parts)) "</time>"
                 (when (cdr parts)
-                  (concat (if (t--pget info :with-special-strings) "&#x2013;" "--")
+                  (concat (if (t--pget info :with-special-strings)
+                              "&#x2013;" "--")
                           "<time" (t--format-ts-datetime timestamp info t) ">"
                           (funcall render-text (cadr parts)) "</time>")))))))
 
