@@ -7282,13 +7282,10 @@ CONTENTS in the `:zeroth-section-output' key of INFO, so the
 template can place it before the table of contents."
   (declare (ftype (function (t (or null string) list) (or null string)))
            (important-return-value t))
-  ;; normal section
-  (if (org-element-lineage section 'headline) contents
-    ;; The zeroth section holds the leading content before the first
-    ;; headline (including any file-level property drawer, for example
-    ;; file `:ID:' for org-id); it is not wrapped in an HTML container
-    ;; and the drawer is dropped from the output.
-    (prog1 nil (t--pput info :zeroth-section-output contents))))
+  (if (org-element-lineage section 'headline)
+      contents
+    (t--pput info :zeroth-section-output contents)
+    nil))
 
 ;;;; Todo
 
