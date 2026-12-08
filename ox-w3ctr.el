@@ -7110,6 +7110,7 @@ no block defines it."
 (defun t--link-external (path desc)
   "Transcode an external or file link with URL PATH and description DESC.
 
+DESC is the already transcoded HTML description, or nil.
 When DESC is nil, HTML-escaped PATH doubles as the description; PATH
 itself is attribute-escaped for `href'."
   (declare (ftype (function (string (or null string)) string))
