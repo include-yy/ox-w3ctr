@@ -10057,6 +10057,18 @@ using `signal' for WINNER when the dispatcher signals an error."
          '(:time-stamp-file t :html-file-timestamp-function "bad"))
         '(org-w3ctr-error "Invalid file timestamp function: \"bad\"")))
 
+(ert-deftest t--get-info-file-timestamp-results ()
+  "Write string results as head comments and omit the comment for nil."
+  (cl-flet ((head (value)
+              (t--build-meta-info
+               (list :title "Test" :time-stamp-file t
+                     :html-file-timestamp-function (lambda (_info) value)))))
+    (let ((without (t--build-meta-info '(:title "Test"))))
+      ($l (head "stamp") (concat "<!-- stamp -->\n" without))
+      ($l (head "") (concat "<!--  -->\n" without))
+      ($l (head nil) without))
+    ($e!l (head 42) '(org-w3ctr-error "Invalid file timestamp result: 42"))))
+
 (ert-deftest t--ensure-charset-utf8 ()
   "Tests for `org-w3ctr--ensure-charset-utf8'."
   (cl-labels ((test (x) (let ((t-coding-system x))
@@ -11875,6 +11887,9 @@ Static check; see the comments for what it does not catch."
     (let ((w (widget-convert (custom-variable-type 't-with-latex))))
       (unless (widget-apply w :match t) (push 't-with-latex-alias bad)))
     ($n bad))
+  (let ((widget (widget-convert (custom-variable-type 't-file-timestamp-function))))
+    ($s (widget-apply widget :match nil))
+    ($s (widget-apply widget :match #'t-file-timestamp-default-function)))
   (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
     (dolist (value '(nil plain my-engine (shiki my-engine plain)))
       ($s (widget-apply widget :match value)))

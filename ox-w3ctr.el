@@ -1095,12 +1095,12 @@ number and self-link from `org-w3ctr--headline-secno' and
 (defcustom t-file-timestamp-function #'t-file-timestamp-default-function
   "Function to generate the file timestamp for the HTML head comment.
 
-This function takes INFO as its only argument and returns a timestamp
-string, or nil to omit the comment.  When nil,
-`org-w3ctr-file-timestamp-default-function' is used, which generates
-timestamps in ISO 8601 format (YYYY-MM-DDThh:mmZ)."
+The function takes INFO as its only argument.  Return a string for the
+comment, or nil to omit it.  Any other result signals `org-w3ctr-error'.
+Setting this option to nil selects `org-w3ctr-file-timestamp-default-function',
+which generates a UTC timestamp in ISO 8601 format (YYYY-MM-DDThh:mmZ)."
   :group 'org-export-w3ctr
-  :type 'function)
+  :type '(choice (const :tag "Use the default timestamp function" nil) function))
 
 (defcustom t-viewport '((width "device-width")
                         (initial-scale "1")
@@ -7568,8 +7568,8 @@ INFO is unused."
 INFO is the info plist.  Return nil when `:time-stamp-file' is nil;
 otherwise call the function in `:html-file-timestamp-function' (or
 `org-w3ctr-file-timestamp-default-function' when nil) with INFO and
-return its result.  Signal `org-w3ctr-error' when that option is
-neither nil nor a function."
+return its result.  Signal `org-w3ctr-error' for an invalid function
+or a return value other than a string or nil."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when (t--pget info :time-stamp-file)
@@ -7577,7 +7577,10 @@ neither nil nor a function."
                    #'t-file-timestamp-default-function)))
       (unless (functionp fun)
         (t-error "Invalid file timestamp function: %S" fun))
-      (funcall fun info))))
+      (let ((timestamp (funcall fun info)))
+        (unless (string-or-null-p timestamp)
+          (t-error "Invalid file timestamp result: %S" timestamp))
+        timestamp))))
 
 (defun t--ensure-charset-utf8 ()
   "Return \"utf-8\" after validating `org-w3ctr-coding-system'.
