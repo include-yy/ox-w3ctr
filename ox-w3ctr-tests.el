@@ -8558,6 +8558,57 @@ using `signal' for WINNER when the dispatcher signals an error."
     (should (string-search "datetime=\"2024-03-01T00:59+01:00\"" html))
     (should (string-search "datetime=\"2024-03-01T01:00+01:00\"" html))))
 
+(ert-deftest t-timestamp-default-format-function-fixed-source ()
+  "Regenerate text in the source offset across host zones and DST gaps."
+  (let ((original-zone (getenv "TZ"))
+        (system-time-locale "C")
+        (fmt '("%F %z %Z" . "%F %R %z %Z %%Z"))
+        (raw "[2025-03-09 02:30]"))
+    (unwind-protect
+        (dolist (host '("UTC0" "EST5EDT"))
+          (set-time-zone-rule host)
+          ;; Verify both host offsets, including summer time.
+          (should (equal (format-time-string "%z" 0)
+                         (if (equal host "UTC0") "+0000" "-0500")))
+          (should (equal (format-time-string "%z" 1751328000)
+                         (if (equal host "UTC0") "+0000" "-0400")))
+          (cl-flet ((export (input formats target &optional source)
+                      (org-export-string-as
+                       input 'w3ctr t
+                       (list :html-timezone (or source "+0545")
+                             :html-export-timezone target
+                             :html-timestamp-formats formats
+                             :with-special-strings nil))))
+            (dolist (custom '(nil t))
+              (let ((org-display-custom-times custom)
+                    (org-timestamp-custom-formats fmt))
+                (dolist (target '("UTC" "-0330"))
+                  (should
+                   (string-search
+                    (concat "<time datetime=\"2025-03-08T"
+                            (if (equal target "UTC") "20:45Z" "17:15-03:30")
+                            "\">2025-03-09 02:30 +0545 UTC+05:45 %Z</time>")
+                    (export raw (unless custom fmt) target))))))
+            (let ((org-display-custom-times nil)
+                  (org-timestamp-formats '("<%F %Z>" . "<%F %a %R %Z>")))
+              (should (string-search
+                       "[2025-03-09 Sun 02:30 UTC+05:45-03:45]</time>"
+                       (export "[2025-03-09 02:30-03:45]" nil "UTC")))
+              (should (string-search
+                       (concat "[2025-03-09 Sun 02:30 UTC +1w --2d]</time>--"
+                               "<time datetime=\"2025-11-02T01:30Z\">"
+                               "[2025-11-02 Sun 01:30 UTC +1w --2d]</time>")
+                       (export "[2025-03-09 02:30 +1w --2d]--[2025-11-02 01:30]"
+                               nil "UTC" "UTC"))))
+            (should (string-search "[2025-03-09 02:30]</time>"
+                                   (export raw 'raw "UTC")))
+            (should (string-search "-0330 UTC-03:30 %Z</time>"
+                                   (export raw fmt "UTC" "-0330")))
+            (should (string-search "1741466700|   utc+05:45|%UTC+05:45</time>"
+                                   (export raw '("%F" . "%s|%#12Z|%%%Z")
+                                           "UTC")))))
+      (set-time-zone-rule original-zone))))
+
 (ert-deftest t-timestamp ()
   "Tests for `org-w3ctr-timestamp'."
   ;; Default export (`raw' inside <time>, RFC 3339 with colon).

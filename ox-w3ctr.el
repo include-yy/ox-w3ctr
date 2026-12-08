@@ -823,15 +823,13 @@ For more details on numeric offset formats, see IETF RFC 2822
 (defcustom t-export-timezone nil
   "Specify the target time zone for timestamps in the exported file.
 
-If this is nil (the default), no time zone conversion occurs.
-Timestamps are formatted based on the source time zone defined in
-the option `org-w3ctr-timezone'.
+With the default timestamp formatter, this option controls the HTML
+datetime attribute.  A nil value uses the source zone specified by
+`org-w3ctr-timezone'.  For conversion between fixed offsets, set this
+option to a target zone in the same format as `org-w3ctr-timezone'.
 
-When set to a string, this option enables time zone conversion.
-The exporter uses the option `org-w3ctr-timezone' to correctly
-interpret the source timestamp, then converts it to the time zone
-specified by this variable for the final output.  The string must
-follow the same format rules as the option `org-w3ctr-timezone'."
+The visible text uses the source zone whenever its offset is explicit.
+Date-only attributes retain the source calendar date."
   :group 'org-export-w3ctr
   :set (lambda (symbol value)
          (when (and value (not (t--timezone-string-p value)))
@@ -845,12 +843,14 @@ follow the same format rules as the option `org-w3ctr-timezone'."
 
 Possible values:
 - `raw': Keep the timestamp's `:raw-value' string as written in Org.
-- nil: Follow Org's default formatting (`org-element-timestamp-interpreter',
-  or `org-timestamp-custom-formats' when `org-display-custom-times' is
-  non-nil).
+- nil: Use Org timestamp syntax, or `org-timestamp-custom-formats'
+  when `org-display-custom-times' is non-nil.
 - (DATE . DATE-TIME): A cons cell of `format-time-string' format strings
-  passed directly to `org-format-timestamp' (brackets are included only
-  when written in the format string itself)."
+  with literal brackets only when the format includes them.
+
+With a fixed source offset, all regenerated text uses the source zone.
+%z gives its numeric offset and %Z gives UTC or UTC+HH:MM/UTC-HH:MM.
+The export zone controls the datetime attribute."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Raw Org text" raw)
                  (const :tag "Org default" nil)
@@ -6328,6 +6328,21 @@ with the raw value of TIMESTAMP.  Other errors are re-signaled as-is."
                   (org-element-property :raw-value timestamp))
        (signal e)))))
 
+(defun t--encode-timestamp (timestamp end zone)
+  "Encode TIMESTAMP's start fields in ZONE, or its end fields if END."
+  (declare (ftype (function (t boolean t) t)) (important-return-value t))
+  (let ((props (if end
+                   '(:minute-end :hour-end :day-end :month-end :year-end)
+                 '(:minute-start :hour-start :day-start :month-start
+                                 :year-start))))
+    (t--call-with-invalid-time-spec-handler
+     (lambda (ts)
+       (encode-time
+        (append '(0) (mapcar (lambda (p) (or (org-element-property p ts) 0))
+                             props)
+                (list nil -1 zone))))
+     timestamp)))
+
 (defun t--format-ts-datetime (timestamp info &optional end)
   "Format TIMESTAMP to its datetime attribute string.
 
@@ -6336,21 +6351,7 @@ END, when non-nil, format the end of a range.  Return a string
 suitable for an HTML <time> datetime attribute."
   (declare (ftype (function (t list &optional boolean) string))
            (important-return-value t))
-  ;; Encode the wall-clock fields in UTC so timezone-delta arithmetic
-  ;; is independent of the host timezone and its DST transitions.
-  (let* ((props (if end
-                    '(:minute-end :hour-end :day-end :month-end :year-end)
-                  '(:minute-start :hour-start :day-start :month-start
-                                  :year-start)))
-         (time (t--call-with-invalid-time-spec-handler
-                (lambda (ts)
-                  (encode-time
-                   (append '(0)
-                           (mapcar (lambda (p)
-                                     (or (org-element-property p ts) 0))
-                                   props)
-                           '(nil -1 t))))
-                timestamp)))
+  (let ((time (t--encode-timestamp timestamp end t)))
     (format " datetime=\"%s\""
             (t--format-datetime
              time info
@@ -6372,26 +6373,102 @@ inserts trailing spaces when the timestamp is followed by space."
        #'org-element-timestamp-interpreter timestamp :nothing)
       (t-error "Invalid timestamp start: %s" timestamp)))
 
-(defun t--timestamp-format-parts (timestamp fmt &optional end-fmt)
-  "Format TIMESTAMP with format string FMT into one or two strings.
+(defun t--timestamp-display-field (timestamp fmt end offset)
+  "Format TIMESTAMP with FMT at fixed OFFSET, using end fields if END.
 
-Single timestamps (`active', `inactive') return a one-element list;
-range timestamps (`active-range', `inactive-range') return a
-two-element list, using END-FMT (defaulting to FMT) for the end.
-Signal `org-w3ctr-error' on any other type."
-  (declare (ftype (function (t string &optional (or null string)) list))
+OFFSET is in seconds east of UTC.  With a nil OFFSET use Org's local
+time formatting."
+  (declare (ftype (function (t string boolean (or null fixnum)) string))
+           (important-return-value t))
+  (if (null offset)
+      (t--call-with-invalid-time-spec-handler
+       #'org-format-timestamp timestamp fmt end)
+    (let ((time (t--encode-timestamp timestamp end offset))
+          (case-fold-search nil))
+      ;; Zone abbreviations on some systems allow only three letters.
+      ;; Format UTC with room reserved for the six-character offset.
+      (unless (zerop offset)
+        (setq fmt
+              (replace-regexp-in-string
+               (rx "%" (group (* (any "_^#+0-"))) (group (* digit))
+                   (group (? (any "EO"))) (any "%Z"))
+               (lambda (directive)
+                 (if (string-suffix-p "%" directive) directive
+                   (let ((flags (match-string 1 directive))
+                         (width (string-to-number (match-string 2 directive)))
+                         (modifier (match-string 3 directive)))
+                     (concat (format-time-string
+                              (format "%%%s%d%sZ" flags (max 0 (- width 6))
+                                      modifier)
+                              time '(0 "UTC"))
+                             (format-time-string "%:z" time offset)))))
+               fmt t t)))
+      (format-time-string fmt time (if (zerop offset) '(0 "UTC") offset)))))
+
+(defun t--timestamp-format-parts (timestamp fmt &optional end-fmt offset)
+  "Format TIMESTAMP with FMT into one or two strings.
+
+Use END-FMT (defaulting to FMT) for a range's end.  OFFSET is the
+source offset in seconds or nil for local time.
+Signal `org-w3ctr-error' on an unknown timestamp type."
+  (declare (ftype (function (t string &optional (or null string)
+                               (or null fixnum)) list))
            (important-return-value t))
   (let ((type (org-element-property :type timestamp)))
     (pcase type
       ((or `active `inactive)
-       (list (t--call-with-invalid-time-spec-handler
-              #'org-format-timestamp timestamp fmt)))
+       (list (t--timestamp-display-field timestamp fmt nil offset)))
       ((or `active-range `inactive-range)
-       (list (t--call-with-invalid-time-spec-handler
-              #'org-format-timestamp timestamp fmt)
-             (t--call-with-invalid-time-spec-handler
-              #'org-format-timestamp timestamp (or end-fmt fmt) t)))
+       (list (t--timestamp-display-field timestamp fmt nil offset)
+             (t--timestamp-display-field timestamp (or end-fmt fmt) t offset)))
       (_ (t-error "Unknown timestamp type: %s" type)))))
+
+(defun t--timestamp-org-parts (timestamp offset)
+  "Render TIMESTAMP as Org syntax using fixed source OFFSET in seconds.
+
+Preserve Org's brackets, time ranges, repeaters and warning periods.
+Return a separate string for each endpoint of a date range."
+  (declare (ftype (function (t fixnum) list)) (important-return-value t))
+  (let* ((inactive (memq (org-element-property :type timestamp)
+                         '(inactive inactive-range)))
+         (range (org-element-property :range-type timestamp))
+         (interval
+          (lambda (prefix value unit)
+            (when value
+              (format "%s%d%c" prefix value (aref (symbol-name unit) 0)))))
+         (suffix
+          (concat
+           (funcall interval
+                    (pcase (org-element-property :repeater-type timestamp)
+                      ('cumulate " +") ('catch-up " ++") ('restart " .+"))
+                    (org-element-property :repeater-value timestamp)
+                    (org-element-property :repeater-unit timestamp))
+           (funcall interval "/" (org-element-property :repeater-deadline-value
+                                                       timestamp)
+                    (org-element-property :repeater-deadline-unit timestamp))
+           (funcall interval
+                    (if (eq (org-element-property :warning-type timestamp)
+                            'first) " --" " -")
+                    (org-element-property :warning-value timestamp)
+                    (org-element-property :warning-unit timestamp))
+           (if inactive "]" ">")))
+         (endpoint
+          (lambda (end)
+            (concat
+             (if inactive "[" "<")
+             (t--timestamp-display-field
+              timestamp (org-time-stamp-format
+                         (org-element-property
+                          (if end :hour-end :hour-start) timestamp)
+                         'no-brackets)
+              end offset)
+             (when (eq range 'timerange)
+               (format "-%02d:%02d" (org-element-property :hour-end timestamp)
+                       (org-element-property :minute-end timestamp)))
+             suffix))))
+    (if (eq range 'daterange)
+        (list (funcall endpoint nil) (funcall endpoint t))
+      (list (funcall endpoint nil)))))
 
 (defun t--timestamp-split-range (timestamp text)
   "Return TIMESTAMP's display TEXT as a list of one or two strings.
@@ -6416,13 +6493,16 @@ range.  Formatting follows INFO's `:html-timestamp-formats':
 - `raw': use TIMESTAMP's `:raw-value' property;
 - nil: follow Org's default formatting (respecting
   `org-display-custom-times');
-- (DATE-FMT . DATETIME-FMT): format via `org-format-timestamp'.
+- (DATE-FMT . DATETIME-FMT): use the specified format strings.
 
 Signal `org-w3ctr-error' on an invalid `:html-timestamp-formats'
 value."
   (declare (ftype (function (t list) list))
            (important-return-value t))
-  (let ((fmts (t--pget info :html-timestamp-formats)))
+  (let* ((fmts (t--pget info :html-timestamp-formats))
+         (zone (t--pget info :html-timezone))
+         (source (if (stringp zone) (t--timezone-to-offset zone) zone))
+         (offset (and (fixnump source) source)))
     (cond
      ((eq fmts 'raw)
       (t--timestamp-split-range
@@ -6434,9 +6514,11 @@ value."
            (org-time-stamp-format
             (org-element-property :hour-start timestamp) 'keep-format 'custom)
            (org-time-stamp-format
-            (org-element-property :hour-end timestamp) 'keep-format 'custom))
-        (t--timestamp-split-range
-         timestamp (t--interpret-timestamp timestamp))))
+            (org-element-property :hour-end timestamp) 'keep-format 'custom)
+           offset)
+        (if offset (t--timestamp-org-parts timestamp offset)
+          (t--timestamp-split-range
+           timestamp (t--interpret-timestamp timestamp)))))
      ((consp fmts)
       (unless (and (stringp (car fmts)) (stringp (cdr fmts)))
         (t-error "Invalid timestamp formats: %s" fmts))
@@ -6445,7 +6527,8 @@ value."
        (if (org-element-property :hour-start timestamp)
            (cdr fmts) (car fmts))
        (if (org-element-property :hour-end timestamp)
-           (cdr fmts) (car fmts))))
+           (cdr fmts) (car fmts))
+       offset))
      (t (t-error "Invalid timestamp formats: %s" fmts)))))
 
 (defun t--check-timestamp (timestamp)
