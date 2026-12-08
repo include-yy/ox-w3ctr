@@ -8646,6 +8646,20 @@ using `signal' for WINNER when the dispatcher signals an error."
     (should (string-search "datetime=\"2024-03-01T00:59+01:00\"" html))
     (should (string-search "datetime=\"2024-03-01T01:00+01:00\"" html))))
 
+(ert-deftest t-timestamp-default-format-function-nested-ranges ()
+  "Reject a clock range inside either endpoint of a date range."
+  (dolist (raw '("<2025-03-01 Sat 09:00-11:00>--<2025-03-02>"
+                 "[2025-02-28]--[2025-03-01 14:00-16:00]"
+                 "[2025-02-28]--[2025-03-01 14:00-25:30x]"))
+    (dolist (fmts '(raw nil ("%F" . "%R")))
+      (let ((err (should-error
+                  (org-export-string-as
+                   (concat "Intro\n\n" raw) 'w3ctr t
+                   (list :html-timestamp-formats fmts))
+                  :type 'org-w3ctr-error)))
+        (should (string-search (concat "at line 3: " raw)
+                               (error-message-string err)))))))
+
 (ert-deftest t-timestamp-default-format-function-invalid-offsets ()
   "Reject invalid offsets before rendering text, even with a local endpoint."
   (cl-letf (((symbol-function 't--timestamp-parts)

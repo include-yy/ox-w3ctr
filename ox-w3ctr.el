@@ -6573,10 +6573,10 @@ of a range before formatting can normalize their fields."
   (declare (ftype (function (t) null)))
   (let* ((raw (org-element-property :raw-value timestamp))
          (invalid
-          (lambda ()
+          (lambda (&optional reason)
             (let ((line (t--node-line-number
                          timestamp (org-element-property :begin timestamp))))
-              (t-error "Invalid timestamp%s: %s"
+              (t-error "%s%s: %s" (or reason "Invalid timestamp")
                        (if line (format " at line %d" line) "") raw)))))
     (dolist (end (if (memq (org-element-property :type timestamp)
                            '(active-range inactive-range))
@@ -6591,20 +6591,22 @@ of a range before formatting can normalize their fields."
                      (or (null hour) (<= 0 hour 23))
                      (or (null minute) (<= 0 minute 59)))
           (funcall invalid))))
-    ;; Org can parse HH:MM-14:65 as a single time, dropping the
-    ;; second clock from the fields but retaining it in the source.
+    ;; Org can drop the second clock in a date-range endpoint, or parse
+    ;; a malformed standalone range such as HH:MM-14:65 as a single time.
     (when raw
       (save-match-data
-        (let ((pos 0))
-          (while (string-match
-                  (rx blank (repeat 1 2 digit) ":" (= 2 digit) "-"
-                      (group (repeat 1 2 digit)) ":" (group (= 2 digit))
-                      (or blank (any "]>")))
-                  raw pos)
-            (unless (and (< (string-to-number (match-string 1 raw)) 24)
-                         (< (string-to-number (match-string 2 raw)) 60))
-              (funcall invalid))
-            (setq pos (match-end 0))))))))
+        (let ((clock-range (rx (repeat 1 2 digit) ":" (= 2 digit) "-"
+                               (group (repeat 1 2 digit)) ":" (group (= 2 digit)))))
+          (if (eq (org-element-property :range-type timestamp) 'daterange)
+              (when (string-match-p clock-range raw)
+                (funcall invalid "Clock range inside a date range"))
+            (let ((pattern (concat (rx blank) clock-range (rx (or blank (any "]>")))))
+                  (pos 0))
+              (while (string-match pattern raw pos)
+                (unless (and (< (string-to-number (match-string 1 raw)) 24)
+                             (< (string-to-number (match-string 2 raw)) 60))
+                  (funcall invalid))
+                (setq pos (match-end 0))))))))))
 
 (defun t-timestamp-default-format-function (timestamp info)
   "Format TIMESTAMP into HTML under INFO.
@@ -6616,7 +6618,8 @@ timestamp is wrapped in one or two <time datetime=\"...\">
 elements.  Each endpoint uses the precision written in the source.
 The elements are joined by \"--\" (or an en dash when
 `:with-special-strings' is non-nil).  Signal `org-w3ctr-error' if
-either endpoint contains an invalid date or clock time.
+either endpoint contains an invalid date or clock time, or if a
+date-range endpoint contains a clock range.
 
 This is the default value of `org-w3ctr-timestamp-format-function'."
   (declare (ftype (function (t list) string))
