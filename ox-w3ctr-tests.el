@@ -8212,9 +8212,10 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l (t--pget info :html-timezone) -43200)
       ($l (t--pget info :html-export-timezone) 50400)
       ($l (it info) '(50400 . 93600)))
-    ;; Either timezone `local' yields (local . 0).
+    ;; Only a date can ignore a requested conversion from a floating source.
     (let ((info (list :html-timezone "local" :html-export-timezone "UTC+5")))
-      ($l (it info) '(local . 0)))
+      ($l (it info t) '(local . 0))
+      ($e! (it info) 'org-w3ctr-error))
     (let ((info (list :html-timezone 3600 :html-export-timezone "local")))
       ($l (it info) '(local . 0)))
     ;; Invalid or missing timezones signal `org-w3ctr-error'.
@@ -8650,6 +8651,43 @@ using `signal' for WINNER when the dispatcher signals an error."
             (should (string-search "1741466700|   utc+05:45|%UTC+05:45</time>"
                                    (export raw '("%F" . "%s|%#12Z|%%%Z")
                                            "UTC")))))
+      (set-time-zone-rule original-zone))))
+
+(ert-deftest t-timestamp-default-format-function-floating ()
+  "Keep floating clock fields across host zones and reject missing offsets."
+  (let ((original-zone (getenv "TZ"))
+        (system-time-locale "C")
+        (raw "[2025-03-09 02:30]"))
+    (unwind-protect
+        (dolist (host '("UTC0" "EST5EDT"))
+          (set-time-zone-rule host)
+          (cl-flet ((export (input formats &optional target source)
+                      (org-export-string-as
+                       input 'w3ctr t
+                       (list :html-timezone (or source "local")
+                             :html-export-timezone target
+                             :html-timestamp-formats formats))))
+            (dolist (target '(nil "local"))
+              (dolist (custom '(nil t))
+                (let ((org-display-custom-times custom)
+                      (org-timestamp-custom-formats '("[%F]" . "[%F %a %R]")))
+                  (should (string-search
+                           "datetime=\"2025-03-09T02:30\">[2025-03-09 Sun 02:30]"
+                           (export raw nil target)))))
+              (should (string-search ">02:30 %Z %s %z</time>"
+                                     (export raw '("%F" . "%R %%Z %%s %%z") target))))
+            (should (string-search "datetime=\"2025-03-09T02:30\">02:30 +0545"
+                                   (export raw '("%F" . "%R %z") "local" "+0545")))
+            (should (string-search "datetime=\"2025-03-09\">[2025-03-09]"
+                                   (export "[2025-03-09]" 'raw "UTC")))
+            (dolist (input (list raw "[2025-03-08]--[2025-03-09 02:30]"))
+              (should-error (export input 'raw "UTC") :type 'org-w3ctr-error))
+            (should-error (export "[2025-03-09]" 'raw "+2400") :type 'org-w3ctr-error)
+            (dolist (directive '("%s" "%z" "%Z" "%:z" "%::z" "%#12Z" "%%%Z"))
+              (should-error (export raw (cons "%F" directive)) :type 'org-w3ctr-error))
+            (let ((org-display-custom-times t)
+                  (org-timestamp-custom-formats '("%Z" . "%R")))
+              (should-error (export "[2025-03-09]" nil) :type 'org-w3ctr-error))))
       (set-time-zone-rule original-zone))))
 
 (ert-deftest t-timestamp ()

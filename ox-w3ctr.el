@@ -805,7 +805,7 @@ This value is used as the base time zone when interpreting timestamps
 from the file and generating datetime metadata for the export.  It
 must be a string in one of the following formats:
 
-- The keyword \"local\" for the system's local time zone.
+- The keyword \"local\" for a floating wall-clock time with no UTC offset.
 - A four-digit offset from UTC, for example, \"+0800\" or \"-0500\".
 - A UTC/GMT-based designator, for example, \"UTC\", \"UTC+8\", or
   \"GMT-5\".
@@ -828,8 +828,10 @@ datetime attribute.  A nil value uses the source zone specified by
 `org-w3ctr-timezone'.  For conversion between fixed offsets, set this
 option to a target zone in the same format as `org-w3ctr-timezone'.
 
-The visible text uses the source zone whenever its offset is explicit.
-Date-only attributes retain the source calendar date."
+A target of local keeps the source clock time and omits the offset.
+Converting a floating source time to a fixed target signals an error.
+Date-only attributes retain the source calendar date in every zone.
+The visible text always uses the source clock time."
   :group 'org-export-w3ctr
   :set (lambda (symbol value)
          (when (and value (not (t--timezone-string-p value)))
@@ -851,7 +853,9 @@ Possible values:
 
 With a fixed source offset, all regenerated text uses the source zone.
 %z gives its numeric offset and %Z gives UTC or UTC+HH:MM/UTC-HH:MM.
-The export zone controls the datetime attribute."
+With a floating source, %z, %Z and %s signal an error because the
+offset and instant are unspecified.  The export zone controls the
+datetime attribute."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Raw Org text" raw)
                  (const :tag "Org default" nil)
@@ -6218,8 +6222,8 @@ Return the transcoded string."
 
 Valid formats are UTC/GMT (optionally with an offset in -12..+14, for
 example, \"UTC\" or \"UTC+8\"), [+-]HHMM in -1200..+1400 (for example,
-\"-0500\"), or \"local\", which returns the symbol `local' (the system's
-local time zone).  Return nil if ZONE doesn't match
+\"-0500\"), or \"local\", which returns the symbol `local' (a floating
+wall-clock time).  Return nil if ZONE doesn't match
 `org-w3ctr-timezone-regex'."
   (declare (ftype (function (string) (or fixnum symbol)))
            (pure t) (important-return-value t))
@@ -6243,12 +6247,14 @@ local time zone).  Return nil if ZONE doesn't match
             ;; Bare "UTC" or "GMT".
             0))))))
 
-(defun t--resolve-timezones (info)
+(defun t--resolve-timezones (info &optional notime)
   "Resolve source and export timezones from INFO.
 
 Return a cons cell (OFFSET . DELTA), where OFFSET is the effective
 export timezone offset in seconds (or `local') and DELTA is the
-shift in seconds (export - source, or 0 when either is `local').
+shift in seconds (export - source, or 0 for a floating time).
+A floating source requires a floating target unless NOTIME is non-nil
+for a date-only attribute.
 
 String values for `:html-timezone' and `:html-export-timezone' are
 parsed via `org-w3ctr--timezone-to-offset' and cached back into
@@ -6257,7 +6263,7 @@ INFO.  Integer offsets must be whole minutes in the inclusive range
 `:html-timezone' is nil or
 either timezone is malformed (even when `:html-timezone' is
 `local')."
-  (declare (ftype (function (list) cons))
+  (declare (ftype (function (list &optional boolean) cons))
            (important-return-value t))
   (let* ((parse
           (lambda (val label)
@@ -6281,6 +6287,8 @@ either timezone is malformed (even when `:html-timezone' is
                z1))
          (eff (if (eq z1 'local) 'local z2))
          (delta (if (or (eq z1 'local) (eq eff 'local)) 0 (- eff z1))))
+    (when (and (eq z1 'local) (fixnump z2) (not notime))
+      (t-error "Cannot convert a floating source time to fixed offset %s" z2))
     (cons eff delta)))
 
 (defun t--get-datetime-format (offset &optional notime)
@@ -6309,7 +6317,7 @@ date (\"%F\") without timezone conversion.  Signal
 `org-w3ctr-error' when TIME cannot be formatted."
   (declare (ftype (function (t list &optional boolean) string))
            (important-return-value t))
-  (let* ((tz (t--resolve-timezones info))
+  (let* ((tz (t--resolve-timezones info notime))
          (fmt (t--get-datetime-format (car tz) notime)))
     (condition-case nil
         (let ((time (if notime time (time-add time (cdr tz)))))
@@ -6378,17 +6386,28 @@ inserts trailing spaces when the timestamp is followed by space."
       (t-error "Invalid timestamp start: %s" timestamp)))
 
 (defun t--timestamp-display-field (timestamp fmt end offset)
-  "Format TIMESTAMP with FMT at fixed OFFSET, using end fields if END.
+  "Format TIMESTAMP with FMT at source OFFSET, using end fields if END.
 
-OFFSET is in seconds east of UTC.  With a nil OFFSET use Org's local
-time formatting."
+OFFSET is in seconds east of UTC, or nil for a floating wall-clock
+time.  Signal `org-w3ctr-error' if FMT needs an unspecified offset."
   (declare (ftype (function (t string boolean (or null fixnum)) string))
            (important-return-value t))
-  (if (null offset)
-      (t--call-with-invalid-time-spec-handler
-       #'org-format-timestamp timestamp fmt end)
-    (let ((time (t--encode-timestamp timestamp end offset))
-          (case-fold-search nil))
+  (let ((case-fold-search nil))
+    (unless offset
+      ;; Ignore escaped percent signs.  Flags, width and modifiers can
+      ;; precede the conversion, including the colon forms of %z.
+      (let ((pos 0))
+        (while (string-match
+                (rx "%" (* (any "_^#+0-")) (* digit) (? (any "EO"))
+                    (or (seq (* ":") "z") (any "%sZ")))
+                fmt pos)
+          (unless (eq (aref fmt (1- (match-end 0))) ?%)
+            (t-error "Format %s requires a source offset for floating timestamp %s"
+                     (match-string 0 fmt) (org-element-property :raw-value timestamp)))
+          (setq pos (match-end 0))))
+      ;; UTC preserves the calendar fields even in a host's DST gap.
+      (setq offset 0))
+    (let ((time (t--encode-timestamp timestamp end offset)))
       ;; Zone abbreviations on some systems allow only three letters.
       ;; Format UTC with room reserved for the six-character offset.
       (unless (zerop offset)
@@ -6413,7 +6432,7 @@ time formatting."
   "Format TIMESTAMP with FMT into one or two strings.
 
 Use END-FMT (defaulting to FMT) for a range's end.  OFFSET is the
-source offset in seconds or nil for local time.
+source offset in seconds or nil for floating time.
 Signal `org-w3ctr-error' on an unknown timestamp type."
   (declare (ftype (function (t string &optional (or null string)
                                (or null fixnum)) list))
@@ -6428,11 +6447,12 @@ Signal `org-w3ctr-error' on an unknown timestamp type."
       (_ (t-error "Unknown timestamp type: %s" type)))))
 
 (defun t--timestamp-org-parts (timestamp offset)
-  "Render TIMESTAMP as Org syntax using fixed source OFFSET in seconds.
+  "Render TIMESTAMP as Org syntax using source OFFSET in seconds.
 
-Preserve Org's brackets, time ranges, repeaters and warning periods.
+A nil OFFSET denotes floating time.  Preserve Org's brackets, time
+ranges, repeaters and warning periods.
 Return a separate string for each endpoint of a date range."
-  (declare (ftype (function (t fixnum) list)) (important-return-value t))
+  (declare (ftype (function (t (or null fixnum)) list)) (important-return-value t))
   (let* ((inactive (memq (org-element-property :type timestamp)
                          '(inactive inactive-range)))
          (range (org-element-property :range-type timestamp))
@@ -6520,9 +6540,7 @@ value."
            (org-time-stamp-format
             (org-element-property :hour-end timestamp) 'keep-format 'custom)
            offset)
-        (if offset (t--timestamp-org-parts timestamp offset)
-          (t--timestamp-split-range
-           timestamp (t--interpret-timestamp timestamp)))))
+        (t--timestamp-org-parts timestamp offset)))
      ((consp fmts)
       (unless (and (stringp (car fmts)) (stringp (cdr fmts)))
         (t-error "Invalid timestamp formats: %s" fmts))
