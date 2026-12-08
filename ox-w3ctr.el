@@ -6229,139 +6229,127 @@ Return the transcoded string."
 ;; - :html-timestamp-format-function (`org-w3ctr-timestamp-format-function')
 
 (defun t--timezone-to-offset (zone)
-  "Convert timezone string ZONE to offset in seconds.
+  "Parse the time zone string ZONE as an offset in seconds east of UTC.
 
-Valid formats are UTC/GMT (optionally with an offset in -12..+14, for
-example, \"UTC\" or \"UTC+8\"), [+-]HHMM in -1200..+1400 (for example,
-\"-0500\"), or \"local\", which returns the symbol `local' (a floating
-wall-clock time).  Return nil if ZONE doesn't match
-`org-w3ctr-timezone-regex'."
+Use the designators accepted by `org-w3ctr-timezone', ignoring case
+and surrounding whitespace.  Return 0 for UTC, the symbol `local'
+for a floating time, or nil for an unrecognized string."
   (declare (ftype (function (string) (or fixnum symbol)))
            (pure t) (important-return-value t))
   (let ((case-fold-search t)
         (zone (t--trim zone)))
     (save-match-data
       (when (string-match t-timezone-regex zone)
-        (if (string-equal-ignore-case zone "local") 'local
-          (if-let* ((time (or (match-string 1 zone)
-                              (match-string 2 zone))))
-              (let ((len (length time))
-                    (number (string-to-number time)))
-                (cond
-                 ;; UTC/GMT[+-]xx
-                 ((<= 2 len 3) (* number 3600))
-                 ;; [+-]HHMM
-                 ((= len 5)
-                  (let ((hour (/ number 100))
-                        (minute (% number 100)))
-                    (+ (* hour 3600) (* minute 60))))))
-            ;; Bare "UTC" or "GMT".
-            0))))))
+        (cond
+         ((match-beginning 1)
+          (* 3600 (string-to-number (match-string 1 zone))))
+         ((match-beginning 2)
+          (let ((hhmm (string-to-number zone)))
+            (+ (* 3600 (/ hhmm 100))
+               (* 60 (% hhmm 100)))))
+         ((string-equal-ignore-case zone "local") 'local)
+         (t 0))))))
+
+(defun t--read-timezone (info &optional targetp)
+  "Read the source time zone from INFO, or the export zone if TARGETP.
+
+Return the offset in seconds east of UTC, `local' for a floating
+zone, or nil if the selected option is unset.  Cache the parsed
+value of a string in INFO under the same key.
+
+Signal `org-w3ctr-error' for an invalid value.  Integer offsets must
+be whole minutes from -43200 to +50400 seconds inclusive."
+  (declare (ftype (function (list &optional boolean) (or fixnum symbol)))
+           (important-return-value t))
+  (let* ((value (if targetp (t--pget info :html-export-timezone)
+                  (t--pget info :html-timezone)))
+         (parsed (and (stringp value) (t--timezone-to-offset value))))
+    (cond
+     (parsed (if targetp (t--pput info :html-export-timezone parsed)
+               (t--pput info :html-timezone parsed)))
+     ((memq value '(nil local)) value)
+     ((and (fixnump value) (<= -43200 value 50400) (zerop (% value 60))) value)
+     (t (t-error "Invalid %s format: %s"
+                 (if targetp "export timezone" "timezone") value)))))
 
 (defun t--resolve-timezones (info &optional notime)
-  "Resolve source and export timezones from INFO.
+  "Return the effective target offset and clock shift for INFO.
 
-Return a cons cell (OFFSET . DELTA), where OFFSET is the effective
-export timezone offset in seconds (or `local') and DELTA is the
-shift in seconds (export - source, or 0 for a floating time).
-A floating source requires a floating target unless NOTIME is non-nil
-for a date-only attribute.
+For fixed zones, return (OFFSET . DELTA) in seconds, where OFFSET is
+the target offset east of UTC and DELTA is target minus source.
+An unset target inherits the source.  A floating target gives (local . 0).
 
-String values for `:html-timezone' and `:html-export-timezone' are
-parsed via `org-w3ctr--timezone-to-offset' and cached back into
-INFO.  Integer offsets must be whole minutes in the inclusive range
--43200 to +50400 seconds.  Signal `org-w3ctr-error' when
-`:html-timezone' is nil or
-either timezone is malformed (even when `:html-timezone' is
-`local')."
+Signal `org-w3ctr-error' if the source is unset or either zone is
+invalid.  A floating source with a fixed target also signals this
+error, except when NOTIME is non-nil: a date-only attribute then
+uses (local . 0)."
   (declare (ftype (function (list &optional boolean) cons))
            (important-return-value t))
-  (let* ((parse
-          (lambda (val label)
-            (cond
-             ((and (fixnump val) (<= -43200 val 50400) (zerop (% val 60)))
-              val)
-             ((eq val 'local) 'local)
-             ((and (stringp val) (t--timezone-to-offset val)))
-             (t (t-error "Invalid %s format: %s" label val)))))
-         (z1-raw (or (t--pget info :html-timezone)
+  (let* ((source (or (t--read-timezone info)
                      (t-error "Invalid timezone: nil")))
-         (z1 (let ((v (funcall parse z1-raw "timezone")))
-               (when (stringp z1-raw) (t--pput info :html-timezone v))
-               v))
-         (z2-raw (t--pget info :html-export-timezone))
-         (z2 (if z2-raw
-                 (let ((v (funcall parse z2-raw "export timezone")))
-                   (when (stringp z2-raw)
-                     (t--pput info :html-export-timezone v))
-                   v)
-               z1))
-         (eff (if (eq z1 'local) 'local z2))
-         (delta (if (or (eq z1 'local) (eq eff 'local)) 0 (- eff z1))))
-    (when (and (eq z1 'local) (fixnump z2) (not notime))
-      (t-error "Cannot convert a floating source time to fixed offset %s" z2))
-    (cons eff delta)))
+         (target (or (t--read-timezone info t) source)))
+    (cond
+     ((eq target 'local) (cons 'local 0))
+     ((fixnump source) (cons target (- target source)))
+     (notime (cons 'local 0))
+     (t (t-error "Cannot convert a floating source time to fixed offset %s"
+                 target)))))
 
 (defun t--get-datetime-format (offset)
-  "Return an HTML datetime format string for OFFSET.
+  "Return a `format-time-string' format for an HTML datetime at OFFSET.
 
-OFFSET is the timezone offset in seconds, or `local'.  Return
-\"%FT%R\" for `local',
-\"%FT%RZ\" for UTC (0), or \"%FT%R[+-]HH:MM\" for a non-zero offset."
+OFFSET is `local' for a floating time or a whole-minute offset in
+seconds east of UTC.  The format is %FT%R followed by the literal
+offset suffix: empty for `local', Z for zero, or a signed offset
+such as +05:45."
   (declare (ftype (function ((or fixnum symbol)) string))
            (pure t) (important-return-value t))
   (cond
    ((eq offset 'local) "%FT%R")
-   ((= offset 0) "%FT%RZ")
-   (t (let* ((hours (/ (abs offset) 3600))
-             (minutes (/ (- (abs offset) (* hours 3600)) 60)))
+   ((zerop offset) "%FT%RZ")
+   (t (let ((minutes (/ (abs offset) 60)))
         (format "%%FT%%R%s%02d:%02d"
-                (if (plusp offset) "+" "-") hours minutes)))))
+                (if (< offset 0) "-" "+")
+                (/ minutes 60) (% minutes 60))))))
 
 (defun t--format-datetime (time info)
-  "Format UTC-encoded TIME into an HTML datetime string under INFO.
+  "Format the source clock time TIME as an HTML datetime under INFO.
 
-TIME is an Emacs time value encoded in UTC (see `encode-time').
-INFO is the info plist.  Signal `org-w3ctr-error' when TIME cannot
-be formatted."
+TIME is an Emacs time value holding the source calendar and clock
+fields encoded in UTC.  For example, noon is encoded as 12:00 UTC even when
+the source zone is +08:00.  With UTC as the target, it renders as
+04:00 with a Z suffix.  A floating target keeps the source clock time
+and omits the suffix.  The result has minute precision.
+
+Signal `org-w3ctr-error' if the zones in INFO cannot be resolved or
+TIME cannot be converted or formatted."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let* ((tz (t--resolve-timezones info))
-         (fmt (t--get-datetime-format (car tz))))
+  (pcase-let* ((`(,offset . ,delta) (t--resolve-timezones info))
+               (fmt (t--get-datetime-format offset)))
     (condition-case nil
-        (format-time-string fmt (time-add time (cdr tz)) t)
+        (format-time-string fmt (time-add time delta) t)
       (error (t-error "Invalid time value: %s" time)))))
 
-(defun t--call-with-invalid-time-spec-handler (fn timestamp &rest args)
-  "Wrap FN call with clearer error messages for invalid timestamps.
-
-Call FN with TIMESTAMP and ARGS.  If FN signals an error with the
-message \"Invalid time specification\", re-signal as `org-w3ctr-error'
-with the raw value of TIMESTAMP.  Other errors are re-signaled as-is."
-  (declare (ftype (function (function t &rest t) t))
-           (important-return-value t))
-  (condition-case e
-      (apply fn timestamp args)
-    (error
-     (if (equal e '(error "Invalid time specification"))
-         (t-error "Invalid timestamp: %s"
-                  (org-element-property :raw-value timestamp))
-       (signal e)))))
-
 (defun t--encode-timestamp (timestamp end zone)
-  "Encode TIMESTAMP's start fields in ZONE, or its end fields if END."
+  "Encode TIMESTAMP's start fields in ZONE, or its end fields if END.
+
+Signal `org-w3ctr-error' when Emacs rejects the encoded time."
   (declare (ftype (function (t boolean t) t)) (important-return-value t))
   (let ((props (if end
                    '(:minute-end :hour-end :day-end :month-end :year-end)
                  '(:minute-start :hour-start :day-start :month-start
                                  :year-start))))
-    (t--call-with-invalid-time-spec-handler
-     (lambda (ts)
-       (encode-time
-        (append '(0) (mapcar (lambda (p) (or (org-element-property p ts) 0))
-                             props)
-                (list nil -1 zone))))
-     timestamp)))
+    (condition-case e
+        (encode-time
+         (append '(0) (mapcar (lambda (p) (or (org-element-property p timestamp) 0))
+                              props)
+                 (list nil -1 zone)))
+      (error
+       (if (equal e '(error "Invalid time specification"))
+           (t-error "Invalid timestamp: %s"
+                    (org-element-property :raw-value timestamp))
+         (signal e))))))
 
 (defun t--format-ts-datetime (timestamp info &optional end)
   "Format TIMESTAMP to its datetime attribute string.
@@ -6379,21 +6367,6 @@ suitable for an HTML <time> datetime attribute."
             (org-element-property (if end :year-end :year-start) timestamp)
             (org-element-property (if end :month-end :month-start) timestamp)
             (org-element-property (if end :day-end :day-start) timestamp))))
-
-(defun t--interpret-timestamp (timestamp)
-  "Interpret an Org TIMESTAMP object with improved error reporting.
-
-This function calls `org-element-timestamp-interpreter' on TIMESTAMP,
-and provides a clearer error message if the timestamp is invalid or out
-of range.
-
-It is also possible to use `org-element-interpret-data' directly, but it
-inserts trailing spaces when the timestamp is followed by space."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (or (t--call-with-invalid-time-spec-handler
-       #'org-element-timestamp-interpreter timestamp :nothing)
-      (t-error "Invalid timestamp start: %s" timestamp)))
 
 (defun t--timestamp-display-field (timestamp fmt end offset)
   "Format TIMESTAMP with FMT at source OFFSET, using end fields if END.
@@ -6618,7 +6591,7 @@ of a range before formatting can normalize their fields."
 
 A `diary' timestamp is exported as plain text without a <time>
 wrapper (using `:raw-value' when `:html-timestamp-formats' is
-`raw', else `org-w3ctr--interpret-timestamp').  Any other
+`raw', else `org-element-timestamp-interpreter').  Any other
 timestamp is wrapped in one or two <time datetime=\"...\">
 elements.  Each endpoint uses the precision written in the source.
 The elements are joined by \"--\" (or an en dash when
@@ -6635,7 +6608,7 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
                    (lambda (text) (t-plain-text text info)))))
     (if (eq (org-element-property :type timestamp) 'diary)
         (funcall render (if raw (or (org-element-property :raw-value timestamp) "")
-                          (t--interpret-timestamp timestamp)))
+                          (org-element-timestamp-interpreter timestamp :nothing)))
       (t--check-timestamp timestamp)
       ;; Org can fill a date-only end with the starting clock time.
       ;; Consult the endpoint itself before choosing its attribute and
