@@ -8540,6 +8540,29 @@ using `signal' for WINNER when the dispatcher signals an error."
            '(:html-timestamp-formats nil))
           "&lt;%%(diary-float t 4 2) 22:00&gt;"))))
 
+(ert-deftest t-timestamp-default-format-function-raw-text ()
+  "Escape raw timestamp text and typeset the range separator independently."
+  (dolist (special '(nil t))
+    (let ((html (org-export-string-as
+                 (concat "<2025-05-01 Thu --2d>--<2025-05-03 A&B...>\n\n"
+                         "<%%(diary-entry \"A&B... --2d\")>")
+                 'w3ctr t (list :html-timestamp-formats 'raw
+                                :with-special-strings special
+                                :with-smart-quotes t))))
+      (should (string-search
+               (concat "<time datetime=\"2025-05-01\">&lt;2025-05-01 Thu --2d&gt;"
+                       "</time>" (if special "&#x2013;" "--")
+                       "<time datetime=\"2025-05-03\">&lt;2025-05-03 A&amp;B...&gt;"
+                       "</time>")
+               html))
+      (should (string-search "<p>&lt;%%(diary-entry \"A&amp;B... --2d\")&gt;</p>"
+                             html))))
+  (should (string-search
+           "&#x2026;</time>"
+           (org-export-string-as "[2025-05-01]" 'w3ctr t
+                                 '( :html-timestamp-formats ("%F..." . "%R")
+                                    :with-special-strings t)))))
+
 (ert-deftest t-timestamp-default-format-function-invalid-dates ()
   "Reject impossible dates and clock times before formatting either endpoint."
   (dolist (raw '("[2025-02-29]" "[2025-04-31]" "[2025-00-01]"

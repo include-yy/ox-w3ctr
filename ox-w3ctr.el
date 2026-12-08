@@ -842,7 +842,8 @@ Date-only attributes retain the source calendar date."
   "Control how timestamp text is formatted inside <time> elements.
 
 Possible values:
-- `raw': Keep the timestamp's `:raw-value' string as written in Org.
+- `raw': Apply only HTML text escaping to each endpoint or diary entry.
+  The separator between two <time> elements follows `:with-special-strings'.
 - nil: Use Org timestamp syntax, or `org-timestamp-custom-formats'
   when `org-display-custom-times' is non-nil.
 - (DATE . DATE-TIME): A cons cell of `format-time-string' format strings
@@ -6588,22 +6589,22 @@ either endpoint contains an invalid date or clock time.
 This is the default value of `org-w3ctr-timestamp-format-function'."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (if (eq (org-element-property :type timestamp) 'diary)
-      (t-plain-text
-       (if (eq (t--pget info :html-timestamp-formats) 'raw)
-           (or (org-element-property :raw-value timestamp) "")
-         (t--interpret-timestamp timestamp))
-       info)
-    (t--check-timestamp timestamp)
-    ;; Formatting the first attribute validates and caches both timezones
-    ;; before the display formatter uses the source offset.
-    (let* ((start (t--format-ts-datetime timestamp info))
-           (parts (t--timestamp-parts timestamp info)))
-      (concat "<time" start ">" (t-plain-text (car parts) info) "</time>"
-              (when (cdr parts)
-                (concat (if (t--pget info :with-special-strings) "&#x2013;" "--")
-                        "<time" (t--format-ts-datetime timestamp info t) ">"
-                        (t-plain-text (cadr parts) info) "</time>"))))))
+  (let* ((raw (eq (t--pget info :html-timestamp-formats) 'raw))
+         (render (if raw #'t--encode-plain-text
+                   (lambda (text) (t-plain-text text info)))))
+    (if (eq (org-element-property :type timestamp) 'diary)
+        (funcall render (if raw (or (org-element-property :raw-value timestamp) "")
+                          (t--interpret-timestamp timestamp)))
+      (t--check-timestamp timestamp)
+      ;; Formatting the first attribute validates and caches both timezones
+      ;; before the display formatter uses the source offset.
+      (let* ((start (t--format-ts-datetime timestamp info))
+             (parts (t--timestamp-parts timestamp info)))
+        (concat "<time" start ">" (funcall render (car parts)) "</time>"
+                (when (cdr parts)
+                  (concat (if (t--pget info :with-special-strings) "&#x2013;" "--")
+                          "<time" (t--format-ts-datetime timestamp info t) ">"
+                          (funcall render (cadr parts)) "</time>")))))))
 
 (defun t-timestamp (timestamp _contents info)
   "Transcode a TIMESTAMP object from Org to HTML.
