@@ -6251,7 +6251,9 @@ shift in seconds (export - source, or 0 when either is `local').
 
 String values for `:html-timezone' and `:html-export-timezone' are
 parsed via `org-w3ctr--timezone-to-offset' and cached back into
-INFO.  Signal `org-w3ctr-error' when `:html-timezone' is nil or
+INFO.  Integer offsets must be whole minutes in the inclusive range
+-43200 to +50400 seconds.  Signal `org-w3ctr-error' when
+`:html-timezone' is nil or
 either timezone is malformed (even when `:html-timezone' is
 `local')."
   (declare (ftype (function (list) cons))
@@ -6259,7 +6261,8 @@ either timezone is malformed (even when `:html-timezone' is
   (let* ((parse
           (lambda (val label)
             (cond
-             ((fixnump val) val)
+             ((and (fixnump val) (<= -43200 val 50400) (zerop (% val 60)))
+              val)
              ((eq val 'local) 'local)
              ((and (stringp val) (t--timezone-to-offset val)))
              (t (t-error "Invalid %s format: %s" label val)))))
@@ -6592,16 +6595,15 @@ This is the default value of `org-w3ctr-timestamp-format-function'."
          (t--interpret-timestamp timestamp))
        info)
     (t--check-timestamp timestamp)
-    (pcase (t--timestamp-parts timestamp info)
-      (`(,s1)
-       (concat "<time" (t--format-ts-datetime timestamp info) ">"
-               (t-plain-text s1 info) "</time>"))
-      (`(,s1 ,s2)
-       (concat "<time" (t--format-ts-datetime timestamp info) ">"
-               (t-plain-text s1 info) "</time>"
-               (if (t--pget info :with-special-strings) "&#x2013;" "--")
-               "<time" (t--format-ts-datetime timestamp info t) ">"
-               (t-plain-text s2 info) "</time>")))))
+    ;; Formatting the first attribute validates and caches both timezones
+    ;; before the display formatter uses the source offset.
+    (let* ((start (t--format-ts-datetime timestamp info))
+           (parts (t--timestamp-parts timestamp info)))
+      (concat "<time" start ">" (t-plain-text (car parts) info) "</time>"
+              (when (cdr parts)
+                (concat (if (t--pget info :with-special-strings) "&#x2013;" "--")
+                        "<time" (t--format-ts-datetime timestamp info t) ">"
+                        (t-plain-text (cadr parts) info) "</time>"))))))
 
 (defun t-timestamp (timestamp _contents info)
   "Transcode a TIMESTAMP object from Org to HTML.

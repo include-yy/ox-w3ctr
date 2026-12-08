@@ -8207,6 +8207,11 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l (it info) '(-18000 . -46800)))
     (let ((info (list :html-timezone 28800 :html-export-timezone 0)))
       ($l (it info) '(0 . -28800)))
+    (let ((info (list :html-timezone "-1200" :html-export-timezone "+1400")))
+      ($l (it info) '(50400 . 93600))
+      ($l (t--pget info :html-timezone) -43200)
+      ($l (t--pget info :html-export-timezone) 50400)
+      ($l (it info) '(50400 . 93600)))
     ;; Either timezone `local' yields (local . 0).
     (let ((info (list :html-timezone "local" :html-export-timezone "UTC+5")))
       ($l (it info) '(local . 0)))
@@ -8214,11 +8219,11 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($l (it info) '(local . 0)))
     ;; Invalid or missing timezones signal `org-w3ctr-error'.
     ($e!l (it nil) '(org-w3ctr-error "Invalid timezone: nil"))
-    (dolist (bad '("Invalid" t :foo (1)))
+    (dolist (bad '("Invalid" t :foo (1) 30 -90 -43260 50460 86400 999999))
       ($e!l (it (list :html-timezone bad))
             (list 'org-w3ctr-error
                   (format "Invalid timezone format: %s" bad))))
-    (dolist (bad '("Invalid" t :foo (1)))
+    (dolist (bad '("Invalid" t :foo (1) 30 -90 -43260 50460 86400 999999))
       ($e!l (it (list :html-timezone 0 :html-export-timezone bad))
             (list 'org-w3ctr-error
                   (format "Invalid export timezone format: %s" bad))))
@@ -8557,6 +8562,21 @@ using `signal' for WINNER when the dispatcher signals an error."
                '(:html-timezone "UTC" :html-export-timezone "+0100"))))
     (should (string-search "datetime=\"2024-03-01T00:59+01:00\"" html))
     (should (string-search "datetime=\"2024-03-01T01:00+01:00\"" html))))
+
+(ert-deftest t-timestamp-default-format-function-invalid-offsets ()
+  "Reject invalid offsets before rendering text, even with a local endpoint."
+  (cl-letf (((symbol-function 't--timestamp-parts)
+             (lambda (&rest _) (ert-fail "Rendered text before validation"))))
+    (dolist (zones '(("local" 50460 "Invalid export timezone format: 50460")
+                     (-90 "local" "Invalid timezone format: -90")))
+      (let ((err (should-error
+                  (org-export-string-as
+                   "[2025-06-01 12:00]" 'w3ctr t
+                   (list :html-timezone (car zones)
+                         :html-export-timezone (cadr zones)
+                         :html-timestamp-formats '("%F" . "%R %Z")))
+                  :type 'org-w3ctr-error)))
+        (should (equal (cadr err) (nth 2 zones)))))))
 
 (ert-deftest t-timestamp-default-format-function-fixed-source ()
   "Regenerate text in the source offset across host zones and DST gaps."
