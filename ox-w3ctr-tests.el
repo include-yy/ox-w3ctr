@@ -9233,17 +9233,16 @@ using `signal' for WINNER when the dispatcher signals an error."
     ;; The href is the defining block's id, the text is the label.
     ($l (t--link-coderef "sc" nil info)
         "<a href=\"#ex\" class=\"coderef\">sc</a>")
-    ;; DESC replaces "(sc)" with the label ...
+    ;; Preserve explicit descriptions, including literal parentheses.
     ($l (t--link-coderef "sc" "line (sc)" info)
-        "<a href=\"#ex\" class=\"coderef\">line sc</a>")
-    ;; ... and is used as is when it does not mention it.
+        "<a href=\"#ex\" class=\"coderef\">line (sc)</a>")
     ($l (t--link-coderef "sc" "line 3" info)
         "<a href=\"#ex\" class=\"coderef\">line 3</a>")
     ;; Literal `%' in DESC is not interpreted as a format specifier.
     ($l (t--link-coderef "sc" "100% done" info)
         "<a href=\"#ex\" class=\"coderef\">100% done</a>")
     ($l (t--link-coderef "sc" "100% (sc)" info)
-        "<a href=\"#ex\" class=\"coderef\">100% sc</a>")
+        "<a href=\"#ex\" class=\"coderef\">100% (sc)</a>")
     ($l (t--link-coderef "sc" "use %s" info)
         "<a href=\"#ex\" class=\"coderef\">use %s</a>"))
   ;; An explicit valid id on the defining block is used as the target.
@@ -9381,8 +9380,9 @@ using `signal' for WINNER when the dispatcher signals an error."
              "See [[(sc)]].")
         "<a href=\"#ex\" class=\"coderef\">sc</a>")
        (,($c "#+name: ex\n#+begin_example\nx (ref:sc)\n#+end_example\n\n"
-             "See [[(sc)][line (sc)]].")
-        "<a href=\"#ex\" class=\"coderef\">line sc</a>")
+             "See [[(sc)][@@html:<span title=\"(sc)\">@@line (sc)@@html:</span>@@]].")
+        ,($c "<a href=\"#ex\" class=\"coderef\">"
+             "<span title=\"(sc)\">line (sc)</span></a>"))
        ;; A source block is a target too.
        (,($c "#+name: ex\n#+begin_src text\nx (ref:sc)\n#+end_src\n\n"
              "See [[(sc)]].")

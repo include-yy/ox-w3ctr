@@ -7087,9 +7087,9 @@ DESC is the link description, or nil.  INFO is the info plist."
 LABEL is the reference name, DESC the link description or nil, and
 INFO the info plist.  LINK supplies the source position for errors.
 The href is the id of the block that defines
-`(ref:LABEL)', so every label in one block shares a target.  The
-link text is LABEL, or DESC with its first `(LABEL)' replaced by
-LABEL.  Signal `org-w3ctr-error' when LABEL has invalid syntax, or when
+`(ref:LABEL)', so every label in one block shares a target.
+Use DESC verbatim as the link text, or LABEL when DESC is nil.
+Signal `org-w3ctr-error' when LABEL has invalid syntax, or when
 no block defines it."
   (declare (ftype (function (string (or null string) list &optional t) string))
            (important-return-value t))
@@ -7103,17 +7103,9 @@ no block defines it."
                     (t-error "Code reference %s%s is in a block with no id%s"
                              label (t--coderef-where link)
                              (if (string-empty-p where) ""
-                               (concat " (block" where ")"))))))
-          (text (if (not desc) label
-                  (let* ((needle (concat "(" label ")"))
-                         (pos (string-search needle desc)))
-                    (if pos
-                        (concat (substring desc 0 pos)
-                                label
-                                (substring desc (+ pos (length needle))))
-                      desc)))))
+                               (concat " (block" where ")")))))))
       (format "<a href=\"#%s\" class=\"coderef\">%s</a>"
-              (url-hexify-string id) text))))
+              (url-hexify-string id) (or desc label)))))
 
 (defun t--link-external (path desc)
   "Transcode an external or file link with URL PATH and description DESC.
