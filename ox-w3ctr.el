@@ -766,24 +766,20 @@ missing entry also emits the text without a tag."
 
 ;;;; Timestamp
 (defconst t-timezone-regex
-  (rx string-start
-      (or "local"
-          (seq (or "UTC" "GMT")
-               (? (group
-                   (or (seq "+" (or (seq (? "0") num)
-                                    (seq "1" (any (?0 . ?4)))))
-                       (seq "-" (or (seq (? "0") num)
-                                    (seq "1" (any (?0 . ?2)))))))))
-          (group
-           (or (seq "+" (or (seq (or (seq "0" num)
-                                     (seq "1" (any (?0 . ?3))))
-                                 (any (?0 . ?5)) num)
-                            "1400"))
-               (seq "-" (or (seq (or (seq "0" num)
-                                     (seq "1" (any (?0 . ?1))))
-                                 (any (?0 . ?5)) num)
-                            "1200")))))
-      string-end)
+  (rx-let ((hour (last)
+                 (or (seq (? "0") digit) (seq "1" last)))
+           (hhmm (last limit)
+                 (or (seq (or (seq "0" digit) (seq "1" last))
+                          (in "0-5") digit)
+                     limit)))
+    (rx string-start
+        (or "local"
+            (seq (or "UTC" "GMT")
+                 (? (group (or (seq "+" (hour (in "0-4")))
+                               (seq "-" (hour (in "0-2")))))))
+            (group (or (seq "+" (hhmm (in "0-3") "1400"))
+                       (seq "-" (hhmm (in "0-1") "1200")))))
+        string-end))
   "Regular expression for matching supported time zone designators.")
 
 (defun t--timezone-string-p (value)
@@ -799,19 +795,20 @@ case-insensitive against `org-w3ctr-timezone-regex'."
        t))
 
 (defcustom t-timezone "local"
-  "Specify the assumed time zone for timestamps in the source Org file.
+  "Specify the source time zone for Org timestamps.
 
-This value is used as the base time zone when interpreting timestamps
-from the file and generating datetime metadata for the export.  It
-must be a string in one of the following formats:
+The default, \"local\", treats each clock time as floating: it has no
+UTC offset and is independent of the machine running the export.
 
-- The keyword \"local\" for a floating wall-clock time with no UTC offset.
-- A four-digit offset from UTC, for example, \"+0800\" or \"-0500\".
-- A UTC/GMT-based designator, for example, \"UTC\", \"UTC+8\", or
-  \"GMT-5\".
+For a fixed offset, use one of these forms:
+- \"UTC\" or \"GMT\" for zero offset.
+- \"UTC\" or \"GMT\" followed by a signed whole hour, such as \"UTC+8\".
+- A signed four-digit offset, such as \"+0545\" or \"-0330\".
 
-For more details on numeric offset formats, see IETF RFC 2822
-\(URL `https://datatracker.ietf.org/doc/html/rfc2822')."
+Fixed offsets range from -12:00 to +14:00 inclusive.  Matching
+ignores case and surrounding whitespace.
+
+Set this per document with, for example, #+HTML_TIMEZONE: +0545."
   :group 'org-export-w3ctr
   :set (lambda (symbol value)
          (unless (t--timezone-string-p value)
@@ -821,17 +818,18 @@ For more details on numeric offset formats, see IETF RFC 2822
   :safe #'t--timezone-string-p)
 
 (defcustom t-export-timezone nil
-  "Specify the target time zone for timestamps in the exported file.
+  "Specify the target time zone for HTML datetime attributes.
 
-With the default timestamp formatter, this option controls the HTML
-datetime attribute.  A nil value uses the source zone specified by
-`org-w3ctr-timezone'.  For conversion between fixed offsets, set this
-option to a target zone in the same format as `org-w3ctr-timezone'.
+The default timestamp formatter handles this option as follows:
+- nil (the default): keep the source clock time and its offset, if any.
+- \"local\": keep the source clock time and omit the offset.
+- A fixed offset accepted by `org-w3ctr-timezone': convert to that
+  offset.  A clock time with a floating source signals `org-w3ctr-error'.
 
-A target of local keeps the source clock time and omits the offset.
-Converting a floating source time to a fixed target signals an error.
-Date-only attributes retain the source calendar date in every zone.
-The visible text always uses the source clock time."
+Date-only attributes keep the source calendar date.  The visible
+timestamp text uses the source clock time.
+
+Set this per document with, for example, #+HTML_EXPORT_TIMEZONE: UTC."
   :group 'org-export-w3ctr
   :set (lambda (symbol value)
          (when (and value (not (t--timezone-string-p value)))
@@ -847,22 +845,25 @@ The visible text always uses the source clock time."
       (and (consp value) (stringp (car value)) (stringp (cdr value)))))
 
 (defcustom t-timestamp-formats 'raw
-  "Control how timestamp text is formatted inside <time> elements.
+  "Control the visible text produced by the default timestamp formatter.
 
-Possible values:
-- `raw': Apply only HTML text escaping to each endpoint or diary entry.
-  The separator between two <time> elements follows `:with-special-strings'.
-- nil: Use Org timestamp syntax, or `org-timestamp-custom-formats'
-  when `org-display-custom-times' is non-nil.
-- (DATE . DATE-TIME): A cons cell of `format-time-string' format strings
-  with literal brackets only when the format includes them.  Diary
-  entries use Org syntax with this setting.
+- `raw' (the default): preserve the source text of each endpoint or
+  diary timestamp, applying only HTML text escaping.
+- nil: use Org timestamp syntax.  When `org-display-custom-times' is
+  non-nil, use `org-timestamp-custom-formats' for non-diary timestamps.
+- (DATE . DATE-TIME): use these `format-time-string' formats for
+  date-only and timed endpoints, respectively.  Each endpoint of a
+  range uses its own format.  Include any desired brackets in the
+  format strings.
 
-With a fixed source offset, all regenerated text uses the source zone.
-%z gives its numeric offset and %Z gives UTC or UTC+HH:MM/UTC-HH:MM.
-With a floating source, %z, %Z and %s signal an error because the
-offset and instant are unspecified.  The export zone controls the
-datetime attribute."
+Diary timestamps use Org syntax in both non-raw modes.  When a range
+produces two <time> elements, `:with-special-strings' controls the
+separator between them.
+
+Formatted text uses the source time zone.  For a fixed offset, %z
+gives the numeric offset and %Z gives UTC, UTC+HH:MM or UTC-HH:MM.
+For a floating time, %z, %Z and %s signal `org-w3ctr-error'.
+The datetime attribute follows `org-w3ctr-export-timezone'."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Raw Org text" raw)
                  (const :tag "Org default" nil)
@@ -871,13 +872,18 @@ datetime attribute."
   :safe #'t--timestamp-formats-p)
 
 (defcustom t-timestamp-format-function #'t-timestamp-default-format-function
-  "Function used to format Org timestamps into HTML.
+  "Specify the function that renders an Org timestamp as HTML.
 
-The function is called with two arguments: a TIMESTAMP object and
-an INFO plist, and must return a string.  The default,
-`org-w3ctr-timestamp-default-format-function', wraps timestamps
-in <time datetime=\"...\"> elements (leaving diary timestamps as
-plain text)."
+The function receives two arguments, the parsed TIMESTAMP object and
+the export INFO plist.  Its return value is used directly as HTML.
+Return a string, including an empty string to omit the timestamp.
+A non-string result signals `org-w3ctr-error'.
+
+The default, `org-w3ctr-timestamp-default-format-function', uses
+`org-w3ctr-timestamp-formats' for the visible text.  It emits one or
+two <time> elements for ordinary timestamps and renders diary
+timestamps as text.  A custom function can call the default formatter
+for any timestamps it wants to handle in the usual way."
   :group 'org-export-w3ctr
   :type 'function)
 
