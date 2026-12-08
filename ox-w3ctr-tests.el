@@ -8181,7 +8181,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($n (it "+0860"))
     ;; Does not clobber the caller's match data.
     (string-match "\\(foo\\)" "foo")
-    ($l (it "UTC+8") 28800)
+    ($l (it "  UTC+8  ") 28800)
     ($l (match-string 1 "foo") "foo")))
 
 (ert-deftest t--resolve-timezones ()

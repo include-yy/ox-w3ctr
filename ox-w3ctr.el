@@ -1827,12 +1827,11 @@ returns nil."
     (_ nil)))
 
 (defsubst t--trim (s)
-  "Remove whitespace from the beginning and end of string S."
+  "Trim leading and trailing whitespace from S, preserving match data.
+Whitespace here means spaces, tabs, newlines and carriage returns."
   (declare (ftype (function (string) string))
            (pure t) (important-return-value t))
-  (replace-regexp-in-string
-   "\\`[ \t\n\r]+" ""
-   (replace-regexp-in-string "[ \t\n\r]+\\'" "" s)))
+  (save-match-data (string-trim s)))
 
 (defsubst t--nw-trim (s)
   "Trim S only if it is a non-empty, non-whitespace string.
@@ -5632,7 +5631,7 @@ evaluated.  Signal `org-w3ctr-error' (with ELEMENT's line when
 available) otherwise."
   (declare (ftype (function (t t) t))
            (important-return-value t))
-  (let* ((text (and (stringp value) (string-trim value)))
+  (let* ((text (and (stringp value) (t--trim value)))
          (read (and text (not (string-empty-p text))
                     (ignore-errors (read-from-string text)))))
     (unless (and read (= (cdr read) (length text)))
