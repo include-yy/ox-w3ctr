@@ -8808,7 +8808,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (t--sole-image-link-p (objs "  [[file:a.png]] \t") img-p))
       ;; Non-blank text, another object, zero links, two links, or a
       ;; non-image link all fail.
-      ($n (t--sole-image-link-p (objs "x [[file:a.png]]") img-p))
+      ($n (t--sole-image-link-p (objs "[[file:a.png]] trailing text") img-p))
       ($n (t--sole-image-link-p (objs "*b* [[file:a.png]]") img-p))
       ($n (t--sole-image-link-p
            (objs "text [[file:a.png]]")
@@ -8861,26 +8861,25 @@ using `signal' for WINNER when the dispatcher signals an error."
       (org-mode)
       (insert "[[file:a.png]]\n\ntext [[file:b.png]]\n\n"
               "[[https://example.com][file:c.png]]\n")
-      (let* ((tree (org-element-parse-buffer))
-             (_ (t--expand-image-links tree info))
-             (ps (org-element-map tree 'paragraph #'identity))
-             (ls (org-element-map tree 'link #'identity nil nil 'link))
-             (inner (car (org-element-contents (nth 2 ls)))))
+      (let* ((tree (t--expand-image-links (org-element-parse-buffer) info))
+             (paragraphs (org-element-map tree 'paragraph #'identity))
+             (outer-links (org-element-map tree 'link #'identity nil nil 'link))
+             (inner (car (org-element-contents (nth 2 outer-links)))))
         ;; Both the paragraph and its sole link qualify.
-        ($s (t-standalone-image-p (nth 0 ps) info))
-        ($s (t-standalone-image-p (nth 0 ls) info))
-        ($n (t-standalone-image-p (nth 1 ps) info))
-        ($n (t-standalone-image-p (nth 1 ls) info))
+        ($s (t-standalone-image-p (nth 0 paragraphs) info))
+        ($s (t-standalone-image-p (nth 0 outer-links) info))
+        ($n (t-standalone-image-p (nth 1 paragraphs) info))
+        ($n (t-standalone-image-p (nth 1 outer-links) info))
         ;; Clickable image: paragraph and outer link qualify, inner does not.
-        ($s (t-standalone-image-p (nth 2 ps) info))
-        ($s (t-standalone-image-p (nth 2 ls) info))
+        ($s (t-standalone-image-p (nth 2 paragraphs) info))
+        ($s (t-standalone-image-p (nth 2 outer-links) info))
         ($n (t-standalone-image-p inner info))
         ;; PREDICATE receives the containing paragraph and gates the result.
-        ($s (t-standalone-image-p (nth 0 ls) info
-                                  (lambda (p) (eq p (nth 0 ps)))))
-        ($n (t-standalone-image-p (nth 0 ls) info #'ignore))
+        ($s (t-standalone-image-p (nth 0 outer-links) info
+                                  (lambda (p) (eq p (nth 0 paragraphs)))))
+        ($n (t-standalone-image-p (nth 0 outer-links) info #'ignore))
         ;; Disabled `:html-inline-images' turns standalone detection off.
-        ($n (t-standalone-image-p (nth 0 ps)
+        ($n (t-standalone-image-p (nth 0 paragraphs)
                                   (cons :html-inline-images (cons nil info))))
         ;; Non-paragraph/link elements return nil.
         ($n (t-standalone-image-p tree info))))))
@@ -9050,6 +9049,7 @@ using `signal' for WINNER when the dispatcher signals an error."
         "other.html#cid")
     (dolist (example '(("a#b.org" . "a%23b.html")
                        ("a%20b.org" . "a%2520b.html")
+                       ("note:part.org" . "note%3Apart.html")
                        ("a#b.org::#target" . "a%23b.html#target")
                        ("//server/share/a#b.org"
                         . "file://server/share/a%23b.html")))
@@ -9063,15 +9063,18 @@ using `signal' for WINNER when the dispatcher signals an error."
            'org-w3ctr-error))
     ;; Custom `:html-external-link-function' receives all five arguments.
     (let* ((seen nil)
+           (seen-info nil)
            (custom (list :html-link-org-files-as-html t
                          :html-extension "html"
                          :html-external-link-function
-                         (lambda (type raw path opt _info)
-                           (setq seen (list type raw path opt))
+                         (lambda (type raw path opt callback-info)
+                           (setq seen (list type raw path opt)
+                                 seen-info callback-info)
                            (concat path "#resolved")))))
       ($l (t--link-path (t-get-element "[[file:a#b.org::*heading]]" 'link)
                         custom)
           "a%23b.html#resolved")
+      ($q seen-info custom)
       ($l seen '(file "a#b.org" "a%23b.html" "*heading"))))
   ;; Non-file links get their protocol prefix and URL encoding.
   ($l (t--link-path (t-get-element "[[https://example.com/a b]]" 'link) nil)
@@ -9104,7 +9107,7 @@ using `signal' for WINNER when the dispatcher signals an error."
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n"
                   "[[#h][go]]")
               'w3ctr t '(:section-numbers t))))
-    ($s (string-match-p "<a href=\"#h\">go</a>" out)))
+    ($s (string-search "<a href=\"#h\">go</a>" out)))
   ;; Missing or blank descriptions signal `org-w3ctr-error'.
   ($e!l (org-export-string-as
          "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n[[#h]]"
@@ -9128,16 +9131,12 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr--link-target'."
   ;; An explicit id attribute on the target wins over #+name: so the
   ;; link href matches the emitted element id.
-  (let ((out (org-export-string-as
-              "[[t][go]]\n\n#+name: t\n#+attr__: (id custom)\n: 1"
-              'w3ctr t)))
-    ($s (string-match-p "<a href=\"#custom\">go</a>" out))
-    ($s (string-match-p "<pre id=\"custom\">\n1\n</pre>" out)))
-  (let ((out (org-export-string-as
-              "[[t][go]]\n\n#+name: t\n#+attr_html: :id custom\n: 1"
-              'w3ctr t)))
-    ($s (string-match-p "<a href=\"#custom\">go</a>" out))
-    ($s (string-match-p "<pre id=\"custom\">\n1\n</pre>" out)))
+  (dolist (attrs '("#+attr__: (id custom)" "#+attr_html: :id custom"))
+    (let ((out (org-export-string-as
+                (concat "[[t][go]]\n\n#+name: t\n" attrs "\n: 1")
+                'w3ctr t)))
+      ($s (string-search "<a href=\"#custom\">go</a>" out))
+      ($s (string-search "<pre id=\"custom\">\n1\n</pre>" out))))
   ;; Linking to a target that emits no id signals `org-w3ctr-error'.
   ($e!l (org-export-string-as
          "[[x]]\n\n#+name: x\n#+begin_export html\n<p>hi</p>\n#+end_export"
@@ -9209,15 +9208,18 @@ using `signal' for WINNER when the dispatcher signals an error."
          'org-w3ctr-error)
     ;; The custom resolver receives both the literal file name and its URL.
     (let* ((seen nil)
+           (seen-info nil)
            (info (list :html-link-org-files-as-html t
                        :html-extension "html"
                        :id-alist '(("xyz" . "a#b.org"))
                        :html-external-link-function
-                       (lambda (type raw path opt _info)
-                         (setq seen (list type raw path opt))
+                       (lambda (type raw path opt callback-info)
+                         (setq seen (list type raw path opt)
+                               seen-info callback-info)
                          (concat path "#target")))))
       ($l (t--link-dispatch link "desc" info)
           "<a href=\"a%23b.html#target\">desc</a>")
+      ($q seen-info info)
       ($l seen '(id "a#b.org" "a%23b.html" "xyz"))
       ($l (t--link-dispatch link nil info)
           "<a href=\"a%23b.html#target\">a#b.org</a>")))
@@ -9251,24 +9253,15 @@ using `signal' for WINNER when the dispatcher signals an error."
     ;; The href is the defining block's id, the text is the label.
     ($l (t--link-coderef "sc" nil info)
         "<a href=\"#ex\" class=\"coderef\">sc</a>")
-    ;; Preserve explicit descriptions, including literal parentheses.
-    ($l (t--link-coderef "sc" "line (sc)" info)
-        "<a href=\"#ex\" class=\"coderef\">line (sc)</a>")
-    ($l (t--link-coderef "sc" "line 3" info)
-        "<a href=\"#ex\" class=\"coderef\">line 3</a>")
-    ;; Literal `%' in DESC is not interpreted as a format specifier.
-    ($l (t--link-coderef "sc" "100% done" info)
-        "<a href=\"#ex\" class=\"coderef\">100% done</a>")
-    ($l (t--link-coderef "sc" "100% (sc)" info)
-        "<a href=\"#ex\" class=\"coderef\">100% (sc)</a>")
-    ($l (t--link-coderef "sc" "use %s" info)
-        "<a href=\"#ex\" class=\"coderef\">use %s</a>"))
+    ;; Percent signs and the parenthesized label are literal text.
+    ($l (t--link-coderef "sc" "100% of %s (sc)" info)
+        "<a href=\"#ex\" class=\"coderef\">100% of %s (sc)</a>"))
   ;; An explicit valid id on the defining block is used as the target.
   (let ((out (org-export-string-as
               ($c "#+attr__: (id custom-ex)\n#+begin_example\nx (ref:sc)\n"
                   "#+end_example\n\nSee [[(sc)]].")
               'w3ctr t)))
-    ($s (string-match-p
+    ($s (string-search
          "<a href=\"#custom-ex\" class=\"coderef\">sc</a>" out)))
   ;; Explicit IDs with percent signs survive decoding in #href links.
   (let ((out (org-export-string-as
@@ -9345,8 +9338,7 @@ using `signal' for WINNER when the dispatcher signals an error."
     (with-temp-buffer
       (org-mode)
       (insert "#+attr_html: :width 4\n[[https://example.com][file:a.png]]")
-      (let* ((tree (org-element-parse-buffer))
-             (_ (t--expand-image-links tree info))
+      (let* ((tree (t--expand-image-links (org-element-parse-buffer) info))
              (outer (car (org-element-map tree 'link #'identity)))
              (inner (car (org-element-contents outer))))
         ($l (t--link-img-attrs inner info) '(("width" . "4")))))))
@@ -9395,6 +9387,9 @@ using `signal' for WINNER when the dispatcher signals an error."
        ;; label, so the block is the addressable unit.
        (,($c "#+name: ex\n#+begin_example\nx (ref:sc)\n#+end_example\n\n"
              "See [[(sc)]].")
+        "<a href=\"#ex\" class=\"coderef\">sc</a>")
+       (,($c "#+name: ex\n#+begin_example\nx (ref:sc)\n#+end_example\n\n"
+             "See [[(sc)][ ]].")
         "<a href=\"#ex\" class=\"coderef\">sc</a>")
        (,($c "#+name: ex\n#+begin_example\nx (ref:sc)\n#+end_example\n\n"
              "See [[(sc)][@@html:<span title=\"(sc)\">@@line (sc)@@html:</span>@@]].")
@@ -11736,7 +11731,7 @@ that changes them fails here instead of corrupting a TOC silently."
 
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
-  (dolist (rules '(nil (("file" . "\\.png\\'"))))
+  (dolist (rules '(nil (("file" . "\\.jpg\\'"))))
     (let* ((tree (with-temp-buffer
                    (insert "[[https://example.com][file:a.png]]")
                    (org-element-parse-buffer)))
@@ -11744,8 +11739,12 @@ that changes them fails here instead of corrupting a TOC silently."
            (out (t-image-link-filter tree 'w3ctr info))
            (links (org-element-map out 'link #'identity)))
       ($q out tree)
-      ($l (length links) 2)
-      ($l (org-element-property :path (cadr links)) "a.png"))))
+      (if rules
+          (progn
+            ($l (length links) 1)
+            ($l (org-element-contents (car links)) '("file:a.png")))
+        ($l (length links) 2)
+        ($l (org-element-property :path (cadr links)) "a.png")))))
 
 (ert-deftest t-image-link-filter-search-option ()
   "Match the parsed file path even when a search option has an image suffix."
