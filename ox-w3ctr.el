@@ -7079,10 +7079,6 @@ DESC is the link description, or nil.  INFO is the info plist."
                  (t--encode-plain-text* href)
                  (or desc (t--encode-plain-text destination)))))
       (`headline (t--link-to-headline destination desc info))
-      ;; Equation links (`org-w3ctr--link-equation') were removed: a link
-      ;; to a `latex-environment' falls through to `org-w3ctr--link-target'
-      ;; and signals `org-w3ctr-error' (wrap the equation in a named block,
-      ;; place a `<<target>>' beside it, or use native TeX \label/\eqref).
       (_ (t--link-target destination desc info)))))
 
 (defun t--link-coderef (label desc info &optional link)
