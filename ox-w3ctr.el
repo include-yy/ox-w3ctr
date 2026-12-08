@@ -424,7 +424,12 @@ The value specifies the rendering method:
 
 In MathJax modes, repeated #+LATEX: keywords supply this document's
 TeX preamble in source order.  The server renders the pruned document's
-math in one batch, including forward references to equation labels."
+math in one batch, including forward references to equation labels.
+
+NOTE: In a link description, server-rendered equation numbers link to
+the outer link's destination.  In client-side mode, Emacs emits TeX
+and MathJax can insert a link to the equation inside the outer link
+when the browser typesets the page."
   :group 'org-export-w3ctr
   :type '(choice
           (const :tag "Drop the math" nil)
@@ -4177,6 +4182,56 @@ or a custom result that is neither a string nor nil."
           out)
       (t--encode-plain-text frag))))
 
+(defun t--latex-strip-links (html mode bare)
+  "Remove navigation links from server-rendered math HTML in MODE.
+Non-nil BARE means HTML is a standalone equation reference.  Preserve
+the displayed number and any SVG glyph references."
+  (declare (ftype (function (string symbol t) string)) (important-return-value t))
+  (if bare
+      (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
+    (let ((case-fold-search t))
+      (pcase mode
+        ('svg-by-mathjax
+         (replace-regexp-in-string
+          (rx (or (seq "<a"
+                       (or ">"
+                           (seq (any " \t\r\n\f/")
+                                (* (or (not (any "\"'>"))
+                                       (seq "\"" (* (not (any "\""))) "\"")
+                                       (seq "'" (* (not (any "'"))) "'")))
+                                ">")))
+                  (seq "</a" (* (any " \t\r\n\f")) ">")))
+          "" html t t))
+        ('mathml-by-mathjax
+         (replace-regexp-in-string
+          t--latex-markup-regexp
+          (lambda (tag)
+            (if (string-prefix-p "<!" tag) tag
+              (save-match-data
+                (replace-regexp-in-string
+                 (rx (+ (any " \t\r\n\f")) "href"
+                     (* (any " \t\r\n\f")) "=" (* (any " \t\r\n\f"))
+                     (or (seq "\"" (* (not (any "\""))) "\"")
+                         (seq "'" (* (not (any "'"))) "'")))
+                 "" tag t t))))
+          html t t))))))
+
+(defun t--render-latex-fragment (fragment info &optional toc)
+  "Render FRAGMENT under INFO, stripping server math links inside links.
+Non-nil TOC renders a copy inside a TOC anchor and omits equation IDs."
+  (declare (ftype (function (t list &optional boolean) (or null string)))
+           (important-return-value t))
+  (let* ((value (or (org-element-property :value fragment) ""))
+         (mode (t--pget info :with-latex))
+         (html (t--format-latex value mode info nil fragment)))
+    (if (and html (memq mode '(mathml-by-mathjax svg-by-mathjax))
+             (or toc (org-element-lineage fragment '(link))))
+        (let ((bare (t--latex-reference-p value)))
+          (t--latex-strip-links
+           (if (and toc (not bare)) (t--latex-equation-targets html 'omit) html)
+           mode bare))
+      html)))
+
 (defun t-latex-fragment (latex-fragment _contents info)
   "Transcode a LATEX-FRAGMENT object from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
@@ -4187,9 +4242,7 @@ that mode emits nothing.  A missing `:value' defaults to \"\".  Signal
 custom or RPC result."
   (declare (ftype (function (t t list) (or null string)))
            (important-return-value t))
-  (t--format-latex
-   (or (org-element-property :value latex-fragment) "")
-   (t--pget info :with-latex) info nil latex-fragment))
+  (t--render-latex-fragment latex-fragment info))
 
 (defun t-latex-environment (latex-environment _contents info)
   "Transcode a LATEX-ENVIRONMENT element from Org to HTML.
@@ -8509,44 +8562,12 @@ wrapper."
 ;;   * `plist-put' must keep a non-empty plist's head cell (checked at
 ;;     load time at the top of this file), or the swap would change
 ;;     INFO's identity and defeat the zero-flip OINFO cache.
-(defun t--toc-latex-fragment (fragment contents info)
+(defun t--toc-latex-fragment (fragment _contents info)
   "Render FRAGMENT inside a TOC link, with CONTENTS and export INFO.
 For server math, omit equation targets from the heading's copy and
 strip nested links so the result is valid inside the TOC anchor."
   (declare (ftype (function (t t list) (or null string))) (important-return-value t))
-  (let ((html (t-latex-fragment fragment contents info))
-        (mode (t--pget info :with-latex)))
-    (if (not (and html (memq mode '(mathml-by-mathjax svg-by-mathjax))))
-        html
-      (if (t--latex-reference-p (or (org-element-property :value fragment) ""))
-          (replace-regexp-in-string "\\`<a [^>]+>\\(.*\\)</a>\\'" "\\1" html t)
-        (let ((clean (t--latex-equation-targets html 'omit))
-              (case-fold-search t))
-          (pcase mode
-            ('svg-by-mathjax
-             (replace-regexp-in-string
-              (rx (or (seq "<a"
-                           (or ">"
-                               (seq (any " \t\r\n\f/")
-                                    (* (or (not (any "\"'>"))
-                                           (seq "\"" (* (not (any "\""))) "\"")
-                                           (seq "'" (* (not (any "'"))) "'")))
-                                    ">")))
-                      (seq "</a" (* (any " \t\r\n\f")) ">")))
-              "" clean t t))
-            ('mathml-by-mathjax
-             (replace-regexp-in-string
-              t--latex-markup-regexp
-              (lambda (tag)
-                (if (string-prefix-p "<!" tag) tag
-                  (save-match-data
-                    (replace-regexp-in-string
-                     (rx (+ (any " \t\r\n\f")) "href"
-                         (* (any " \t\r\n\f")) "=" (* (any " \t\r\n\f"))
-                         (or (seq "\"" (* (not (any "\""))) "\"")
-                             (seq "'" (* (not (any "'"))) "'")))
-                     "" tag t t))))
-              clean t t))))))))
+  (t--render-latex-fragment fragment info t))
 
 (defconst t--toc-entry-backend
   (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))

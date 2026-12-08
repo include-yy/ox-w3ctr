@@ -99,5 +99,4 @@
 
 # 待办小项（Tasks）
 
-- 处理 Org 链接描述中的方程引用：对于带标签的方程 `energy`，`[[https://example.org][see \eqref{energy}]]` 在服务端 MathML 与 SVG 模式下都会生成嵌套的 `<a>` 元素。需决定保留哪个链接目标，并补测试验证导出的锚点结构。
 - 若第 99 行与第 100 行之间的宽度跳动显得突兀，可考虑将 CSS 行号槽的 `min-width` 增大到 `3ch`。

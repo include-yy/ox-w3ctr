@@ -4595,6 +4595,39 @@ Anything else -- a leaked `wrong-type-argument', say
                         nil (list :with-latex 'mathjax))
       ""))
 
+(ert-deftest t-latex-fragment-link-description ()
+  "Keep the outer link and render the equation number in its description."
+  (t-test-with-jstools "mathjax"
+    (let ((doc ($c "[[https://example.org][see \\eqref{energy} or \\ref{energy}]]\n\n"
+                   "[[https://example.org][math \\(\\eqref{energy}\\)]]\n\n"
+                   "Outside \\eqref{energy}.\n\n"
+                   "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}")))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let* ((opts (list :with-latex mode))
+               (html (org-export-string-as doc 'w3ctr t opts))
+               (prefix "<p><a href=\"https://example.org\">math ")
+               (start (string-search prefix html)))
+          ($s (string-search "<a href=\"https://example.org\">see (1) or 1</a>" html))
+          ($s (string-search "Outside <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
+          ($s (string-search "id=\"mjx-eqn:energy\"" html))
+          ($s start)
+          (let* ((beg (+ start (length prefix)))
+                 (end (string-search "</a></p>" html beg)))
+            ($s end)
+            (let ((math (substring html beg end)))
+              ($n (string-search "<a " math))
+              ($n (string-search "#mjx-eqn" math))
+              (if (eq mode 'mathml-by-mathjax)
+                  ($s (string-search "<mtext>(1)</mtext>" math))
+                ($s (string-search "<use" math))
+                ($s (string-search "xlink:href=\"#MJX-" math)))))
+          (let ((err (should-error
+                      (org-export-string-as
+                       "[[https://example.org][see \\eqref{absent}]]" 'w3ctr t opts)
+                      :type 'org-w3ctr-error)))
+            ($s (string-search "unresolved equation reference" (cadr err)))
+            ($s (string-search "absent" (cadr err)))))))))
+
 (ert-deftest t-latex-environment ()
   "Tests for `org-w3ctr-latex-environment'."
   (t-check-element-values
