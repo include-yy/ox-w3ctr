@@ -8384,20 +8384,17 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--checked-timestamp-formats ()
   "Tests for `org-w3ctr--checked-timestamp-formats'."
-  (let ((validate (symbol-function 't--timestamp-formats-p))
-        (checks 0))
-    (cl-letf (((symbol-function 't--timestamp-formats-p)
-               (lambda (value) (incf checks) (funcall validate value))))
-      (dolist (value (list nil 'raw (cons "%F" "%R")))
-        (let ((info (list :html-timestamp-formats value)))
-          (setq checks 0)
-          (dotimes (_ 2) (should (eq (t--checked-timestamp-formats info) value)))
-          (should (= checks 1))
-          (when (consp value)
-            (setcdr value 123)
-            (should-error (t--checked-timestamp-formats info) :type 'org-w3ctr-error))
-          (t--pput info :html-timestamp-formats 'bogus)
-          (should-error (t--checked-timestamp-formats info) :type 'org-w3ctr-error))))))
+  (let* ((pair (cons "%F" "%R"))
+         (info (list :html-timestamp-formats nil)))
+    (dolist (value (list nil 'raw pair))
+      (t--pput info :html-timestamp-formats value)
+      ($q (t--checked-timestamp-formats info) value))
+    (setcdr pair 123)
+    ($e!l (t--checked-timestamp-formats info)
+          '(org-w3ctr-error "Invalid timestamp formats: (%F . 123)"))
+    (t--pput info :html-timestamp-formats 'bogus)
+    ($e!l (t--checked-timestamp-formats info)
+          '(org-w3ctr-error "Invalid timestamp formats: bogus"))))
 
 (ert-deftest t--timestamp-parts ()
   "Tests for `org-w3ctr--timestamp-parts'."
@@ -8418,7 +8415,10 @@ using `signal' for WINNER when the dispatcher signals an error."
             '("[2011-11-18 Fri]"))
         ($l (t--timestamp-parts
              (f "[2011-11-18]--[2011-11-19]") fmts)
-            '("[2011-11-18 Fri]" "[2011-11-19 Sat]")))
+            '("[2011-11-18 Fri]" "[2011-11-19 Sat]"))
+        ($l (t--timestamp-parts
+             (f "<2025-03-09 +1w>--<2025-03-10 --2d>") fmts)
+            '("<2025-03-09 Sun +1w --2d>" "<2025-03-10 Mon +1w --2d>")))
       (dlet ((org-display-custom-times t)
              (org-timestamp-custom-formats
               '("%m/%d/%y" . "%m/%d/%y %H:%M")))
@@ -8573,6 +8573,8 @@ using `signal' for WINNER when the dispatcher signals an error."
                  "[2025-13-01]" "[2025-01-00]" "[0000-01-01]"
                  "[2025-06-18 24:00]"
                  "[2025-06-18 23:60]" "[2025-06-06 14:00-25:00]"
+                 "[2025-06-06 14:00-15:00 16:00-16:65]"
+                 "[2025-06-06 14:00-14:65x]"
                  "[2025-06-06 14:00-14:65]" "<2025-02-28>--<2025-02-29>"
                  "[2025-06-06]--[2025-06-07 23:60]"))
     (dolist (fmts '(raw nil ("%F" . "%F %R")))

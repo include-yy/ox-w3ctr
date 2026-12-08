@@ -860,6 +860,10 @@ Diary timestamps use Org syntax in both non-raw modes.  When a range
 produces two <time> elements, `:with-special-strings' controls the
 separator between them.
 
+Regenerating date text requires a date that Emacs can encode on the
+exporting system.  Raw date-only timestamps use calendar fields
+directly, including for the datetime attribute.
+
 Formatted text uses the source time zone.  For a fixed offset, %z
 gives the numeric offset and %Z gives UTC, UTC+HH:MM or UTC-HH:MM.
 For a floating time, %z, %Z and %s signal `org-w3ctr-error'.
@@ -1661,7 +1665,7 @@ byte-compiled code."
       :html-use-cc-badges :html-license :html-license-format-function
       ;; Internal export state
       :html-special-block-registry-checked :html-table-align-cache
-      :html-coderef-cache :html-timestamp-formats-checked)
+      :html-coderef-cache)
     "List of property keys cached by the OINFO oclosures.
 
 Access these keys only through `org-w3ctr--pget' and `org-w3ctr--pput',
@@ -6469,7 +6473,8 @@ space if nonempty and excludes the closing timestamp bracket."
 
 A nil OFFSET denotes floating time.  Preserve Org's brackets, time
 ranges, repeaters and warning periods.
-Return a separate string for each endpoint of a date range."
+Return a separate string for each endpoint of a date range, repeating
+the parsed repeater and warning on both ends as Org does."
   (declare (ftype (function (t (or null fixnum)) list))
            (important-return-value t))
   (let* ((inactive (memq (org-element-property :type timestamp)
@@ -6511,19 +6516,11 @@ one-element list containing TEXT."
 (defun t--checked-timestamp-formats (info)
   "Return the validated timestamp formats from INFO.
 
-Cache successful checks, including nil, for this export.  Signal
-`org-w3ctr-error' with the option value if it is malformed."
+Signal `org-w3ctr-error' with the option value if it is malformed."
   (declare (ftype (function (list) t)) (important-return-value t))
-  (let ((formats (t--pget info :html-timestamp-formats))
-        (checked (t--pget info :html-timestamp-formats-checked)))
-    (unless (and checked (equal formats (car checked)))
-      (unless (t--timestamp-formats-p formats)
-        (t-error "Invalid timestamp formats: %s" formats))
-      ;; A snapshot also detects destructive changes to a format pair.
-      (t--pput info :html-timestamp-formats-checked
-               (list (if (consp formats)
-                         (cons (car formats) (cdr formats))
-                       formats))))
+  (let ((formats (t--pget info :html-timestamp-formats)))
+    (unless (t--timestamp-formats-p formats)
+      (t-error "Invalid timestamp formats: %s" formats))
     formats))
 
 (defun t--timestamp-parts (timestamp fmts &optional offset)
@@ -6570,8 +6567,7 @@ endpoint.  Otherwise check the end clock of each written time range."
         (when (string-match-p clock-range raw)
           "Clock range inside a date range")
       (save-match-data
-        (let ((pattern (concat (rx blank) clock-range
-                               (rx (or blank (any "]>")))))
+        (let ((pattern (concat (rx blank) clock-range))
               (pos 0)
               reason)
           (while (and (not reason) (string-match pattern raw pos))
