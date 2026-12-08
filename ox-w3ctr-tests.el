@@ -9614,26 +9614,29 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t-tags-default-format-function ()
   "Tests for `org-w3ctr-tags-default-format-function'."
   ($n (t-tags-default-format-function nil nil))
-  ($l (t-tags-default-format-function '("x") '(:html-tag-class-prefix "t-"))
-      "<span class=\"tag\"><span class=\"t-x\">x</span></span>")
-  ($l (t-tags-default-format-function '("a@b") '(:html-tag-class-prefix "t-"))
-      "<span class=\"tag\"><span class=\"t-a_b\">a@b</span></span>"))
+  ($l (t-tags-default-format-function
+       '("a@b" "x<&") '(:html-tag-class-prefix "p\"&-"))
+      ($c "<span class=\"tag\"><span class=\"p&quot;&amp;-a_b\">a@b</span>&#xa0;"
+          "<span class=\"p&quot;&amp;-x__\">x&lt;&amp;</span></span>")))
 
 (ert-deftest t--tags ()
   "Tests for `org-w3ctr--tags'."
   ($n (t--tags nil nil))
   ($l (t--tags '("a") nil)
       "<span class=\"tag\"><span class=\"a\">a</span></span>")
-  ($l (t--tags '("a" "b") nil)
-      ($c "<span class=\"tag\"><span class=\"a\">a</span>&#xa0;"
-          "<span class=\"b\">b</span></span>"))
-  ($l (t--tags '("a" "b") '(:html-tag-class-prefix "org-tag-"))
-      ($c "<span class=\"tag\"><span class=\"org-tag-a\">a</span>&#xa0;"
-          "<span class=\"org-tag-b\">b</span></span>"))
-  ;; custom format function
-  ($l (t--tags '("a" "b") '(:html-tags-format-function
-                            (lambda (tags _i) (string-join tags ","))))
-      "a,b"))
+  (let* (seen
+         (info (list :html-tags-format-function
+                     (lambda (tags options)
+                       (setq seen options)
+                       (string-join tags ",")))))
+    ($l (t--tags '("a&b" "c") info) "a&b,c")
+    ($q seen info))
+  ($n (t--tags '("a") (list :html-tags-format-function #'ignore)))
+  ($e!l (t--tags '("a") '(:html-tags-format-function 42))
+        '(org-w3ctr-error "Invalid :html-tags-format-function for (\"a\"): 42"))
+  ($e!l (t--tags '("a") (list :html-tags-format-function
+                              (lambda (_tags _info) '(65 66))))
+        '(org-w3ctr-error "Tags formatter for (\"a\") returned (65 66); expected HTML or nil")))
 
 ;;;; Headline
 
@@ -9674,6 +9677,20 @@ using `signal' for WINNER when the dispatcher signals an error."
    '(("* TODO a" "<span class=\"todo TODO\">TODO</span> a"))
    t '(:with-todo-keywords t :with-toc nil
                            :html-headline-format-function nil)))
+
+(ert-deftest t--build-bare-headline-tag-visibility ()
+  "Pass visible tags to the headline formatter in the TOC and body."
+  (dolist (case '((t t t) (not-in-toc nil t) (nil nil nil)))
+    (let* ((opts (list :with-toc t :with-tags (car case)
+                       :html-headline-format-function
+                       (lambda (_todo _type _priority text tags _info)
+                         (concat text (and tags (string-join tags "+"))))))
+           (html (org-export-string-as "* Heading :one:two:" 'w3ctr t opts))
+           (main (string-search "<main>" html))
+           (marker "Headingone+two"))
+      ($s main)
+      ($l (and (string-search marker (substring html 0 main)) t) (nth 1 case))
+      ($l (and (string-search marker (substring html main)) t) (nth 2 case)))))
 
 (ert-deftest t--build-base-headline ()
   "Tests for `org-w3ctr--build-base-headline'."

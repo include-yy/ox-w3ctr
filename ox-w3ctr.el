@@ -1013,9 +1013,9 @@ HTML string, or nil to omit the marker.  The default is
 (defcustom t-tags-format-function #'t-tags-default-format-function
   "Custom function for formatting tags.
 
-The function must accept two arguments: a TAGS list (list of
-strings) and an INFO plist.  It must return a string (HTML) or
-nil.  The default is `org-w3ctr-tags-default-format-function',
+The function receives the list of raw tag strings and the export INFO
+plist.  Return an HTML string, or nil to omit the tags.
+The default is `org-w3ctr-tags-default-format-function',
 which wraps each tag in a <span> with a class based on
 `:html-tag-class-prefix' and the tag name."
   :group 'org-export-w3ctr
@@ -7407,20 +7407,28 @@ or nil when TAGS is empty."
               (mapconcat
                (lambda (tag)
                  (format "<span class=\"%s\">%s</span>"
-                         (concat prefix (t--fix-class-name tag)) tag))
+                         (t--encode-plain-text* (concat prefix (t--fix-class-name tag)))
+                         (t--encode-plain-text tag)))
                tags "&#xa0;")))))
 
 (defun t--tags (tags info)
   "Format TAGS into HTML.
 
-TAGS is a list of tag strings.  INFO is the info plist.
-Return the formatted HTML string, or nil when TAGS is empty."
+TAGS is a list of raw tag strings.  Use the formatter in INFO.
+Return nil when TAGS is empty or the formatter omits the tags.
+Signal `org-w3ctr-error' for an invalid formatter or return value."
   (declare (ftype (function (list list) (or null string)))
            (important-return-value t))
   (when tags
-    (funcall (or (t--pget info :html-tags-format-function)
-                 #'t-tags-default-format-function)
-             tags info)))
+    (let ((formatter (or (t--pget info :html-tags-format-function)
+                         #'t-tags-default-format-function)))
+      (unless (functionp formatter)
+        (t-error "Invalid :html-tags-format-function for %S: %S" tags formatter))
+      (let ((html (funcall formatter tags info)))
+        (unless (string-or-null-p html)
+          (t-error "Tags formatter for %S returned %S; expected HTML or nil"
+                   tags html))
+        html))))
 
 ;;;; Headline
 
@@ -7470,7 +7478,10 @@ string that function returns."
          (todo-type (and todo (org-element-property :todo-type headline)))
          (priority (and (t--pget info :with-priority)
                         (org-element-property :priority headline)))
-         (tags (and (t--pget info :with-tags)
+         (with-tags (t--pget info :with-tags))
+         (tags (and with-tags
+                    (not (and (eq with-tags 'not-in-toc)
+                              (eq (t--pget info :back-end) t--toc-entry-backend)))
                     (org-export-get-tags headline info))))
     (funcall (or (t--pget info :html-headline-format-function)
                  #'t-headline-default-format-function)
