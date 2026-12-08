@@ -6906,14 +6906,16 @@ TYPE is `file' or `id', RAW-PATH is the target Org file path, PATH is
 the converted HTML path, OPTION is the search option (for `file') or
 Org ID (for `id'), and INFO is the info plist.
 
-For a `file' link whose OPTION begins with \"#\", return PATH with
-OPTION appended.  For any other `file' search option or any cross-file
-`id' link, signal `org-w3ctr-error'."
+For a `file' link with a \"#CUSTOM_ID\" search option, validate the ID
+and append it to PATH as a URL-encoded fragment.  Signal
+`org-w3ctr-error' for an invalid ID, any other `file' search option,
+or a cross-file `id' link."
   (declare (ftype (function (symbol string string string list) string))
            (important-return-value t))
   (cond
    ((and (eq type 'file) (string-prefix-p "#" option))
-    (concat path option))
+    (let ((id (t--check-id (substring option 1) "CUSTOM_ID")))
+      (concat path "#" (url-hexify-string id))))
    ((eq type 'file)
     (t-error
      (concat "Cross-file link %s::%s requires a `#custom-id' fragment "

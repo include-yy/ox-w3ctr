@@ -9025,10 +9025,17 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-external-link-default-function ()
   "Tests for `org-w3ctr-external-link-default-function'."
-  ;; `#custom-id' fragments on file links are appended directly.
+  ;; Encode the literal custom ID as a URL fragment.
   ($l (t-external-link-default-function 'file "other.org" "other.html"
                                         "#cid" nil)
       "other.html#cid")
+  ($l (t-external-link-default-function 'file "other.org" "other.html"
+                                        "#a%41" nil)
+      "other.html#a%2541")
+  (dolist (id '("" "a b"))
+    ($e!l (t-external-link-default-function 'file "other.org" "other.html"
+                                            (concat "#" id) nil)
+          (list 'org-w3ctr-error (format "Invalid CUSTOM_ID value: %S" id))))
   ;; Non-`#' search options on file links signal `org-w3ctr-error'.
   (dolist (opt '("*Heading" "fuzzy"))
     ($e! (t-external-link-default-function 'file "other.org" "other.html"
