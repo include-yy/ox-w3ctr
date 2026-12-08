@@ -896,7 +896,7 @@ for any timestamps it wants to handle in the usual way."
   :group 'org-export-w3ctr
   :type 'function)
 
-;;;; Link and Images
+;;;; Link
 (defcustom t-link-org-files-as-html t
   "Non-nil means rewrite the final Org extension in file links.
 Replace a final \".org\" extension, ignoring case, with the extension
@@ -7002,17 +7002,20 @@ or a cross-file `id' link."
 (defun t--resolve-external-link (type raw-path path option info)
   "Return the URL resolved by `org-w3ctr-external-link-function'.
 Pass TYPE, RAW-PATH, PATH, OPTION and INFO to the resolver.
-Signal `org-w3ctr-error' if its result is not a string."
+Signal `org-w3ctr-error' if the resolver is not a function or its
+result is not a string."
   (declare (ftype (function (symbol string string string list) string))
            (important-return-value t))
-  (let ((href (funcall (or (t--pget info :html-external-link-function)
-                           #'t-external-link-default-function)
-                       type raw-path path option info)))
-    (unless (stringp href)
-      (t-error "External link resolver returned %S for %s; expected a URL string"
-               href (if (eq type 'file) (concat "file:" raw-path "::" option)
-                      (format "id:%s (%s)" option raw-path))))
-    href))
+  (let ((resolver (or (t--pget info :html-external-link-function)
+                      #'t-external-link-default-function)))
+    (unless (functionp resolver)
+      (t-error "Invalid :html-external-link-function: %S" resolver))
+    (let ((href (funcall resolver type raw-path path option info)))
+      (unless (stringp href)
+        (t-error "External link resolver returned %S for %s; expected a URL string"
+                 href (if (eq type 'file) (concat "file:" raw-path "::" option)
+                        (format "id:%s (%s)" option raw-path))))
+      href)))
 
 (defconst t--file-url-path-chars
   (let ((chars (copy-sequence url-path-allowed-chars)))
@@ -7092,16 +7095,18 @@ or blank.  INFO is the info plist."
 (defun t--link-target (destination desc info)
   "Transcode a fuzzy link whose DESTINATION is a target or element.
 
-DESC is the link description; signal `org-w3ctr-error' when it is nil
-or when DESTINATION emits no id.  INFO is the info plist."
+DESC is the link description.  Signal `org-w3ctr-error' when DESC is
+nil or blank, or when DESTINATION emits no id.  INFO is the info plist."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((id (t--element-id destination info)))
     (unless id
-      (t-error "Link target %s at line %d has no id"
-               (org-element-type destination)
-               (line-number-at-pos (org-element-property :begin destination))))
-    (unless desc
+      (let ((line (t--node-line-number
+                   destination (org-element-property :begin destination))))
+        (t-error "Link target %s%s has no id"
+                 (org-element-type destination)
+                 (if line (format " at line %d" line) ""))))
+    (unless (t--nw-p desc)
       (t-error "Link to %s #%s requires a description"
                (org-element-type destination) id))
     (format "<a href=\"#%s\">%s</a>"
@@ -7234,7 +7239,7 @@ as absent.  INFO is the info plist.
 Return a custom protocol's result when it handles LINK, an <img> for
 an inline image, or an <a> for an ordinary link.  For an unexported
 radio target, return the description or an empty string.
-Org handles unresolved fuzzy links according to `:with-broken-links'."
+Org handles unresolved internal links according to `:with-broken-links'."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((type (org-element-property :type link))

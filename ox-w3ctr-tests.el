@@ -9110,6 +9110,9 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($q seen-info custom)
       ($l seen '(file "a#b.org" "a%23b.html" "*heading"))))
   ($e!l (t--link-path (t-get-element "[[file:a#b.org::#target]]" 'link)
+                      (list :html-external-link-function 42))
+        '(org-w3ctr-error "Invalid :html-external-link-function: 42"))
+  ($e!l (t--link-path (t-get-element "[[file:a#b.org::#target]]" 'link)
                       (list :html-external-link-function #'ignore))
         (list 'org-w3ctr-error
               ($c "External link resolver returned nil for file:a#b.org::#target; "
@@ -9191,6 +9194,13 @@ using `signal' for WINNER when the dispatcher signals an error."
          'w3ctr t '(:with-latex mathjax))
         '(org-w3ctr-error "Link target latex-environment at line 1 has no id"))
   ;; Links to targets or named elements require an explicit description.
+  ($e!l (t--link-target (t-get-element "<<foo>>" 'target) " \t" (list :parse-tree nil))
+        '(org-w3ctr-error "Link to target #foo requires a description"))
+  ;; A destination parsed in another buffer has no usable source line.
+  ($e!l (t--link-target (t-get-element "#+begin_export html\nx\n#+end_export"
+                                       'export-block)
+                        "go" nil)
+        '(org-w3ctr-error "Link target export-block has no id"))
   ($e!l (org-export-string-as "A <<foo>> target. See [[foo]]." 'w3ctr t)
         '(org-w3ctr-error "Link to target #foo requires a description"))
   ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]." 'w3ctr t)
