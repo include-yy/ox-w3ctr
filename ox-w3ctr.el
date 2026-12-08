@@ -6734,13 +6734,17 @@ for the sole top-level link.  Stop at the first disqualifying object."
 
 (defun t--expand-image-links (data info)
   "Expand image descriptions in DATA using the inline image rules in INFO.
-Return DATA with each matching description replaced by its parsed link."
+
+Replace each matching description with its parsed link.
+Modify DATA in place and return it."
   (declare (ftype (function (t list) t)))
-  (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'" org-link-plain-re org-link-angle-re))
+  (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
+                         org-link-plain-re org-link-angle-re))
         (rules (t--pget info :html-inline-image-rules))
         (case-fold-search t))
     (org-element-map data 'link
       (lambda (outer)
+        ;; Parse first so a ::search suffix cannot supply the image extension.
         (when-let* ((desc (org-element-contents outer))
                     (text (org-element-interpret-data desc))
                     ((string-match-p link-re text))
@@ -6748,7 +6752,6 @@ Return DATA with each matching description replaced by its parsed link."
                              (insert text)
                              (goto-char (point-min))
                              (org-element-link-parser)))
-                    ;; `org-export-insert-image-links' also matches the search option.
                     ((org-export-inline-image-p inner rules)))
           (org-element-adopt (org-element-set-contents outer) inner)))
       info nil 'link t))
@@ -6771,21 +6774,13 @@ description into a link object before calling this function."
 (defun t-inline-image-p (link info)
   "Return non-nil if LINK satisfies the inline image rules.
 
-INFO is the info plist, supplying `:html-inline-image-rules'.  LINK
-is an inline image in either of two cases:
-- it has no description and targets an image file (see
-  `org-w3ctr-inline-image-rules'); or
-- its description is a single link to an image file.
+Use `:html-inline-image-rules' from INFO.  Either LINK has no
+description and its path matches a rule for its type, or its
+description consists of a single matching link apart from white space.
 
-The second case is the \"clickable image\" construct.  Org does not
-parse nested links, so `[[URL][file:img.png]]' starts out as a link
-whose description is the plain text \"file:img.png\".  The
-`org-w3ctr-image-link-filter' parse-tree filter turns that text into a
-real nested link, after which the
-outer link is recognized here as an image.
-
-The description has to be link-like (\"file:...\", \"https://...\"); a
-bare file name such as `[[URL][img.png]]' is not enough."
+For a clickable image such as `[[URL][file:img.png]]', first expand
+the description with `org-w3ctr-image-link-filter'.  A bare file name
+such as `img.png' stays plain text."
   (declare (ftype (function (t list) t))
            (important-return-value t))
   (let ((rules (t--pget info :html-inline-image-rules)))
@@ -7046,9 +7041,10 @@ or when DESTINATION emits no id.  INFO is the info plist."
             desc)))
 
 (defun t--headline-id-tables (info)
-  "Return the headline indexes for `:ID' and `:CUSTOM_ID' in INFO.
-Build both tables on first use.  Each maps a value to the first
-exported headline with that property value."
+  "Return an alist of headline indexes keyed by `:ID' and `:CUSTOM_ID'.
+
+Build both hash tables on first use and cache them in INFO.  Each
+maps a property value to the first exported headline with that value."
   (declare (ftype (function (list) list)) (important-return-value t))
   (or (t--pget info :html-headline-id-tables)
       (let ((tables (list (cons :ID (make-hash-table :test #'equal))
@@ -7113,14 +7109,16 @@ DESC is the link description, or nil.  INFO is the info plist."
 (defun t--link-coderef (label desc info &optional link)
   "Transcode the code-reference link [[(LABEL)]].
 
-LABEL is the reference name.  DESC is the nonblank HTML description,
-or nil for an absent or blank description.  INFO is the info plist.
-LINK supplies the source position for errors.
-The href is the id of the block that defines
-`(ref:LABEL)', so every label in one block shares a target.
-Use DESC verbatim as the link text, or LABEL when DESC is nil.
-Signal `org-w3ctr-error' when LABEL has invalid syntax, or when
-no block defines it."
+Use INFO to find the block that defines LABEL.  All labels in that
+block link to its HTML id.
+
+Use the nonblank HTML description DESC verbatim as the link text.
+When the caller passes nil for an absent or blank description,
+display LABEL.
+
+Signal `org-w3ctr-error' if LABEL is invalid, no block defines it,
+or the defining block has no id.  When supplied, LINK provides the
+source position for errors."
   (declare (ftype (function (string (or null string) list &optional t) string))
            (important-return-value t))
   (unless (string-match-p t--coderef-label-regexp label)
@@ -7150,15 +7148,11 @@ itself is attribute-escaped for `href'."
           (or desc (t--encode-plain-text path))))
 
 (defun t--link-img-attrs (link info)
-  "Return the <img> half of the attributes for image LINK, or nil.
+  "Return the <img> attributes for LINK in a standalone image paragraph.
 
-The attributes of a standalone image live on its paragraph, so the
-<img> takes them from there.  Only a standalone paragraph counts: an
-inline image's paragraph attributes belong to its <p>.  The paragraph
-is found by walking up from LINK, which also covers a clickable image,
-an image link nested in an outer link.  INFO is the info plist.
-Return the IR alist from `org-w3ctr--split-img-attrs' (IMG half), or
-nil when there is no such paragraph."
+Use INFO to determine whether the paragraph is a standalone image.
+For a clickable image, LINK is the inner image link.  Return nil for
+an inline image in ordinary text."
   (declare (ftype (function (t list) list))
            (important-return-value t))
   (when-let* ((paragraph (org-element-lineage link '(paragraph)))
