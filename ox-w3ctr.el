@@ -2092,10 +2092,10 @@ surrounding content."
 (defun t--reference-cache (info)
   "Return the `(BY-DATUM . BY-ID)' reference hash tables for INFO.
 BY-DATUM (an `eq' table, datum -> id) caches each element's assigned
-id for repeat lookups; BY-ID (an `equal' table, id -> datum) checks
-for hash collisions and duplicate explicit ids.  Initialize and store
-the pair in `:html-reference-cache' on first use; return nil when
-INFO is nil."
+id for repeat lookups; BY-ID (an `equal' table) maps string ids and
+`(target . NAME)' keys to their owning datum to detect collisions and
+duplicates.  Initialize and store the pair in `:html-reference-cache'
+on first use; return nil when INFO is nil."
   (declare (ftype (function (list) (or null cons)))
            (important-return-value t))
   (when info
@@ -2197,21 +2197,30 @@ incremented and re-hashed until an unused id is found."
             (puthash id datum by-id))
           id))))
 
-;; The identifier-shaped restriction is deliberate: a value that does
-;; not match is not used verbatim as a reference -- `org-w3ctr--reference'
-;; falls through to `org-w3ctr--get-reference' for it.  Do not relax the
-;; regexp without revisiting that fallback.
-(defun t--target-reference (datum)
-  "Return the value of a target or radio-target as a reference string.
-Return nil if DATUM is not a target type, or if the value is not a
-letter followed by letters, digits, hyphens or underscores."
-  (declare (ftype (function (t) (or null string)))
-           (side-effect-free t) (important-return-value t))
-  (when (memq (org-element-type datum) '(radio-target target))
-    (when-let* ((val (org-element-property :value datum))
-                ((stringp val))
-                (_ (string-match-p "\\`[a-zA-Z][a-zA-Z0-9_-]*\\'" val)))
-      val)))
+(defun t--target-reference (datum info)
+  "Return the HTML id for ordinary target or radio target DATUM.
+Use an ordinary target's name if it starts with an ASCII letter and
+contains only ASCII letters, digits, hyphens or underscores.
+Generate an ID for any other target.  Signal `org-w3ctr-error' if
+another target in export INFO already owns the same literal name."
+  (declare (ftype (function (t list) string))
+           (important-return-value t))
+  (let ((name (org-element-property :value datum)))
+    (when-let* ((by-id (cdr (t--reference-cache info)))
+                ((stringp name))
+                (key (cons 'target name)))
+      (let ((owner (gethash key by-id)))
+        (when (and owner (not (eq owner datum)))
+          (let ((line (t--node-line-number
+                       datum (org-element-property :begin datum))))
+            (t-error "Duplicate Org target name %S%s" name
+                     (if line (format " at line %d" line) ""))))
+        (puthash key datum by-id)))
+    (if (and (org-element-type-p datum 'target)
+             (stringp name)
+             (string-match-p "\\`[a-zA-Z][a-zA-Z0-9_-]*\\'" name))
+        (t--register-id datum name info)
+      (t--get-reference datum info))))
 
 (defun t--check-id (id kind)
   "Validate ID as an HTML id string and return it.
@@ -2233,32 +2242,31 @@ contains NUL, ASCII whitespace, or any of the characters \", ', <, >, or &."
 DATUM is an element or target/radio-target from the current parse
 tree, and INFO is the info plist.
 
-Precedence: a headline's `CUSTOM_ID', a valid target/radio-target
-name, `NAME', `ID' (prefixed with \"ID-\"), and finally a
-deterministic `orgXXXXXXXX' id via `org-w3ctr--get-reference'.
+Resolve either kind of target with `org-w3ctr--target-reference'.
+For other elements, use a headline's `CUSTOM_ID', then `NAME', then
+`ID' with an \"ID-\" prefix.  Otherwise generate an ID.
 
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
-than headlines and targets.  Signal `org-w3ctr-error' if `CUSTOM_ID',
-`NAME', or `ID' fails `org-w3ctr--check-id', or if another element in
-INFO already owns the same id."
+than headlines and either kind of target.  Signal `org-w3ctr-error'
+if `CUSTOM_ID', `NAME', or `ID' fails `org-w3ctr--check-id', or if
+another node in INFO already owns the same ID or target name."
   (declare (ftype (function (t list &optional boolean) (or null string)))
            (important-return-value t))
-  (let* ((type (org-element-type datum))
-         (explicit
-          (or (and (eq type 'headline)
-                   (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
-                     (t--check-id cid "CUSTOM_ID")))
-              (t--target-reference datum)
-              (when-let* ((name (org-element-property :name datum)))
-                (t--check-id name "NAME"))
-              (when-let* ((id (org-element-property :ID datum)))
-                (concat "ID-" (t--check-id id "ID"))))))
-    (cond
-     (explicit (t--register-id datum explicit info))
-     ((and named-only
-           (not (memq type '(headline radio-target target))))
-      nil)
-     (t (t--get-reference datum info)))))
+  (let ((type (org-element-type datum)))
+    (if (memq type '(target radio-target))
+        (t--target-reference datum info)
+      (let ((explicit
+             (or (and (eq type 'headline)
+                      (when-let* ((cid (org-element-property :CUSTOM_ID datum)))
+                        (t--check-id cid "CUSTOM_ID")))
+                 (when-let* ((name (org-element-property :name datum)))
+                   (t--check-id name "NAME"))
+                 (when-let* ((id (org-element-property :ID datum)))
+                   (concat "ID-" (t--check-id id "ID"))))))
+        (cond
+         (explicit (t--register-id datum explicit info))
+         ((and named-only (not (eq type 'headline))) nil)
+         (t (t--get-reference datum info)))))))
 
 (defun t--explicit-id (entry element info)
   "Validate and register an explicit `id' attribute ENTRY for ELEMENT.
@@ -6977,7 +6985,7 @@ link types get their \"TYPE:\" prefix and URL encoding."
                    'file raw-path path option info))))))
 
 (defun t--link-radio (link desc info)
-  "Transcode a radio target LINK with description DESC.
+  "Transcode a radio link LINK with description DESC.
 
 DESC is the transcoded description, or nil.  INFO is the info plist.
 Return an <a> element pointing to the resolved target, or DESC (\"\"

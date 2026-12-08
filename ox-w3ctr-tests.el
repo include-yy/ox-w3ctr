@@ -1298,33 +1298,15 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
 
 (ert-deftest t--target-reference ()
   "Tests for `org-w3ctr--target-reference'."
-  (let ((get-target (lambda (val)
-                      (t-get-element (format "<<%s>>" val) 'target))))
-    ;; valid target
-    ($l (t--target-reference (funcall get-target "foo")) "foo")
-    ;; valid radio-target
-    ($l (t--target-reference (t-get-element "<<<bar>>>" 'radio-target)) "bar")
-    ;; hyphens and underscores allowed
-    ($l (t--target-reference (funcall get-target "my-tag_1")) "my-tag_1")
-    ;; uppercase letters and a lone letter are fine too
-    ($l (t--target-reference (funcall get-target "Foo-1")) "Foo-1")
-    ($l (t--target-reference (funcall get-target "x")) "x")
-    ;; non-target element -> nil
-    ($n (t--target-reference (t-get-element "hello" 'paragraph)))
-    ;; space in value -> nil
-    ($n (t--target-reference (funcall get-target "my target")))
-    ;; starts with digit -> nil
-    ($n (t--target-reference (funcall get-target "123")))
-    ;; dot in value -> nil
-    ($n (t--target-reference (funcall get-target "foo.bar")))
-    ;; non-ASCII value -> nil (the caller falls back to a hash)
-    ($n (t--target-reference (funcall get-target "中文")))
-    ;; empty value -> nil
-    ($n (t--target-reference '(target (:value ""))))
-    ;; non-string :value -> nil
-    ($n (t--target-reference '(target (:value 123))))
-    ;; newline in value must not pass via line-anchored ^/$
-    ($n (t--target-reference '(target (:value "foo\n<s>"))))))
+  (dolist (name '("foo" "my-tag_1" "Foo-1" "x"))
+    ($l (t--target-reference (t-get-element (format "<<%s>>" name) 'target) nil)
+        name))
+  ($l (t--target-reference (t-get-element "<<<bar>>>" 'radio-target) nil)
+      "org9c07752c")
+  (dolist (name '("my target" "123" "foo.bar" "中文" "" 123 "foo\n<s>"))
+    (let ((target `(target (:value ,name))))
+      ($l (t--target-reference target nil)
+          (t--hash-reference (t--reference-key target) 0)))))
 
 (ert-deftest t--check-id ()
   "Tests for `org-w3ctr--check-id'."
@@ -1386,7 +1368,7 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
                                     (list :foo 1) t)))
   ($l (t--reference (t-get-element "<<foo>>" 'target) (list :foo 1) t) "foo")
   ($l (t--reference (t-get-element "<<<bar>>>" 'radio-target) (list :foo 1) t)
-      "bar")
+      "org9c07752c")
   ;; Duplicate explicit IDs across distinct elements signal `org-w3ctr-error'.
   ($e!l (org-export-string-as
          ($c "* A\n:PROPERTIES:\n:CUSTOM_ID: dup\n:END:\n"
@@ -1401,6 +1383,17 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
          "#+name: dup\nfoo\n\n#+attr__: (id dup)\nbar\n"
          'w3ctr t)
         '(org-w3ctr-error "Duplicate HTML id \"dup\"")))
+
+(ert-deftest t--reference-duplicate-target-names ()
+  "Reject duplicate names across both kinds of Org target."
+  (dolist (source '("<<same>>\n\n<<same>>"
+                    "<<<same>>>\n\n<<<same>>>"
+                    "<<same>>\n\n<<<same>>>"
+                    "<<<same>>>\n\n<<same>>"))
+    ($e!l (org-export-string-as source 'w3ctr t)
+          '(org-w3ctr-error "Duplicate Org target name \"same\" at line 3")))
+  ($e!l (org-export-string-as "<<two words>>\n\n<<two words>>" 'w3ctr t)
+        '(org-w3ctr-error "Duplicate Org target name \"two words\" at line 3")))
 
 (ert-deftest t--explicit-id ()
   "Tests for `org-w3ctr--explicit-id'."
@@ -1482,7 +1475,7 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ($l (funcall id-of "* H\n:PROPERTIES:\n:CUSTOM_ID: cid2\n:END:" 'headline)
         "cid2")
     ($l (funcall id-of "<<tgt>>" 'target) "tgt")
-    ($l (funcall id-of "<<<rtgt>>>" 'radio-target) "rtgt")
+    ($l (funcall id-of "<<<rtgt>>>" 'radio-target) "org293c9264")
     ;; NAMED-ONLY: anonymous element without explicit id returns nil; with
     ;; NAMED-ONLY nil it receives a generated hash id.
     ($n (funcall ex "" t))
@@ -7764,8 +7757,8 @@ using `signal' for WINNER when the dispatcher signals an error."
   (t-check-element-values
    #'t-radio-target
    '(("<<<th1>>> <<<th2>>>"
-      "<span id=\"th2\">th2</span>"
-      "<span id=\"th1\">th1</span>")))
+      "<span id=\"orgfa36fb96\">th2</span>"
+      "<span id=\"orgf0018e18\">th1</span>")))
   (let ((out (org-export-string-as "<<<*th1*>>> *th1*" 'w3ctr t)))
     ($s (string-match
          ($c "<span id=\"\\(org[0-9a-f]+\\)\"><b>th1</b></span> "
@@ -9093,7 +9086,7 @@ using `signal' for WINNER when the dispatcher signals an error."
                  (org-element-parse-buffer)))
          (link (car (org-element-map tree 'link #'identity)))
          (info (list :parse-tree tree)))
-    ($l (t--link-radio link "rad" info) "<a href=\"#rad\">rad</a>")
+    ($l (t--link-radio link "rad" info) "<a href=\"#org177e560a\">rad</a>")
     ;; An unexported radio target (such as one inside `:noexport:')
     ;; degrades to plain text instead of emitting a dead anchor.
     ($l (t--link-radio link "rad" '(:parse-tree nil)) "rad")
@@ -9346,7 +9339,7 @@ using `signal' for WINNER when the dispatcher signals an error."
         "<a href=\"#tab\">the table</a>")
        ;; Radio target link.
        ("<<<radio>>>\n\nSee radio here."
-        "<a href=\"#radio\">radio</a>")
+        "<a href=\"#org14ee1b77\">radio</a>")
        ;; A code-reference link points at the block that defines the
        ;; label, so the block is the addressable unit.
        (,($c "#+name: ex\n#+begin_example\nx (ref:sc)\n#+end_example\n\n"
