@@ -57,9 +57,17 @@
 
 服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
 
+### 服务端数学 `<head>` 样式由 RPC 提供 `review` `math`
+
+目前 SVG/MathML 服务端渲染输出的 DOM 结构在 `jstools/lib/math.js` 生成，而配套的 `<style>` 硬编码在 `ox-w3ctr.el` 的 `org-w3ctr-svg-math-style` 与 `org-w3ctr-mathml-style`。改为由 `renderMathDocument` 一并返回 `{ items, head }`，Elisp 存入 `info` 供 `org-w3ctr-math-head-default-function` 读取，实现结构与样式单一事实来源，并可按需省略（如纯行内公式文档）。审阅到 `;;;; Math config` 时一并敲定。
+
 ### jstools 分包可用性检查 `review` `js`
 
 `org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查。若环境中缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用，直到首次 RPC 才失败而非干净降级。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装的能力。
+
+### 低级标题邻接脚注节时的列表开合 `review` `html`
+
+`org-w3ctr--build-low-level-headline` 使用 `org-export-first-sibling-p` / `org-export-last-sibling-p` 判断 `<ol>`/`<ul>` 的开合。当开启 `:html-honor-ox-headline-levels` 且 `:headline-levels` 为 `0`（使一级标题也降级为列表项）时，若同级存在 `:footnote-section-p` 标题（`org-w3ctr-headline` 返回 `nil` 将其跳过），邻接的低级标题仍会把它当成可见兄弟，导致列表少开或未闭合。
 
 ## Tier 2：文档
 
@@ -76,6 +84,17 @@
 ### Fontify 配色色相区分度 `fontify` `css`
 
 在 `org-w3ctr-fontify-palette` 中，`m`（常量）、`v`（变量）、`o` 与 `n`（数字）目前共用完全相同的蓝色（浅色 `#0550ae` / 深色 `#79c0ff`），而 `s`（字符串）也是蓝色系。这套配色刻意保持克制，且在全部六种代码背景上均满足 WCAG AA 4.5:1 对比度，因此优先级较低；若密集表达式中数字字面量与变量过于难以区分，可将 `n`（或 `s`）微调为仍能通过 `org-w3ctr--fontify-stylesheet-shipped` 检查的独立色相，然后通过 `org-w3ctr-fontify-update-stylesheet` 重新生成样式表。
+
+### 服务端 MathJax 导出选项 `options` `math`
+
+按需评估是否允许用户自定义服务端 MathJax（`svg-by-mathjax` / `mathml-by-mathjax`）的渲染参数；待 Tier 1、Tier 2 全部完成后再视真实需求决定，不提前引入推测性选项。
+
+决策背景与约束：
+
+- **延后原因**：多数用户直接使用客户端 `mathjax`（已通过 `org-w3ctr-mathjax-config` 与 `org-w3ctr-math-head-function` 拥有完整控制权），而服务端模式的自定义宏（`\newcommand`、`\DeclareMathOperator`）与按需扩展包（`\require{...}`）已由 `#+LATEX:` 覆盖。
+- **禁止透传任意 MathJax 原始配置**：`jstools/lib/math.js` 依赖 `ui/safe`（安全过滤）、`[-] noundefined`（未定义宏直接报错）和局部 `<defs>`（供 `org-w3ctr--hoist-svg-defs` 去重），且 `MathJax.init` 为进程级单例（`loader`、`output.font` 等初始化期选项无法按次导出廉价切换）；任意透传既会破坏上述不变量，也会把公共 API 绑死在 MathJax 4 的内部配置结构上。
+- **表现层归 CSS**：边距、对齐、配色、暗色模式、横向滚动等纯样式需求通过 CSS 或 `org-w3ctr-math-head-function` 解决，不做成 RPC 选项。
+- **若后续开放的形态**：仅放行少量每文档廉价切换且不破坏不变量的语义白名单（例如方程编号 `tags` / `tagSide`、中英文混排常用的 `mtextInheritFont`、字号对齐用的 `scale`），优先收敛为单个结构化 plist 选项并对未知键或非法值显式报 `org-w3ctr-error`，避免 `:options-alist` 膨胀。
 
 ## Tier 4：长期性能与架构
 
