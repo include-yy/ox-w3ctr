@@ -253,8 +253,8 @@
     (:html-self-link-headlines nil nil t-self-link-headlines)
     (:html-heading-format-function nil nil t-heading-format-function)
     ;; <meta>
-    (:html-file-timestamp-function nil nil t-file-timestamp-function)
     (:html-viewport nil nil t-viewport)
+    (:html-meta-tags nil nil t-meta-tags)
     (:author "AUTHOR" nil user-full-name space)
     (:description "DESCRIPTION" nil nil newline)
     (:keywords "KEYWORDS" nil nil space)
@@ -1108,16 +1108,6 @@ number and self-link from `org-w3ctr--headline-secno' and
   :type 'function)
 
 ;;;; <meta>
-(defcustom t-file-timestamp-function #'t-file-timestamp-default-function
-  "Function to generate the file timestamp for the HTML head comment.
-
-The function takes INFO as its only argument.  Return a string for the
-comment, or nil to omit it.  Any other result signals `org-w3ctr-error'.
-Setting this option to nil selects `org-w3ctr-file-timestamp-default-function',
-which generates a UTC timestamp in ISO 8601 format (YYYY-MM-DDThh:mmZ)."
-  :group 'org-export-w3ctr
-  :type '(choice (const :tag "Use the default timestamp function" nil) function))
-
 (defcustom t-viewport '((width "device-width")
                         (initial-scale "1")
                         (minimum-scale "")
@@ -1665,7 +1655,7 @@ byte-compiled code."
       :html-toplevel-hlevel :html-honor-ox-headline-levels
       :html-heading-format-function
       ;; <meta>, Math, and CC badges
-      :html-file-timestamp-function :html-viewport
+      :html-viewport :html-meta-tags
       :time-stamp-file :with-author :author :title
       :html-mathjax-config :html-math-head-function
       :html-use-cc-badges :html-license :html-license-format-function
@@ -7719,15 +7709,14 @@ low-level list item or a normal section."
 
 ;; Options:
 ;; - :time-stamp-file (`org-export-time-stamp-file')
-;; - :html-file-timestamp-function (`org-w3ctr-file-timestamp-function')
 ;; - `org-w3ctr-coding-system'
 ;; - :html-viewport (`org-w3ctr-viewport')
+;; - :html-meta-tags (`org-w3ctr-meta-tags')
 ;; - :author #+AUTHOR: (`user-full-name')
 ;; - :with-author (`org-export-with-author')
 ;; - :title #+TITLE:
 ;; - :description #+DESCRIPTION:
 ;; - :keywords #+KEYWORDS:
-;; - `org-w3ctr-meta-tags'
 
 (defun t--build-meta-entry (label identity &optional content)
   "Build a <meta> tag from LABEL, IDENTITY, and optional CONTENT.
@@ -7745,32 +7734,16 @@ escaped; callers pass a literal attribute name."
      (format " content=\"%s\"" (t--encode-plain-text* content)))
    ">\n"))
 
-(defun t-file-timestamp-default-function (_info)
-  "Return the current timestamp in ISO 8601 format (YYYY-MM-DDThh:mmZ).
-INFO is unused."
-  (declare (ftype (function (list) string))
-           (side-effect-free t) (important-return-value t))
-  (format-time-string "%FT%RZ" nil t))
-
 (defun t--get-info-file-timestamp (info)
   "Return the file timestamp string from the INFO plist.
 
-INFO is the info plist.  Return nil when `:time-stamp-file' is nil;
-otherwise call the function in `:html-file-timestamp-function' (or
-`org-w3ctr-file-timestamp-default-function' when nil) with INFO and
-return its result.  Signal `org-w3ctr-error' for an invalid function
-or a return value other than a string or nil."
+INFO is the info plist.  When `:time-stamp-file' is non-nil, return
+the current UTC timestamp in ISO 8601 format (YYYY-MM-DDThh:mmZ);
+otherwise return nil."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when (t--pget info :time-stamp-file)
-    (let ((fun (or (t--pget info :html-file-timestamp-function)
-                   #'t-file-timestamp-default-function)))
-      (unless (functionp fun)
-        (t-error "Invalid file timestamp function: %S" fun))
-      (let ((timestamp (funcall fun info)))
-        (unless (string-or-null-p timestamp)
-          (t-error "Invalid file timestamp result: %S" timestamp))
-        timestamp))))
+    (format-time-string "%FT%RZ" nil t)))
 
 (defun t--ensure-charset-utf8 ()
   "Return \"utf-8\" after validating `org-w3ctr-coding-system'.
@@ -7790,18 +7763,35 @@ not UTF-8."
 (defun t--build-viewport-options (info)
   "Build the viewport <meta> tag from `:html-viewport'.
 
-INFO is the info plist.  Keep the option's entries whose value is
+INFO is the info plist.  Validate that `:html-viewport' is a proper
+list of (KEY VALUE) pairs, where KEY is a non-nil symbol or non-blank
+string and VALUE is a string or nil.  Keep entries whose VALUE is
 non-whitespace, format them as key=value pairs separated by commas,
-and return nil when nothing remains."
+and return nil when nothing remains.  Signal `org-w3ctr-error' for
+malformed options."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (when-let* ((opts (seq-filter
-                     (lambda (x) (t--nw-p (cadr x)))
-                     (t--pget info :html-viewport))))
-    (t--build-meta-entry
-     "name" "viewport"
-     (mapconcat (pcase-lambda (`(,k ,v)) (format "%s=%s" k v))
-                opts ", "))))
+  (let ((viewport (t--pget info :html-viewport))
+        opts)
+    (unless (proper-list-p viewport)
+      (t-error "Invalid :html-viewport option: %S" viewport))
+    (dolist (entry viewport)
+      (unless (and (proper-list-p entry) (length= entry 2))
+        (t-error "Invalid :html-viewport entry: %S" entry))
+      (let* ((k (car entry))
+             (v (cadr entry))
+             (key (cond ((and k (symbolp k)) (symbol-name k))
+                        ((stringp k) (t--nw-trim k)))))
+        (unless (and key (not (string-match-p "[ \t\n\f\r,=]" key)))
+          (t-error "Invalid :html-viewport key: %S" k))
+        (unless (string-or-null-p v)
+          (t-error "Invalid :html-viewport value for %s: %S" key v))
+        (when-let* ((val (t--nw-trim v)))
+          (push (format "%s=%s" key val) opts))))
+    (when opts
+      (t--build-meta-entry
+       "name" "viewport"
+       (mapconcat #'identity (nreverse opts) ", ")))))
 
 (defun t--get-info-title-raw (info)
   "Return the title from the INFO plist as plain text.
@@ -7850,17 +7840,32 @@ author, description, keywords, and generator meta tags."
    '("name" "generator" "Org Mode")))
 
 (defun t--build-meta-tags (info)
-  "Build the HTML <meta> tags from `org-w3ctr-meta-tags'.
+  "Build the HTML <meta> tags from `:html-meta-tags'.
 
-INFO is the info plist.  Evaluate the option (calling it with INFO
-when it is a function) and build one <meta> tag per entry."
+INFO is the info plist.  Evaluate `:html-meta-tags' (calling it with
+INFO when it is a function), validate each non-nil (LABEL IDENTITY
+&optional CONTENT) entry, and build one <meta> tag per entry.  Signal
+`org-w3ctr-error' for an invalid option or entry."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (mapconcat
-   (lambda (args) (apply #'t--build-meta-entry args))
-   (remq nil (if (functionp t-meta-tags)
-                 (funcall t-meta-tags info)
-               t-meta-tags))))
+  (let* ((spec (t--pget info :html-meta-tags))
+         (entries (cond ((functionp spec) (funcall spec info))
+                        ((proper-list-p spec) spec)
+                        (t (t-error "Invalid :html-meta-tags option: %S"
+                                    spec)))))
+    (unless (proper-list-p entries)
+      (t-error "Meta tags function returned a non-list: %S" entries))
+    (mapconcat
+     (lambda (entry)
+       (unless (and (proper-list-p entry) (<= 2 (length entry) 3))
+         (t-error "Invalid :html-meta-tags entry: %S" entry))
+       (pcase-let ((`(,label ,identity ,content) entry))
+         (unless (and (stringp label) (stringp identity)
+                      (string-or-null-p content))
+           (t-error "Invalid :html-meta-tags entry: %S" entry))
+         (t--build-meta-entry
+          (t--check-attr-name label) identity content)))
+     (remq nil entries))))
 
 (defun t--build-meta-info (info)
   "Return the head meta block for the exported document.
@@ -7868,7 +7873,7 @@ when it is a function) and build one <meta> tag per entry."
 INFO is the info plist.  Return the export-timestamp comment (when
 `:time-stamp-file' is set), the charset, the viewport (when
 `:html-viewport' is set), the title, and the tags from
-`org-w3ctr-meta-tags'."
+`:html-meta-tags'."
   (declare (ftype (function (list) string))
            (important-return-value t))
   (concat

@@ -10161,46 +10161,14 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (it "name" "apos" "'v1.2'")
         "<meta name=\"apos\" content=\"&apos;v1.2&apos;\">\n")))
 
-(ert-deftest t-file-timestamp-default-function ()
-  "Tests for `org-w3ctr-file-timestamp-default-function'."
-  ($s (string-match-p
-       ($c "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}"
-           "T[0-9]\\{2\\}:[0-9]\\{2\\}Z\\'")
-       (t-file-timestamp-default-function nil))))
-
 (ert-deftest t--get-info-file-timestamp ()
   "Tests for `org-w3ctr--get-info-file-timestamp'."
   ($n (t--get-info-file-timestamp nil))
-  ;; A nil function falls back to the default.
-  (cl-letf (((symbol-function 't-file-timestamp-default-function)
-             (lambda (_info) "2026-01-01T00:00Z")))
-    ($l (t--get-info-file-timestamp '(:time-stamp-file t))
-        "2026-01-01T00:00Z")
-    ($l (t--get-info-file-timestamp
-         '(:time-stamp-file t :html-file-timestamp-function nil))
-        "2026-01-01T00:00Z"))
-  ;; Custom function receives INFO and returns its string.
-  ($l (t--get-info-file-timestamp
-       (list :time-stamp-file t :tag "ok"
-             :html-file-timestamp-function
-             (lambda (info) (plist-get info :tag))))
-      "ok")
-  ;; Non-nil non-function signals org-w3ctr-error.
-  ($e!l (t--get-info-file-timestamp
-         '(:time-stamp-file t :html-file-timestamp-function "bad"))
-        '(org-w3ctr-error "Invalid file timestamp function: \"bad\"")))
-
-(ert-deftest t--get-info-file-timestamp-results ()
-  "Write string results as head comments and omit the comment for nil."
-  (cl-flet ((head (value)
-              (t--build-meta-info
-               (list :title "Test" :time-stamp-file t
-                     :html-file-timestamp-function (lambda (_info) value)))))
-    (let ((without (t--build-meta-info '(:title "Test"))))
-      ($l (head "stamp") (concat "<!-- stamp -->\n" without))
-      ($l (head "") (concat "<!--  -->\n" without))
-      ($l (head nil) without))
-    ($e!l (head 42) '(org-w3ctr-error "Invalid file timestamp result: 42"))))
+  ($n (t--get-info-file-timestamp '(:time-stamp-file nil)))
+  ($s (string-match-p
+       ($c "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}"
+           "T[0-9]\\{2\\}:[0-9]\\{2\\}Z\\'")
+       (t--get-info-file-timestamp '(:time-stamp-file t)))))
 
 (ert-deftest t--ensure-charset-utf8 ()
   "Tests for `org-w3ctr--ensure-charset-utf8'."
@@ -10237,7 +10205,20 @@ using `signal' for WINNER when the dispatcher signals an error."
         "<meta name=\"viewport\" content=\"a=b\">\n")
     ($l (f '(("a" "b") ("b" "") ("c" "d")))
         "<meta name=\"viewport\" content=\"a=b, c=d\">\n")
-    ($n (f '(("a" nil) ("b" nil) ("c" "  ")))))
+    ($n (f '(("a" nil) ("b" nil) ("c" "  "))))
+    ($l (f '((width "  device-width  ")))
+        "<meta name=\"viewport\" content=\"width=device-width\">\n")
+    ;; Malformed option, entry, key, or non-string value signals org-w3ctr-error.
+    (dolist (bad '("bad"
+                   ((width . "1"))
+                   ((width))
+                   ((width "1" "extra"))
+                   ((nil "1"))
+                   (("  " "1"))
+                   (("a=b" "1"))
+                   (("a,b" "1"))
+                   ((initial-scale 1))))
+      ($e! (f bad) 'org-w3ctr-error)))
   (t-check-element-values
    #'t--build-viewport-options
    `(("" ,($c "<meta name=\"viewport\" content=\"width=device-width,"
@@ -10318,34 +10299,58 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--build-meta-tags ()
   "Tests for `org-w3ctr--build-meta-tags'."
-  (let ((t-meta-tags '(("a" "b" "test"))))
-    ($l (t--build-meta-tags nil) "<meta a=\"b\" content=\"test\">\n"))
-  (let ((t-meta-tags '(("a" "b" nil))))
-    ($l (t--build-meta-tags nil) "<meta a=\"b\">\n"))
-  (let ((t-meta-tags '(("a" "b" "c") nil ("d" "e" "f"))))
-    ($l (t--build-meta-tags nil)
-        ($c "<meta a=\"b\" content=\"c\">\n"
-            "<meta d=\"e\" content=\"f\">\n")))
-  (let ((t-meta-tags #'t-meta-tags-default))
-    ($l (t--build-meta-tags '(:with-author t :author "Alice"))
-        ($c "<meta name=\"author\" content=\"Alice\">\n"
-            "<meta name=\"generator\" content=\"Org Mode\">\n"))))
+  ($l (t--build-meta-tags nil) "")
+  ($l (t--build-meta-tags '(:html-meta-tags (("a" "b" "test"))))
+      "<meta a=\"b\" content=\"test\">\n")
+  ($l (t--build-meta-tags '(:html-meta-tags (("a" "b" nil))))
+      "<meta a=\"b\">\n")
+  ($l (t--build-meta-tags '(:html-meta-tags (("a" "b"))))
+      "<meta a=\"b\">\n")
+  ($l (t--build-meta-tags '(:html-meta-tags (("a" "b" "c") nil ("d" "e" "f"))))
+      ($c "<meta a=\"b\" content=\"c\">\n"
+          "<meta d=\"e\" content=\"f\">\n"))
+  ($l (t--build-meta-tags
+       (list :html-meta-tags #'t-meta-tags-default
+             :with-author t :author "Alice"))
+      ($c "<meta name=\"author\" content=\"Alice\">\n"
+          "<meta name=\"generator\" content=\"Org Mode\">\n"))
+  ;; Export-local :html-meta-tags overrides `org-w3ctr-meta-tags'.
+  (let ((html (org-export-string-as
+               "Body." 'w3ctr nil
+               '(:html-meta-tags (("name" "custom" "ok"))))))
+    ($s (string-search "<meta name=\"custom\" content=\"ok\">" html))
+    ($n (string-search "<meta name=\"generator\"" html)))
+  ;; Invalid option, return value, entry shape, or attribute name signals error.
+  (dolist (bad '("bad"
+                 (("a" . "b"))
+                 (("only-one"))
+                 (("a" "b" "c" "d"))
+                 ((name "author" "Alice"))
+                 (("name" 123))
+                 (("name" "author" 123))
+                 (("bad attr" "x" "y"))
+                 (("a\"b" "x" "y"))))
+    ($e! (t--build-meta-tags (list :html-meta-tags bad)) 'org-w3ctr-error))
+  ($e! (t--build-meta-tags
+        (list :html-meta-tags (lambda (_info) "not-a-list")))
+       'org-w3ctr-error))
 
 (ert-deftest t--build-meta-info ()
   "Tests for `org-w3ctr--build-meta-info'."
-  (let ((t-meta-tags '(("name" "generator" "Org Mode"))))
+  (let ((tags '(("name" "generator" "Org Mode"))))
     (cl-letf (((symbol-function 't--get-info-file-timestamp)
                (lambda (_info) "2026-01-01T00:00Z")))
-      ($l (t--build-meta-info '(:title "Test"))
+      ($l (t--build-meta-info (list :title "Test" :html-meta-tags tags))
           ($c "<!-- 2026-01-01T00:00Z -->\n"
               "<meta charset=\"utf-8\">\n"
               "<title>Test</title>\n"
               "<meta name=\"generator\" content=\"Org Mode\">\n")))
-    ($l (t--build-meta-info '(:title "Test"))
+    ($l (t--build-meta-info (list :title "Test" :html-meta-tags tags))
         ($c "<meta charset=\"utf-8\">\n"
             "<title>Test</title>\n"
             "<meta name=\"generator\" content=\"Org Mode\">\n"))
-    ($l (t--build-meta-info '(:title "Test" :html-viewport (("a" "b"))))
+    ($l (t--build-meta-info
+         (list :title "Test" :html-viewport '(("a" "b")) :html-meta-tags tags))
         ($c "<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"a=b\">\n"
             "<title>Test</title>\n"
@@ -12030,9 +12035,6 @@ Static check; see the comments for what it does not catch."
     (let ((w (widget-convert (custom-variable-type 't-with-latex))))
       (unless (widget-apply w :match t) (push 't-with-latex-alias bad)))
     ($n bad))
-  (let ((widget (widget-convert (custom-variable-type 't-file-timestamp-function))))
-    ($s (widget-apply widget :match nil))
-    ($s (widget-apply widget :match #'t-file-timestamp-default-function)))
   (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
     (dolist (value '(nil plain my-engine (shiki my-engine plain)))
       ($s (widget-apply widget :match value)))
