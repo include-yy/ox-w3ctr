@@ -10459,7 +10459,9 @@ using `signal' for WINNER when the dispatcher signals an error."
          '(:html-math-head-function (lambda (_i) nil))) nil)
     ($e!l (t--build-math-config
            '(:html-math-head-function (lambda (_i) 42)))
-          '(org-w3ctr-error "Math head function returned a non-string: 42"))))
+          '(org-w3ctr-error "Math head function returned a non-string: 42"))
+    ($e!l (t--build-math-config '(:html-math-head-function "bad"))
+          '(org-w3ctr-error "Invalid :html-math-head-function: \"bad\""))))
 
 ;;;; Rest of <head>
 

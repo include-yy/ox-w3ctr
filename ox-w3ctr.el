@@ -7970,16 +7970,18 @@ otherwise."
 INFO is the info plist.  Call the function in
 `:html-math-head-function', or
 `org-w3ctr-math-head-default-function' when it is nil.  A custom
-head function may return nil; any other non-string result signals
-`org-w3ctr-error'."
+head function may return nil; an invalid function or any other
+non-string result signals `org-w3ctr-error'."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (let ((out (funcall (or (t--pget info :html-math-head-function)
-                          #'t-math-head-default-function)
-                      info)))
-    (unless (string-or-null-p out)
-      (t-error "Math head function returned a non-string: %S" out))
-    out))
+  (let ((fun (or (t--pget info :html-math-head-function)
+                 #'t-math-head-default-function)))
+    (unless (functionp fun)
+      (t-error "Invalid :html-math-head-function: %S" fun))
+    (let ((out (funcall fun info)))
+      (unless (string-or-null-p out)
+        (t-error "Math head function returned a non-string: %S" out))
+      out)))
 
 ;;;; Rest of <head>
 
