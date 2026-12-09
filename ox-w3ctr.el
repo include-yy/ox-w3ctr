@@ -8853,9 +8853,55 @@ or nil when VALUE selects none of the three or the list is empty."
 ;; - :title #+TITLE:
 ;; - :subtitle #+SUBTITLE:
 ;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
+;; - :html-logo (`org-w3ctr-logo')
+;; - :html-logo-format-function (`org-w3ctr-logo-format-function')
 ;; - :html-include-fixup-js (`org-w3ctr-include-fixup-js')
 ;; - :html-fixup-js (`org-w3ctr-fixup-js')
 ;; - :zeroth-section-output (internal)
+
+(defconst t--mjx-defs-path-regexp
+  (concat "[ \t\n]*\\(<path id=\"\\(MJX-[0-9]+-"
+          "\\([^\"]+\\)\\)\"[^>]*>\\(?:</path>\\)?\\)")
+  "Match one MathJax glyph <path> element inside a <defs> block.")
+
+(defun t--parse-mjx-defs (inner)
+  "Return (ID SUFFIX PATH) triples if INNER holds only MathJax glyph paths.
+Return nil when INNER is empty or contains anything else."
+  (declare (ftype (function (string) list))
+           (pure t) (important-return-value t))
+  (let ((case-fold-search nil)
+        (len (length inner))
+        (pos 0)
+        glyphs)
+    (while (and (< pos len)
+                (string-match t--mjx-defs-path-regexp inner pos)
+                (= (match-beginning 0) pos))
+      (push (list (match-string 2 inner)
+                  (match-string 3 inner)
+                  (match-string 1 inner))
+            glyphs)
+      (setq pos (match-end 0)))
+    (when (and glyphs (not (string-match-p "[^ \t\n]" inner pos)))
+      (nreverse glyphs))))
+
+(defun t--rewrite-mjx-hrefs (beg end aliases)
+  "Rewrite MathJax `href=\"#MJX-...\"' references in [BEG, END) using ALIASES.
+Leave point at the end of the rewritten region."
+  (declare (ftype (function (integer integer hash-table) t)))
+  (when (save-excursion
+          (goto-char beg)
+          (search-forward "href=\"#MJX-" end t))
+    (let ((case-fold-search nil)
+          (end-mark (copy-marker end)))
+      (unwind-protect
+          (progn
+            (goto-char beg)
+            (while (re-search-forward
+                    "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\"" end-mark t)
+              (when-let* ((alias (gethash (match-string 1) aliases)))
+                (replace-match alias t t nil 1)))
+            (goto-char end-mark))
+        (set-marker end-mark nil)))))
 
 (defun t--hoist-svg-defs (html)
   "Hoist and deduplicate MathJax SVG <defs> blocks in HTML.
@@ -8869,15 +8915,13 @@ holding the shared <defs>.  Leave non-MathJax <defs> untouched, and
 return HTML unchanged when fewer than two MathJax <defs> blocks exist."
   (declare (ftype (function (string) string))
            (important-return-value t))
-  (let ((path-re (concat "[ \t\n]*\\(<path id=\"\\(MJX-[0-9]+-"
-                         "\\([^\"]+\\)\\)\"[^>]*>\\(?:</path>\\)?\\)"))
-        (seen (make-hash-table :test #'equal))
+  (let ((seen (make-hash-table :test #'equal))
         (aliases (make-hash-table :test #'equal))
-        (case-fold-search nil)
         (count 0)
         glyphs)
     (with-temp-buffer
       (insert html)
+      ;; Pass 1: collect and remove MathJax-only <defs> blocks.
       (goto-char (point-min))
       (while (let ((case-fold-search t))
                (re-search-forward t--latex-markup-regexp nil t))
@@ -8887,35 +8931,25 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
                (token (downcase (or name (match-string-no-properties 0)))))
           (if (not (and (equal name "defs") (= (- end beg) 6)))
               (t--skip-html-opaque token)
-            (let ((inner-beg end))
-              (when (search-forward "</defs>" nil t)
-                (let* ((close (match-beginning 0))
-                       (defs-end (point))
-                       (inner (buffer-substring-no-properties inner-beg close))
-                       (len (length inner))
-                       (ppos 0)
-                       block-glyphs)
-                  (while (and (< ppos len)
-                              (string-match path-re inner ppos)
-                              (= (match-beginning 0) ppos))
-                    (push (list (match-string 2 inner) (match-string 3 inner)
-                                (match-string 1 inner))
-                          block-glyphs)
-                    (setq ppos (match-end 0)))
-                  (when (and block-glyphs
-                             (not (string-match-p "[^ \t\n]" inner ppos)))
-                    (setq count (1+ count))
-                    (pcase-dolist (`(,id ,suffix ,path) (nreverse block-glyphs))
-                      (puthash id (concat "MJX-0-" suffix) aliases)
-                      (unless (gethash suffix seen)
-                        (puthash suffix t seen)
-                        (push (replace-regexp-in-string
-                               "\\`<path id=\"MJX-[0-9]+-"
-                               "<path id=\"MJX-0-" path t t)
-                              glyphs)))
-                    (delete-region beg defs-end))))))))
+            (when (let ((case-fold-search nil))
+                    (search-forward "</defs>" nil t))
+              (when-let* ((defs-end (point))
+                          (parsed (t--parse-mjx-defs
+                                   (buffer-substring-no-properties
+                                    end (match-beginning 0)))))
+                (setq count (1+ count))
+                (pcase-dolist (`(,id ,suffix ,path) parsed)
+                  (puthash id (concat "MJX-0-" suffix) aliases)
+                  (unless (gethash suffix seen)
+                    (puthash suffix t seen)
+                    (push (replace-regexp-in-string
+                           "\\`<path id=\"MJX-[0-9]+-"
+                           "<path id=\"MJX-0-" path t t)
+                          glyphs)))
+                (delete-region beg defs-end))))))
       (if (< count 2)
           html
+        ;; Pass 2: rewrite glyph references in non-opaque tags.
         (goto-char (point-min))
         (while (let ((case-fold-search t))
                  (re-search-forward t--latex-markup-regexp nil t))
@@ -8923,24 +8957,9 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
                  (end (point))
                  (name (match-string-no-properties 1))
                  (token (downcase (or name (match-string-no-properties 0)))))
-            (if (not name)
-                (t--skip-html-opaque token)
-              (when (save-excursion
-                      (goto-char beg)
-                      (search-forward "href=\"#MJX-" end t))
-                (let ((end-mark (copy-marker end)))
-                  (unwind-protect
-                      (progn
-                        (goto-char beg)
-                        (while (re-search-forward
-                                "href=\"#\\(MJX-[0-9]+-[^\"]+\\)\""
-                                end-mark t)
-                          (when-let* ((alias
-                                       (gethash (match-string 1) aliases)))
-                            (replace-match alias t t nil 1)))
-                        (goto-char end-mark))
-                    (set-marker end-mark nil))))
-              (t--skip-html-opaque token))))
+            (when name
+              (t--rewrite-mjx-hrefs beg end aliases))
+            (t--skip-html-opaque token)))
         (goto-char (point-min))
         (insert "<svg aria-hidden=\"true\" width=\"0\" height=\"0\" "
                 "style=\"position:absolute;overflow:hidden\"><defs>")
@@ -9114,6 +9133,22 @@ The next export that uses either bundled asset reads it from disk."
   (setq t--fixup-js-cache nil
         t--fontify-client-config-cache nil))
 
+(defun t--call-template-hook (option info)
+  "Call the optional template hook OPTION in INFO, returning HTML or \"\".
+Return \"\" when OPTION is nil or the hook returns nil.  Signal
+`org-w3ctr-error' for a non-function hook or a non-string result."
+  (declare (ftype (function (symbol list) string))
+           (important-return-value t))
+  (if-let* ((fun (t--pget info option)))
+      (progn
+        (unless (functionp fun)
+          (t-error "Invalid %s: %S" option fun))
+        (let ((out (funcall fun info)))
+          (unless (string-or-null-p out)
+            (t-error "%s returned %S; expected HTML or nil" option out))
+          (or out "")))
+    ""))
+
 (defun t-template-1 (contents info)
   "Assemble the full HTML document around CONTENTS for INFO.
 
@@ -9135,16 +9170,12 @@ the visible title or subtitle increments `:html-math-count' before
           ;; A nil `:html-navbar-format-function' suppresses the navbar: the
           ;; option doubles as the switch, unlike the other format hooks,
           ;; which fall back to their defaults.
-          (when-let* ((fun (t--pget info :html-navbar-format-function)))
-            (funcall fun info))
+          (t--call-template-hook :html-navbar-format-function info)
           ;; Logo, title and preamble in the head block.  When
           ;; `:with-title' is nil, keep an invisible `#title' heading so
           ;; the back-to-top anchor still resolves.
           (format "<div class=\"head\">\n%s%s%s</div>\n"
-                  (or (when-let* ((fun (t--pget info
-                                                :html-logo-format-function)))
-                        (funcall fun info))
-                      "")
+                  (t--call-template-hook :html-logo-format-function info)
                   (or (t--build-title info)
                       (format "<h1 id=\"%s\">&lrm;</h1>\n"
                               (t--register-id 'title "title" info)))
@@ -9159,8 +9190,7 @@ the visible title or subtitle increments `:html-math-count' before
              (or (t--nw-p (t--pget info :html-fixup-js))
                  (t--load-fixup-js))))
           ;; Closing document.
-          "</body>
-</html>")))
+          "</body>\n</html>")))
     (concat
      "<!DOCTYPE html>\n"
      (format "<html lang=\"%s\">\n"

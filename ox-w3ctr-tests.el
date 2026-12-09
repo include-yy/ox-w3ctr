@@ -11679,7 +11679,7 @@ that changes them fails here instead of corrupting a TOC silently."
   ($e! (t-logo-default-format-function '(:html-logo 42)) 'org-w3ctr-error)
   ;; End-to-end: plain image link and clickable image link via #+HTML_LOGO:.
   (let ((opts (list :html-include-fixup-js nil
-                    :html-head-include-default-style nil)))
+                    :html-head-include-style nil)))
     (let ((out (org-export-string-as
                 "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
                 'w3ctr nil opts)))
@@ -11818,7 +11818,12 @@ that changes them fails here instead of corrupting a TOC silently."
               ((symbol-function 't--build-head)
                (lambda (_i) (push 'head order) "H")))
       (t-template-1 "" '(:language "en" :html-include-fixup-js nil))
-      ($l (nreverse order) '(title head)))))
+      ($l (nreverse order) '(title head))))
+  ;; Invalid navbar or logo hooks and non-string results signal org-w3ctr-error.
+  (dolist (key '(:html-navbar-format-function :html-logo-format-function))
+    ($e! (t-template-1 "" (list :language "en" key "bad")) 'org-w3ctr-error)
+    ($e! (t-template-1 "" (list :language "en" key (lambda (_i) 42)))
+         'org-w3ctr-error)))
 
 (ert-deftest t-template-1-svg-title-glyphs ()
   "Hoist glyphs shared by the document title and its postamble copy."
