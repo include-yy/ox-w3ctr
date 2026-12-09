@@ -7454,9 +7454,9 @@ arguments."
                              (or null fixnum) (or null string) list list)
                             string))
            (important-return-value t))
-  (let ((todo (t--todo todo todo-type info))
-        (priority (t--priority priority info))
-        (tags (t--tags tags info)))
+  (let ((todo (t--nw-p (t--todo todo todo-type info)))
+        (priority (t--nw-p (t--priority priority info)))
+        (tags (t--nw-p (t--tags tags info))))
     (concat todo (and todo " ")
             priority (and priority " ")
             text (and tags "&#xa0;&#xa0;&#xa0;") tags)))
@@ -7468,7 +7468,8 @@ HEADLINE is the headline element and TEXT its already-exported title.
 Extract the TODO keyword, its type, priority, and tags from HEADLINE,
 then call the function in `:html-headline-format-function' with
 `(TODO TODO-TYPE PRIORITY TEXT TAGS INFO)'.  Return the formatted HTML
-string that function returns."
+string that function returns.  Signal `org-w3ctr-error' for an invalid
+formatter or non-string return value."
   (declare (ftype (function (t string list) string))
            (important-return-value t))
   (let* ((todo (and-let* (((t--pget info :with-todo-keywords))
@@ -7481,10 +7482,15 @@ string that function returns."
          (tags (and with-tags
                     (not (and (eq with-tags 'not-in-toc)
                               (eq (t--pget info :back-end) t--toc-entry-backend)))
-                    (org-export-get-tags headline info))))
-    (funcall (or (t--pget info :html-headline-format-function)
-                 #'t-headline-default-format-function)
-             todo todo-type priority text tags info)))
+                    (org-export-get-tags headline info)))
+         (formatter (or (t--pget info :html-headline-format-function)
+                        #'t-headline-default-format-function)))
+    (unless (functionp formatter)
+      (t-error "Invalid :html-headline-format-function: %S" formatter))
+    (let ((html (funcall formatter todo todo-type priority text tags info)))
+      (unless (stringp html)
+        (t-error "Headline formatter returned %S; expected HTML string" html))
+      html)))
 
 (defun t--build-base-headline (headline info)
   "Build a standard headline string for the document body.
@@ -7666,7 +7672,9 @@ HEADLINE, TITLE, H, ID, CLASS, and INFO."
 HEADLINE is the headline element, CONTENTS its transcoded contents,
 and INFO the info plist.  Format a regular headline, which is not a
 footnote or a low-level headline treated as a list item.  The heading
-block is built by the function in `:html-heading-format-function'."
+block is built by the function in `:html-heading-format-function'.
+Signal `org-w3ctr-error' for an invalid formatter or non-string return
+value."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let* ((h (format "h%d" (min 6 (t--get-headline-hlevel headline info))))
@@ -7677,14 +7685,18 @@ block is built by the function in `:html-heading-format-function'."
                  (org-element-property :HTML_CONTAINER_CLASS headline)))
          (h-cls (t--headline-class
                  (org-element-property :HTML_HEADLINE_CLASS headline)))
-         (heading (funcall (or (t--pget info :html-heading-format-function)
-                               #'t-heading-default-format-function)
-                           headline text h id h-cls info)))
-    (format "<%s id=\"%s\"%s>\n%s%s</%s>\n"
-            c (t--encode-plain-text* id)
-            (or (and c-cls (format " class=\"%s\"" c-cls)) "")
-            heading
-            (or contents "") c)))
+         (formatter (or (t--pget info :html-heading-format-function)
+                        #'t-heading-default-format-function)))
+    (unless (functionp formatter)
+      (t-error "Invalid :html-heading-format-function: %S" formatter))
+    (let ((heading (funcall formatter headline text h id h-cls info)))
+      (unless (stringp heading)
+        (t-error "Heading formatter returned %S; expected HTML string" heading))
+      (format "<%s id=\"%s\"%s>\n%s%s</%s>\n"
+              c (t--encode-plain-text* id)
+              (or (and c-cls (format " class=\"%s\"" c-cls)) "")
+              heading
+              (or contents "") c))))
 
 (defun t-headline (headline contents info)
   "Transcode a HEADLINE element from Org to HTML.

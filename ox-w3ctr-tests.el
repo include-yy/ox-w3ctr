@@ -9654,7 +9654,15 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($c "<span class=\"todo TODO\">TODO</span> "
           "<span class=\"priority\">[A]</span> "
           "Title&#xa0;&#xa0;&#xa0;"
-          "<span class=\"tag\"><span class=\"a\">a</span></span>")))
+          "<span class=\"tag\"><span class=\"a\">a</span></span>"))
+  ;; Blank strings from component formatters do not emit stray separators.
+  (let ((empty (lambda (&rest _) "")))
+    ($l (t-headline-default-format-function
+         "TODO" 'todo 65 "Title" '("a")
+         (list :html-todo-format-function empty
+               :html-priority-format-function empty
+               :html-tags-format-function empty))
+        "Title")))
 
 (ert-deftest t--build-bare-headline ()
   "Tests for `org-w3ctr--build-bare-headline'."
@@ -9682,7 +9690,18 @@ using `signal' for WINNER when the dispatcher signals an error."
    #'t--build-bare-headline
    '(("* TODO a" "<span class=\"todo TODO\">TODO</span> a"))
    t '(:with-todo-keywords t :with-toc nil
-                           :html-headline-format-function nil)))
+                           :html-headline-format-function nil))
+  ;; Invalid formatter or non-string return value signals org-w3ctr-error.
+  (let ((hl (t-get-element "* a" 'headline)))
+    ($e! (t--build-bare-headline
+          hl "a" '(:html-headline-format-function "not-a-fn"))
+         'org-w3ctr-error)
+    ($e! (t--build-bare-headline
+          hl "a" (list :html-headline-format-function (lambda (&rest _) nil)))
+         'org-w3ctr-error)
+    ($e! (t--build-bare-headline
+          hl "a" (list :html-headline-format-function (lambda (&rest _) 42)))
+         'org-w3ctr-error)))
 
 (ert-deftest t--build-bare-headline-tag-visibility ()
   "Pass visible tags to the headline formatter in the TOC and body."
@@ -10068,6 +10087,21 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e! (org-export-string-as
         "* a\n:PROPERTIES:\n:HTML_HEADLINE_CLASS: 123\n:END:\n"
         'w3ctr t '(:with-toc nil))
+       'org-w3ctr-error)
+  ;; Invalid heading formatter or non-string return value signals org-w3ctr-error.
+  ($e! (org-export-string-as
+        "* a\n" 'w3ctr t
+        '(:with-toc nil :html-heading-format-function "not-a-fn"))
+       'org-w3ctr-error)
+  ($e! (org-export-string-as
+        "* a\n" 'w3ctr t
+        (list :with-toc nil
+              :html-heading-format-function (lambda (&rest _) nil)))
+       'org-w3ctr-error)
+  ($e! (org-export-string-as
+        "* a\n" 'w3ctr t
+        (list :with-toc nil
+              :html-heading-format-function (lambda (&rest _) 42)))
        'org-w3ctr-error))
 
 (ert-deftest t-headline ()
