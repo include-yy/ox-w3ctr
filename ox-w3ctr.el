@@ -8,7 +8,7 @@
 
 ;; Package-Version: 0.3.2
 ;; Package-Requires: ((emacs "32.0.50"))
-;; Keywords: tools, html
+;; Keywords: tools, hypermedia
 ;; URL: https://github.com/include-yy/ox-w3ctr
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -38,9 +38,9 @@
 ;; Quick start:
 ;;
 ;; Load `ox-w3ctr' and invoke `org-export-dispatch' (C-c C-e):
-;;   - w H : export to an HTML buffer (`org-w3ctr-export-as-html')
-;;   - w h : export to an HTML file (`org-w3ctr-export-to-html')
-;;   - w o : export to an HTML file and open it
+;; - w H : export to an HTML buffer (`org-w3ctr-export-as-html')
+;; - w h : export to an HTML file (`org-w3ctr-export-to-html')
+;; - w o : export to an HTML file and open it
 ;;
 ;; Configuration options live under the `org-export-w3ctr' customization
 ;; group.
@@ -107,7 +107,7 @@
 
 (defun t-error (string &rest args)
   "Signal an `org-w3ctr-error' error.  STRING is formatted with ARGS."
-  (declare (ftype (function (string &rest t) t)))
+  (declare (ftype (function (string &rest t) nil)))
   (signal 't-error (list (apply #'format-message string args))))
 
 ;; Transcoders share the non-empty INFO plist by identity and call
@@ -206,8 +206,7 @@
     (:html-checkbox-type nil nil t-checkbox-type)
     ;; Special Block
     (:html-special-block-alist nil nil t-special-block-alist)
-    (:html-special-block-head-function
-     nil nil t-special-block-head-function)
+    (:html-special-block-head-function nil nil t-special-block-head-function)
     ;; LaTeX
     (:with-latex nil "tex" t-with-latex)
     (:html-latex-preamble "LATEX" nil nil newline)
