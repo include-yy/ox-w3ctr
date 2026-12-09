@@ -1,148 +1,201 @@
 # Communication Channel (`info`) Contract
 
-Inventory and audit of every property in the Org export communication
-channel (`info` plist) visible to `ox-w3ctr`.  Derived from `ox.el`,
-`oc.el`, `ox-publish.el`, and `ox-w3ctr.el`.
+Inventory and access matrix of every property in the Org export
+communication channel (`info` plist) visible to `ox-w3ctr`.
 
 All reads and writes inside `ox-w3ctr.el` go through `t--pget` /
 `t--pput` (backed by the OINFO cache when `org-w3ctr-oinfo-enabled` is
 non-nil).  `ox-w3ctr.el` asserts at load time that `plist-put` mutates a
 non-empty plist in place so transcoders share `info` by identity.
 
-## 1. `ox.el` Global Options (`org-export-options-alist`, 45 keys)
+The tables below are auto-generated from `ox.el` and `ox-w3ctr.el`:
 
-### 1.1 Read directly by `ox-w3ctr` (16 keys)
+```bash
+emacs --batch -L . -l doc/gen-info-contract.el            # regenerate
+emacs --batch -L . -l doc/gen-info-contract.el -- --check # drift check
+```
 
-| Key | Keyword / Option | Overridden by `ox-w3ctr`? | Where used in `ox-w3ctr.el` |
-|---|---|---|---|
-| `:author` | `AUTHOR` | Yes (`space` behavior) | `<meta>` author, postamble |
-| `:creator` | `CREATOR` | Yes (`t-creator-string`) | Postamble (`org-w3ctr-postamble-default-function`) |
-| `:date` | `DATE` | No | Postamble (`org-w3ctr-postamble-default-function`) |
-| `:language` | `LANGUAGE` | No | `<html lang="...">` |
-| `:preserve-breaks` | `\n` | No | `org-w3ctr-plain-text` |
-| `:time-stamp-file` | `timestamp` | No | `<head>` generated timestamp comment |
-| `:title` | `TITLE` | No | `<title>`, document `<h1>` |
-| `:with-author` | `author` | No | `<meta>` author, postamble |
-| `:with-latex` | `tex` | Yes (`t-with-latex`) | LaTeX fragment / environment / math head |
-| `:with-priority` | `pri` | No | Headline priority |
-| `:with-smart-quotes` | `'` | No | `org-w3ctr-plain-text` |
-| `:with-special-strings` | `-` | No | `org-w3ctr-plain-text` |
-| `:with-tags` | `tags` | No | Headline tags |
-| `:with-title` | `title` | No | Document `<h1>` |
-| `:with-toc` | `toc` | No | Table of contents |
-| `:with-todo-keywords` | `todo` | No | Headline TODO keyword |
+<!-- BEGIN GENERATED -->
+## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 73 keys)
 
-### 1.2 Handled upstream by `ox.el` / `oc.el` (24 keys)
+Dead options (0 readers): **0**.
 
-`ox-w3ctr` does not need to inspect these directly; `ox.el` or `oc.el`
-applies them during pre-processing, tree pruning, or helper calls:
+| Key | Keyword | `#+OPTIONS` | Default | Behavior | OINFO | Readers |
+|---|---|---|---|---|---|---|
+| `:html-footnote-wrapper` | — | — | `org-w3ctr-footnote-wrapper` | — | — | `org-w3ctr--footnote-wrap` |
+| `:html-footnote-separator` | — | — | `org-w3ctr-footnote-separator` | — | — | `org-w3ctr-footnote-reference` |
+| `:html-footnote-section-title` | — | — | `org-w3ctr-footnote-section-title` | — | — | `org-w3ctr--footnote-section` |
+| `:html-checkbox-type` | — | — | `org-w3ctr-checkbox-type` | — | yes | `org-w3ctr--format-checkbox` |
+| `:html-special-block-alist` | — | — | `org-w3ctr-special-block-alist` | — | — | `org-w3ctr--special-block-used-elements`, `org-w3ctr-special-block` |
+| `:html-special-block-head-function` | — | — | `org-w3ctr-special-block-head-function` | — | — | `org-w3ctr--special-block-head` |
+| `:with-latex` | — | `tex` | `org-w3ctr-with-latex` | — | yes | `org-w3ctr--has-math-p`, `org-w3ctr--latex-document-cache`, `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-latex-fragment`, `org-w3ctr-latex-environment`, `org-w3ctr-math-head-default-function` |
+| `:html-latex-preamble` | `LATEX` | — | — | `newline` | — | `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-math-document` |
+| `:html-math-custom-format-function` | — | — | `org-w3ctr-math-custom-format-function` | — | yes | `org-w3ctr--latex-custom-output` |
+| `:html-fontify-faces` | — | — | `org-w3ctr-fontify-faces` | — | — | `org-w3ctr--fontify-face-table` |
+| `:html-fontify-extra-faces` | — | — | `org-w3ctr-fontify-extra-faces` | — | — | `org-w3ctr--fontify-face-table` |
+| `:html-fontify-lang-alist` | — | — | `org-w3ctr-fontify-lang-alist` | — | — | `org-w3ctr--fontify-lang-entry` |
+| `:html-fontify-face-fallback` | — | — | `org-w3ctr-fontify-face-fallback` | — | — | `org-w3ctr--font-lock-tokens`, `org-w3ctr--fontify-check-options` |
+| `:html-fontify-run-mode-hooks` | — | — | `org-w3ctr-fontify-run-mode-hooks` | — | — | `org-w3ctr--font-lock-tokens` |
+| `:html-fontify-reuse-buffer` | — | — | `org-w3ctr-fontify-reuse-buffer` | — | — | `org-w3ctr--font-lock-tokens` |
+| `:html-fontify-shiki-timeout` | — | — | `org-w3ctr-fontify-shiki-timeout` | — | — | `org-w3ctr--fontify-check-options`, `org-w3ctr--shiki-languages`, `org-w3ctr--shiki-tokens` |
+| `:html-fontify-method` | — | `fontify` | `org-w3ctr-fontify-method` | — | — | `org-w3ctr--fontify-chain-for` |
+| `:html-fontify-on-error` | — | — | `org-w3ctr-fontify-on-error` | — | — | `org-w3ctr--fontify-check-options`, `org-w3ctr--fontify-failure`, `org-w3ctr--fontify-unavailable` |
+| `:html-fontify-unknown-language` | — | — | `org-w3ctr-fontify-unknown-language` | — | — | `org-w3ctr--fontify-check-options`, `org-w3ctr--fontify-unknown` |
+| `:html-fontify-client-config` | — | — | `org-w3ctr-fontify-client-config` | — | — | `org-w3ctr-fontify-client-head-default-function` |
+| `:html-fontify-client-head-function` | — | — | `org-w3ctr-fontify-client-head-function` | — | — | `org-w3ctr--build-fontify-client-head` |
+| `:html-text-markup-alist` | — | — | `org-w3ctr-text-markup-alist` | — | yes | `org-w3ctr--get-markup-format` |
+| `:html-timezone` | `HTML_TIMEZONE` | — | `org-w3ctr-timezone` | — | yes | `org-w3ctr--read-timezone`, `org-w3ctr-timestamp-default-format-function` |
+| `:html-export-timezone` | `HTML_EXPORT_TIMEZONE` | — | `org-w3ctr-export-timezone` | — | yes | `org-w3ctr--read-timezone` |
+| `:html-timestamp-formats` | — | — | `org-w3ctr-timestamp-formats` | — | yes | `org-w3ctr--checked-timestamp-formats` |
+| `:html-timestamp-format-function` | — | — | `org-w3ctr-timestamp-format-function` | — | yes | `org-w3ctr-timestamp` |
+| `:html-link-org-files-as-html` | — | — | `org-w3ctr-link-org-files-as-html` | — | yes | `org-w3ctr--link-org-files-as-html` |
+| `:html-inline-images` | — | — | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr-image-link-filter`, `org-w3ctr-standalone-image-p` |
+| `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--expand-image-links`, `org-w3ctr--link-image-p`, `org-w3ctr-inline-image-p` |
+| `:html-extension` | — | — | `org-w3ctr-extension` | — | yes | `org-w3ctr--link-org-files-as-html` |
+| `:html-external-link-function` | — | — | `org-w3ctr-external-link-function` | — | yes | `org-w3ctr--resolve-external-link` |
+| `:html-todo-kwd-class-prefix` | — | — | `org-w3ctr-todo-kwd-class-prefix` | — | yes | `org-w3ctr-todo-default-format-function` |
+| `:html-todo-format-function` | — | — | `org-w3ctr-todo-format-function` | — | yes | `org-w3ctr--todo` |
+| `:html-priority-format-function` | — | — | `org-w3ctr-priority-format-function` | — | yes | `org-w3ctr--priority` |
+| `:html-tags-format-function` | — | — | `org-w3ctr-tags-format-function` | — | yes | `org-w3ctr--tags` |
+| `:html-tag-class-prefix` | — | — | `org-w3ctr-tag-class-prefix` | — | yes | `org-w3ctr-tags-default-format-function` |
+| `:html-headline-format-function` | — | — | `org-w3ctr-headline-format-function` | — | yes | `org-w3ctr--build-bare-headline` |
+| `:html-toplevel-hlevel` | — | — | `org-w3ctr-toplevel-hlevel` | — | yes | `org-w3ctr--build-table-of-contents`, `org-w3ctr--get-headline-hlevel` |
+| `:html-honor-ox-headline-levels` | — | — | `org-w3ctr-honor-ox-headline-levels` | — | yes | `org-w3ctr--low-level-headline-p` |
+| `:html-container` | — | — | `org-w3ctr-container-element` | — | — | `org-w3ctr--headline-container` |
+| `:html-self-link-headlines` | — | — | `org-w3ctr-self-link-headlines` | — | — | `org-w3ctr--headline-self-link` |
+| `:html-heading-format-function` | — | — | `org-w3ctr-heading-format-function` | — | yes | `org-w3ctr--build-normal-headline` |
+| `:html-viewport` | — | — | `org-w3ctr-viewport` | — | yes | `org-w3ctr--build-viewport-options` |
+| `:html-meta-tags` | — | — | `org-w3ctr-meta-tags` | — | yes | `org-w3ctr--build-meta-tags` |
+| `:author` | `AUTHOR` | — | `user-full-name` | `space` | yes | `org-w3ctr--get-info-author` |
+| `:description` | `DESCRIPTION` | — | — | `newline` | — | `org-w3ctr-meta-tags-default` |
+| `:keywords` | `KEYWORDS` | — | — | `space` | — | `org-w3ctr-meta-tags-default` |
+| `:html-mathjax-config` | — | — | `org-w3ctr-mathjax-config` | — | yes | `org-w3ctr-math-head-default-function` |
+| `:html-math-head-function` | — | — | `org-w3ctr-math-head-function` | — | yes | `org-w3ctr--build-math-config` |
+| `:html-head` | `HTML_HEAD` | — | `org-w3ctr-head` | `newline` | — | `org-w3ctr--build-head` |
+| `:html-head-extra` | `HTML_HEAD_EXTRA` | — | `org-w3ctr-head-extra` | `newline` | — | `org-w3ctr--build-head` |
+| `:html-head-include-style` | — | `html-style` | `org-w3ctr-head-include-style` | — | — | `org-w3ctr--use-default-style-p` |
+| `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
+| `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
+| `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
+| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `parse` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-navbar-default-format-function` |
+| `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr-template-1` |
+| `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function` |
+| `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |
+| `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | yes | `org-w3ctr-format-public-license` |
+| `:html-cc-badges-format-function` | — | — | `org-w3ctr-cc-badges-format-function` | — | — | `org-w3ctr-license-default-format-function` |
+| `:html-preamble` | — | `html-preamble` | `org-w3ctr-preamble` | — | — | `org-w3ctr--build-pre/postamble` |
+| `:html-postamble` | — | `html-postamble` | `org-w3ctr-postamble` | — | — | `org-w3ctr--build-pre/postamble` |
+| `:creator` | `CREATOR` | — | `org-w3ctr-creator-string` | — | — | `org-w3ctr-preamble-default-function` |
+| `:html-toc-element` | — | — | `org-w3ctr-toc-element` | — | — | `org-w3ctr--get-info-toc-element` |
+| `:html-toc-title` | — | — | `org-w3ctr-toc-title` | — | — | `org-w3ctr--build-table-of-contents` |
+| `:html-toc-headline-format-function` | — | — | `org-w3ctr-toc-headline-format-function` | — | — | `org-w3ctr--build-toc` |
+| `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | `newline` | — | `org-w3ctr-logo-default-format-function` |
+| `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
+| `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-template-1` |
+| `:html-fixup-js` | `HTML_FIXUP_JS` | — | `org-w3ctr-fixup-js` | `newline` | — | `org-w3ctr-template-1` |
+| `:subtitle` | `SUBTITLE` | — | — | `parse` | — | `org-w3ctr--build-title`, `org-w3ctr--latex-metadata` |
+| `:html-indent` | — | — | `org-w3ctr-indent` | — | — | `org-w3ctr-final-function` |
 
-- **Tree pruning / pre-processing (`ox.el`)**:
-  `:select-tags`, `:exclude-tags`, `:expand-links`,
-  `:with-archived-trees`, `:with-clocks`, `:with-drawers`,
-  `:with-emphasize`, `:with-entities`, `:with-fixed-width`,
-  `:with-footnotes`, `:with-inlinetasks`, `:with-planning`,
-  `:with-properties`, `:with-special-rows`, `:with-statistics-cookies`,
-  `:with-sub-superscript`, `:with-tables`, `:with-tasks`,
-  `:with-timestamps`
-- **Read via `ox.el` helpers** (`org-export-numbered-headline-p`,
-  `org-export-low-level-p`, `org-export-resolve-*`):
-  `:headline-levels`, `:section-numbers`, `:with-broken-links`
-- **Citations (`oc.el`)**:
-  `:with-cite-processors`, `:cite-export`
+## 2. `ox.el` Global Options (`org-export-options-alist`, 45 keys)
 
-### 1.3 Unread / ignored by `ox-w3ctr` (5 keys)
+### 2.1 Read directly by `ox-w3ctr` (16 keys)
 
-Neither handled upstream by `ox.el` nor read by `ox-w3ctr.el` (unless a
-user's custom preamble/postamble hook reads them):
+| Key | Keyword | `#+OPTIONS` | Overridden | OINFO | Readers |
+|---|---|---|---|---|---|
+| `:author` | `AUTHOR` | — | yes | yes | `org-w3ctr--get-info-author` |
+| `:creator` | `CREATOR` | — | yes | — | `org-w3ctr-preamble-default-function` |
+| `:date` | `DATE` | — | no | — | `org-w3ctr--get-info-date` |
+| `:language` | `LANGUAGE` | — | no | — | `org-w3ctr-template-1` |
+| `:preserve-breaks` | — | `\n` | no | yes | `org-w3ctr-plain-text` |
+| `:time-stamp-file` | — | `timestamp` | no | yes | `org-w3ctr--get-info-file-timestamp` |
+| `:title` | `TITLE` | — | no | yes | `org-w3ctr--build-title`, `org-w3ctr--get-info-title-raw`, `org-w3ctr--latex-metadata` |
+| `:with-author` | — | `author` | no | yes | `org-w3ctr--get-info-author` |
+| `:with-latex` | — | `tex` | yes | yes | `org-w3ctr--has-math-p`, `org-w3ctr--latex-document-cache`, `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-latex-fragment`, `org-w3ctr-latex-environment`, `org-w3ctr-math-head-default-function` |
+| `:with-priority` | — | `pri` | no | yes | `org-w3ctr--build-bare-headline` |
+| `:with-smart-quotes` | — | `'` | no | yes | `org-w3ctr-plain-text` |
+| `:with-special-strings` | — | `-` | no | yes | `org-w3ctr-plain-text`, `org-w3ctr-timestamp-default-format-function` |
+| `:with-tags` | — | `tags` | no | yes | `org-w3ctr--build-bare-headline` |
+| `:with-title` | — | `title` | no | — | `org-w3ctr--build-title`, `org-w3ctr--latex-metadata` |
+| `:with-toc` | — | `toc` | no | — | `org-w3ctr--build-table-of-contents`, `org-w3ctr--latex-index-contents` |
+| `:with-todo-keywords` | — | `todo` | no | yes | `org-w3ctr--build-bare-headline` |
 
-| Key | Keyword / Option | Current behavior in `ox-w3ctr` |
+### 2.2 Handled upstream by `ox.el` / `oc.el` (24 keys)
+
+`:cite-export`, `:exclude-tags`, `:expand-links`, `:headline-levels`, `:section-numbers`, `:select-tags`, `:with-archived-trees`, `:with-broken-links`, `:with-cite-processors`, `:with-clocks`, `:with-drawers`, `:with-emphasize`, `:with-entities`, `:with-fixed-width`, `:with-footnotes`, `:with-inlinetasks`, `:with-planning`, `:with-properties`, `:with-special-rows`, `:with-statistics-cookies`, `:with-sub-superscript`, `:with-tables`, `:with-tasks`, `:with-timestamps`
+
+### 2.3 Unread / ignored by `ox-w3ctr` (5 keys)
+
+| Key | Keyword | `#+OPTIONS` |
 |---|---|---|
-| `:with-date` | `date` | Ignored: postamble reads `:date` directly even when `date:nil` |
-| `:with-creator` | `creator` | Ignored: postamble reads `:creator` directly (falls back to `"[Not Specified]"`) even when `creator:nil` |
-| `:email` | `EMAIL` | Never emitted |
-| `:with-email` | `email` | Never emitted |
-| `:other-languages` | `OTHER_LANGUAGES` | Never emitted |
+| `:email` | `EMAIL` | — |
+| `:other-languages` | `OTHER_LANGUAGES` | — |
+| `:with-creator` | — | `creator` |
+| `:with-date` | — | `date` |
+| `:with-email` | — | `email` |
 
-> Note (Tier 1A): Decide whether `:with-date` and `:with-creator` should
-> be honored by `org-w3ctr-postamble-default-function` or documented as
-> deliberate `ox-html` divergences.
+## 3. `ox.el` / `ext-plist` Framework Keys Touched by `ox-w3ctr` (8 keys)
 
-## 2. `ox.el` / `oc.el` / `ox-publish` Framework Properties
-
-### 2.1 Initialized by `org-export-as` and `org-export--annotate-info`
-
-- **Export attributes** (`org-export--get-export-attributes`):
-  - `:export-options` (read by `ox-w3ctr`)
-  - `:back-end` (read & temporarily mutated by `ox-w3ctr` for sub-exports/TOC)
-  - `:translate-alist` (read & temporarily mutated by `ox-w3ctr` for sub-exports/TOC)
-  - `:exported-data` (read & temporarily mutated by `ox-w3ctr` for sub-exports/TOC)
-- **Buffer attributes** (`org-export--get-buffer-attributes`):
-  - `:input-buffer` (unused by `ox-w3ctr`)
-  - `:input-file` (read by `ox-w3ctr`)
-- **Tree properties** (`org-export--collect-tree-properties`):
-  - `:parse-tree` (read by `ox-w3ctr`)
-  - `:id-alist` (read by `ox-w3ctr`)
-  - `:headline-offset`, `:headline-numbering` (consumed via `ox.el` helpers)
-- **Export-time state & lazy caches (`ox.el`)**:
-  `:ignore-list`, `:internal-references`, `:crossrefs`, `:filetags`,
-  `:footnote-definition-cache`, `:id-local-cache`,
-  `:resolve-fuzzy-link-cache`, `:smart-quote-cache`,
-  `:table-cell-alignment-cache`, `:table-cell-width-cache`,
-  `:table-header-cache`, `:table-row-group-cache`,
-  `:table-row-number-cache`
-- **Citations (`oc.el`)**: `:bibliography`, `:citations`
-- **Filters (`org-export-filters-alist`)**: 40+ `:filter-*` slots;
-  `ox-w3ctr` registers `:filter-parse-tree` (`t-image-link-filter`) and
-  `:filter-final-output` (`t-final-function`).
-
-### 2.2 Optional `ext-plist` inputs (`:base-directory`)
-
-`ox-w3ctr` deliberately does not integrate with `ox-publish`.  It still
-reads `:base-directory` (passing it to
-`org-export-file-relative-name-maybe` for `file:` and cross-file `id:`
-links), retained for external batch/site callers that supply it via
-`ext-plist`; when nil, it is a no-op.
-
-## 3. `ox-w3ctr` Back-End Options (`:options-alist`, 63 keys)
-
-All 63 keys in `ox-w3ctr`'s `:options-alist` are actively read (60
-directly via `t--pget`, plus `:html-fontify-on-error` and
-`:html-fontify-unknown-language` via `t--fontify-policy`, and
-`:html-logo-format-function` via `t--call-template-hook`); 0 dead
-options.
-
-- **Overridden / shared metadata (6 keys)**:
-  `:author`, `:creator`, `:description`, `:keywords`, `:subtitle`,
-  `:with-latex`
-- **Back-end `:html-*` options (57 keys)**:
-  See `:options-alist` in `ox-w3ctr.el`.
-
-Known naming notes tracked in `TODO.md` (Tier 1A):
-
-- `:html-latex-preamble` currently binds `#+LATEX:` (collides with
-  `ox-latex` raw inline LaTeX).
-- Property ↔ `defcustom` naming asymmetries: `:html-container` ↔
-  `org-w3ctr-container-element` (`ox-html` legacy), `:html-license` ↔
-  `org-w3ctr-public-license`.
+| Key | OINFO | Readers | Writers |
+|---|---|---|---|
+| `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
+| `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
+| `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-inner-template` | — |
+| `:exported-data` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
+| `:id-alist` | — | `org-w3ctr--resolve-id-link` | — |
+| `:input-file` | — | `org-w3ctr--get-info-mtime` | — |
+| `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
+| `:translate-alist` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
 
 ## 4. `ox-w3ctr` Private Runtime Slots (13 keys)
 
-Dynamically written into `info` via `t--pput` during export (not part of
-`:options-alist`); all are per-export state or caches:
+| Key | OINFO | Readers | Writers |
+|---|---|---|---|
+| `:html-client-fontify-langs` | — | `org-w3ctr--build-head`, `org-w3ctr--client-tokens` | `org-w3ctr--client-tokens` |
+| `:html-coderef-cache` | yes | `org-w3ctr--coderef-table` | `org-w3ctr--coderef-table` |
+| `:html-fontify-state` | — | `org-w3ctr--fontify-face-table`, `org-w3ctr--fontify-lang-entry`, `org-w3ctr--fontify-slugs`, `org-w3ctr--fontify-state` | `org-w3ctr--fontify-state` |
+| `:html-footnote-definitions` | — | `org-w3ctr--footnote-definitions` | `org-w3ctr--footnote-definitions` |
+| `:html-headline-id-tables` | — | `org-w3ctr--headline-id-tables` | `org-w3ctr--headline-id-tables` |
+| `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
+| `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
+| `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
+| `:html-reference-cache` | — | `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
+| `:html-sexp-id-owners` | — | `org-w3ctr--register-sexp-ids` | `org-w3ctr--register-sexp-ids` |
+| `:html-special-block-registry-checked` | yes | `org-w3ctr--special-block-validate-registry` | `org-w3ctr--special-block-validate-registry` |
+| `:html-table-align-cache` | yes | `org-w3ctr--table-cell-align` | `org-w3ctr--table-cell-align` |
+| `:zeroth-section-output` | — | `org-w3ctr-inner-template` | `org-w3ctr-section` |
+<!-- END GENERATED -->
 
-| Key | Role |
-|---|---|
-| `:html-client-fontify-langs` | Languages needing client-side fontify assets |
-| `:html-coderef-cache` | Per-export coderef table cache |
-| `:html-fontify-state` | Per-export fontify report and dedup state |
-| `:html-footnote-definitions` | Collected footnote definitions |
-| `:html-headline-id-tables` | Headline / target ID uniqueness tables |
-| `:html-latex-cache` | Per-export server-side MathJax cache |
-| `:html-math-count` | Counter of math fragments/environments |
-| `:html-math-head` | Accumulated math `<head>` snippets |
-| `:html-reference-cache` | Resolved cross-reference cache |
-| `:html-sexp-id-owners` | Ownership map for generated IDs |
-| `:html-special-block-registry-checked` | Guard flag for validating `org-w3ctr-special-block-alist` once per export |
-| `:html-table-align-cache` | Per-export table column alignment cache |
-| `:zeroth-section-output` | Captured zeroth section HTML (note: sole private slot without `:html-` prefix) |
+## 5. Contract Notes (Hand-Maintained)
+
+- **Unread `ox.el` options**: `:with-date` and `:with-creator` are not
+  currently consulted (`org-w3ctr--get-info-date` and
+  `org-w3ctr-preamble-default-function` read `:date` and `:creator`
+  directly); `:email`, `:with-email`, and `:other-languages` are never
+  emitted.  Tier 1A tracks whether to honor `:with-date` /
+  `:with-creator` or document them as deliberate divergences.
+- **No `ox-publish` integration**: `ox-w3ctr` deliberately does not
+  integrate with `ox-publish`.  `:base-directory` is retained for
+  external batch/site callers that supply it via `ext-plist` (when nil,
+  `org-export-file-relative-name-maybe` is a no-op).
+- **Mutated framework slots**: `:back-end`, `:translate-alist`, and
+  `:exported-data` are temporarily swapped during sub-exports (e.g., TOC
+  entry rendering) and restored afterward.
+- **Other `ox.el` framework slots** (not directly read/written by
+  `ox-w3ctr.el`): `:input-buffer`, `:headline-offset`,
+  `:headline-numbering`, `:ignore-list`, `:internal-references`,
+  `:crossrefs`, `:filetags`, `ox.el` lazy caches
+  (`:footnote-definition-cache`, `:id-local-cache`,
+  `:resolve-fuzzy-link-cache`, `:smart-quote-cache`,
+  `:table-cell-alignment-cache`, `:table-cell-width-cache`,
+  `:table-header-cache`, `:table-row-group-cache`,
+  `:table-row-number-cache`), `oc.el` citation keys (`:bibliography`,
+  `:citations`), and the 40+ `:filter-*` slots (`ox-w3ctr` registers
+  `:filter-parse-tree` and `:filter-final-output`).
+- **Naming notes** (tracked in `TODO.md` Tier 1A):
+  - `:html-latex-preamble` currently binds `#+LATEX:` (collides with
+    `ox-latex` inline raw LaTeX).
+  - Property vs `defcustom` asymmetries: `:html-container` vs
+    `org-w3ctr-container-element` (`ox-html` legacy), `:html-license` vs
+    `org-w3ctr-public-license`.
+  - `:zeroth-section-output` is the sole private runtime slot without
+    the `:html-` prefix.
