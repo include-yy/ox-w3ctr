@@ -7,7 +7,7 @@
 ;; Created: 2024-03-18 04:51:00+0900
 
 ;; Package-Version: 0.3.2
-;; Package-Requires: ((emacs "31"))
+;; Package-Requires: ((emacs "32.0.50"))
 ;; Keywords: tools, html
 ;; URL: https://github.com/include-yy/ox-w3ctr
 
@@ -28,6 +28,10 @@
 
 ;;; Commentary:
 
+;;   /\_/\*    ___ __  __    __    __  ___   ___ _____ ___
+;;  ( o.o )   / _ \\ \/ / __ \ \/\/ /   __| / __|_   _| _ \
+;;  /|   |\   \___//_/\_\     \_/\_/   ___| \___| |_| |_|_\
+;;
 ;; This library implements an HTML5 export back-end for Org mode styled
 ;; after W3C Technical Reports, originally based on `ox-html.el'.
 ;;
@@ -56,14 +60,14 @@
 ;;
 ;; Thanks to the AI models that helped with refactoring, testing,
 ;; and reviewing this package:
-;; - Claude 5.5 Opus, Claude Fable 5 (https://www.anthropic.com/)
+;; - **Claude 5.5 Opus, Claude Fable 5** (https://www.anthropic.com/)
 ;; - DeepSeek 4.0 Pro, DeepSeek 4.0 Flash, DeepSeek 4.1 Flash
 ;;   (https://www.deepseek.com/)
 ;; - MiMo 2.5 Pro, MiMo 2.6 Pro, MiMo 2.6 Pro UltraSpeed
 ;;   (https://mimo.mi.com/)
-;; - Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 4 Carbon
+;; - Gemini 4 Hydrogen, ***Gemini 4 Neon***, Gemini 4 Carbon
 ;;   (https://gemini.google.com/)
-;; - GPT 6.2 Astra, GPT 6.2 Sol (https://openai.com/)
+;; - **GPT 6.2 Astra**, GPT 6.2 Sol (https://openai.com/)
 ;; - Grok 4.7 (https://x.ai/)
 ;;
 ;; And to the coding agents that drove the workflow:
