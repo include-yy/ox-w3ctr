@@ -10993,6 +10993,13 @@ using `signal' for WINNER when the dispatcher signals an error."
                 "mark/1.0/\">Public Domain Mark 1.0</a>)"
                 " " (t-cc-badges-default-format-function
                      'public-domain-mark nil)))
+        ;; Invalid :html-cc-badges-format-function or return value signals error.
+        ($e! (test (append '(:html-cc-badges-format-function "bad") info))
+             'org-w3ctr-error)
+        ($e! (test (append (list :html-cc-badges-format-function
+                                 (lambda (_lic _i) 42))
+                           info))
+             'org-w3ctr-error)
         ;; An unknown license is an error.
         (setq info (plist-put info :html-license 'nope))
         ($e! (test info) 'org-w3ctr-error)))))
@@ -11007,7 +11014,16 @@ using `signal' for WINNER when the dispatcher signals an error."
                (lambda (info) (format "CUSTOM:%s" (plist-get info :x)))))
         "CUSTOM:1")
     ;; Without the option it falls back to the default renderer.
-    ($l (t-format-public-license (list :x 1)) "DEFAULT")))
+    ($l (t-format-public-license (list :x 1)) "DEFAULT")
+    ;; Invalid hook or non-string return value signals org-w3ctr-error.
+    ($e! (t-format-public-license '(:html-license-format-function "bad"))
+         'org-w3ctr-error)
+    ($e! (t-format-public-license
+          (list :html-license-format-function (lambda (_info) nil)))
+         'org-w3ctr-error)
+    ($e! (t-format-public-license
+          (list :html-license-format-function (lambda (_info) 42)))
+         'org-w3ctr-error)))
 
 ;;;; Preamble and Postamble
 

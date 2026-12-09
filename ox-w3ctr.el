@@ -8390,12 +8390,17 @@ Signal `org-w3ctr-error' for an unknown license."
             ('public-domain-mark
              (concat " is marked as being in the public domain (" tag ")"))
             (_ (concat " is licensed under " tag)))
-          (when-let* (((t--pget info :html-use-cc-badges))
-                      (fn (or (t--pget info :html-cc-badges-format-function)
-                              #'t-cc-badges-default-format-function))
-                      (badges (funcall fn license info))
-                      (_ (not (string-empty-p badges))))
-            (concat " " badges)))))
+          (when (t--pget info :html-use-cc-badges)
+            (let ((fn (or (t--pget info :html-cc-badges-format-function)
+                          #'t-cc-badges-default-format-function)))
+              (unless (functionp fn)
+                (t-error "Invalid :html-cc-badges-format-function: %S" fn))
+              (let ((badges (funcall fn license info)))
+                (unless (string-or-null-p badges)
+                  (t-error "CC badges formatter returned %S; expected HTML or nil"
+                           badges))
+                (when (and badges (not (string-empty-p badges)))
+                  (concat " " badges))))))))
       (_ (t-error "Internal error")))))
 
 (defun t-format-public-license (info)
@@ -8404,12 +8409,18 @@ Signal `org-w3ctr-error' for an unknown license."
 INFO is the export options plist.  This is the stable entry for
 the license line: it calls the `:html-license-format-function'
 hook, whose default is `org-w3ctr-license-default-format-function'
-and which receives INFO.  Return its result as a string."
+and which receives INFO.  Return its result as a string.  Signal
+`org-w3ctr-error' for an invalid formatter or non-string return value."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (funcall (or (t--pget info :html-license-format-function)
-               #'t-license-default-format-function)
-           info))
+  (let ((fn (or (t--pget info :html-license-format-function)
+                #'t-license-default-format-function)))
+    (unless (functionp fn)
+      (t-error "Invalid :html-license-format-function: %S" fn))
+    (let ((out (funcall fn info)))
+      (unless (stringp out)
+        (t-error "License formatter returned %S; expected HTML string" out))
+      out)))
 
 ;;;; Preamble and Postamble
 
