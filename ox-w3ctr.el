@@ -8511,13 +8511,14 @@ line from `org-w3ctr-format-public-license'.  A row shows
    "</details>\n"
    "<hr>"))
 
-(defun t-postamble-default-function (_info)
-  "Return the back-to-top link for the postamble.  Ignore export INFO."
+(defun t-postamble-default-function (info)
+  "Return the back-to-top link for the postamble, registering its ID in INFO."
   (declare (ftype (function (list) string))
-           (pure t) (important-return-value t))
-  (concat "<p role=\"navigation\" id=\"back-to-top\">"
-          "<a href=\"#title\"><abbr title=\"Back to Top\">\u2191</abbr></a>"
-          "</p>\n"))
+           (important-return-value t))
+  (format (concat "<p role=\"navigation\" id=\"%s\">"
+                  "<a href=\"#title\"><abbr title=\"Back to Top\">\u2191"
+                  "</abbr></a></p>\n")
+          (t--register-id 'back-to-top "back-to-top" info)))
 
 ;;;; Table of Contents
 

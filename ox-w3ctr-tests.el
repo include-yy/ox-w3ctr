@@ -11118,7 +11118,12 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t-postamble-default-function nil) link)
     ($s (string-search link (org-export-string-as "Body." 'w3ctr)))
     ($n (string-search link (org-export-string-as
-                             "Body." 'w3ctr nil '(:html-postamble nil))))))
+                             "Body." 'w3ctr nil '(:html-postamble nil))))
+    ;; The default postamble registers id="back-to-top" against collisions.
+    ($e! (org-export-string-as
+          "* Section\n:PROPERTIES:\n:CUSTOM_ID: back-to-top\n:END:\n"
+          'w3ctr nil '(:with-toc nil))
+         'org-w3ctr-error)))
 
 ;;;; Table of Contents
 
