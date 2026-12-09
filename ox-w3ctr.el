@@ -51,10 +51,10 @@
 ;;
 ;; For readers interested in the W3C Technical Report markup and styling
 ;; conventions this back-end draws from, see:
-;; - https://respec.org/docs/
-;; - https://speced.github.io/bikeshed/
-;; - https://www.w3.org/StyleSheets/TR/2021/
-;; - https://github.com/w3c/tr-design
+;; - ReSpec (https://respec.org/docs/)
+;; - Bikeshed (https://speced.github.io/bikeshed/)
+;; - W3C TR 2021 Stylesheets (https://www.w3.org/StyleSheets/TR/2021/)
+;; - W3C TR Design (https://github.com/w3c/tr-design)
 ;;
 ;; Acknowledgments:
 ;;
