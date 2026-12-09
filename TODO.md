@@ -65,6 +65,10 @@
 
 `org-w3ctr--build-low-level-headline` 使用 `org-export-first-sibling-p` / `org-export-last-sibling-p` 判断 `<ol>`/`<ul>` 的开合。当开启 `:html-honor-ox-headline-levels` 且 `:headline-levels` 为 `0`（使一级标题也降级为列表项）时，若同级存在 `:footnote-section-p` 标题（`org-w3ctr-headline` 返回 `nil` 将其跳过），邻接的低级标题仍会把它当成可见兄弟，导致列表少开或未闭合。
 
+### `;;; Objects` 之后代码的格式与 docstring 复查 `review` `doc`
+
+本次通读 `;;; Headline and Section`、`;;; Template and Inner Template`、`;;; End-user functions` 重点检查了正确性与校验边界；0.4 冻结前再集中过一遍这些部分的排版格式、节头注释以及各函数/选项的 docstring 规范度（对照 `elisp-docstring` 要求）。
+
 ## Tier 2：文档
 
 独立的用户向文档；无 API 风险。
