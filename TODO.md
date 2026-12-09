@@ -57,6 +57,13 @@
 
 服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
 
+### `:html-latex-preamble` 命名与客户端 MathJax 复用 `options` `math`
+
+`:html-latex-preamble` 目前仅用于服务端 MathJax 渲染（`svg-by-mathjax` / `mathml-by-mathjax`），且绑定的文档关键字是 `#+LATEX:`（与 `ox-latex` 正文原始指令同名，存在多后端导出冲突风险）。后续一并评估两件事：
+
+- **客户端复用**：考察客户端 MathJax（`mathjax` 模式）是否也应消费这份 preamble（例如在页面中注入或接入 MathJax 配置），使客户端与服务端在自定义宏与 `\require{...}` 上行为一致。
+- **关键字命名**：评估是否将 `#+LATEX:` 改为更明确的 `#+HTML_LATEX_PREAMBLE:` 或 `#+LATEX_HEADER:` 等，避免与 `ox-latex` 语义混淆。
+
 ### jstools 分包可用性检查 `review` `js`
 
 `org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查。若环境中缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用，直到首次 RPC 才失败而非干净降级。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装的能力。
