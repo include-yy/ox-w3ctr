@@ -1239,11 +1239,11 @@ no default style is emitted."
   :safe #'booleanp)
 
 (defvar t--style-cache nil
-  "Cached CSS loaded from `org-w3ctr-style-file'.
+  "Cached CSS loaded from `org-w3ctr-style-file', as (FILE . CSS).
 
-`org-w3ctr--load-css' stores the wrapped file contents here so that
-repeated exports do not re-read the file; `org-w3ctr-clear-css' resets
-it.")
+`org-w3ctr--load-css' stores the file path and wrapped contents here so
+that repeated exports do not re-read the file; `org-w3ctr-clear-css'
+resets it.")
 
 (defcustom t-style nil
   "Raw HTML style markup to embed directly in the exported <head>.
@@ -7899,19 +7899,24 @@ INFO is the info plist.  Return the export-timestamp comment (when
   "Return the CSS for HTML export.
 
 INFO is unused.  Return `org-w3ctr-style' when it is a non-whitespace
-string, else the cached `org-w3ctr--style-cache'.  Otherwise, when
-`org-w3ctr-style-file' is non-nil, load it, wrap its contents in a
-<style> element, store the result in `org-w3ctr--style-cache', and
-return it.  Return nil when neither is set."
+string.  Otherwise, when `org-w3ctr-style-file' is non-nil, return the
+cached CSS in `org-w3ctr--style-cache' when it matches that file, else
+load the file, wrap its contents in a <style> element, store the result
+in `org-w3ctr--style-cache', and return it.  Return nil when neither is
+set."
   (declare (ftype (function (t) (or null string)))
            (important-return-value t))
   (or (t--nw-p t-style)
-      (t--nw-p t--style-cache)
       (when t-style-file
-        (let* ((str (t--load-file t-style-file))
-               (str* (org-element-normalize-string str))
-               (css (format "<style>\n%s</style>\n" str*)))
-          (setq t--style-cache css)))))
+        (if (and (consp t--style-cache)
+                 (equal (car t--style-cache) t-style-file)
+                 (t--nw-p (cdr t--style-cache)))
+            (cdr t--style-cache)
+          (let* ((str (t--load-file t-style-file))
+                 (str* (org-element-normalize-string str))
+                 (css (format "<style>\n%s</style>\n" str*)))
+            (setq t--style-cache (cons t-style-file css))
+            css)))))
 
 (defun t-clear-css ()
   "Clear the cached CSS loaded from `org-w3ctr-style-file'.

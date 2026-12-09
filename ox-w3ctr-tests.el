@@ -10392,22 +10392,27 @@ using `signal' for WINNER when the dispatcher signals an error."
         (t--style-cache nil))
     ($l (t--load-css nil) nil))
   ;; user CSS takes precedence over the cache
-  (let ((t-style "user") (t--style-cache "cached"))
+  (let ((t-style "user") (t--style-cache (cons t-style-file "cached")))
     ($l (t--load-css nil) "user"))
-  ;; a non-whitespace cache is returned without touching `org-w3ctr--load-file'
-  (let ((t-style nil) (t--style-cache "<style>cached</style>"))
+  ;; nil style file ignores a stale cache
+  (let ((t-style nil) (t-style-file nil)
+        (t--style-cache (cons "/old.css" "<style>old</style>")))
+    ($q (t--load-css nil) nil))
+  ;; a matching cache entry is returned without touching `org-w3ctr--load-file'
+  (let ((t-style nil)
+        (t--style-cache (cons t-style-file "<style>cached</style>")))
     ($l (t--load-css nil) "<style>cached</style>"))
-  (cl-letf (((symbol-function 't--load-file)
-             #'identity)
+  ;; a mismatched cache entry reloads the current style file
+  (cl-letf (((symbol-function 't--load-file) #'identity)
             (t-style "")
-            (t--style-cache nil))
-    ($l (t--load-css nil)
-        (format "<style>\n%s\n</style>\n" t-style-file))
-    ($l t--style-cache (format "<style>\n%s\n</style>\n" t-style-file))))
+            (t--style-cache (cons "/other.css" "<style>old</style>")))
+    (let ((expected (format "<style>\n%s\n</style>\n" t-style-file)))
+      ($l (t--load-css nil) expected)
+      ($l t--style-cache (cons t-style-file expected)))))
 
 (ert-deftest t-clear-css ()
   "Tests for `org-w3ctr-clear-css'."
-  (let ((t--style-cache "<style>x</style>"))
+  (let ((t--style-cache (cons "/a.css" "<style>x</style>")))
     (t-clear-css)
     ($q t--style-cache nil)))
 
