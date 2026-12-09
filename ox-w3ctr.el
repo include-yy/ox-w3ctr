@@ -7984,6 +7984,9 @@ non-string result signals `org-w3ctr-error'."
 ;; - :html-head-include-style (`org-w3ctr-head-include-style')
 ;; - :with-latex (`org-w3ctr-with-latex')
 ;; - :html-math-count (internal)
+;; - :html-fontify-client-config (`org-w3ctr-fontify-client-config')
+;; - :html-fontify-client-head-function (`org-w3ctr-fontify-client-head-function')
+;; - :html-client-fontify-langs (internal)
 
 (defun t--use-default-style-p (info)
   "Return non-nil if the export includes the default CSS style.
@@ -8012,12 +8015,15 @@ INPUT is a string, nil, or a function called with ARGS.  Apply INPUT
 when it is a function, then normalize the result with
 `org-element-normalize-string'.  Return nil when INPUT is nil or the
 function returns nil.  Signal `org-w3ctr-error' when INPUT is neither
-nil, a string, nor a function."
+nil, a string, nor a function, or when the function returns a value
+other than a string or nil."
   (declare (ftype (function (t &rest t) (or null string)))
            (important-return-value t))
   (let ((s (cond ((functionp input)
                   (let ((r (apply input args)))
-                    (and r (format "%s" r))))
+                    (unless (string-or-null-p r)
+                      (t-error "Invalid head content: %S" r))
+                    r))
                  ((string-or-null-p input) input)
                  (t (t-error "Invalid head content: %S" input)))))
     (org-element-normalize-string s)))
@@ -8047,15 +8053,18 @@ loads and caches the bundled HTML fragment.  A nil value returns \"\"."
 
 INFO is the info plist.  Call `:html-fontify-client-head-function', or
 `org-w3ctr-fontify-client-head-default-function' when nil.  A custom
-function may return nil; any other non-string signals `org-w3ctr-error'."
+function may return nil; an invalid function or any other non-string
+signals `org-w3ctr-error'."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (let ((out (funcall (or (t--pget info :html-fontify-client-head-function)
-                          #'t-fontify-client-head-default-function)
-                      info)))
-    (unless (string-or-null-p out)
-      (t-error "Client fontify head function returned a non-string: %S" out))
-    out))
+  (let ((fun (or (t--pget info :html-fontify-client-head-function)
+                 #'t-fontify-client-head-default-function)))
+    (unless (functionp fun)
+      (t-error "Invalid :html-fontify-client-head-function: %S" fun))
+    (let ((out (funcall fun info)))
+      (unless (string-or-null-p out)
+        (t-error "Client fontify head function returned a non-string: %S" out))
+      out)))
 
 (defun t--build-head (info)
   "Return the <head>...</head> block of the HTML output.
@@ -8072,9 +8081,11 @@ block used the `client' engine), the user's `:html-head' and
    ;; <meta>
    (t--build-meta-info info)
    ;; <style>
-   (when (t--use-default-style-p info) (t--load-css info))
+   (when (t--use-default-style-p info)
+     (org-element-normalize-string (t--load-css info)))
    ;; Mathjax or MathML config.
-   (when (t--has-math-p info) (t--build-math-config info))
+   (when (t--has-math-p info)
+     (org-element-normalize-string (t--build-math-config info)))
    ;; Client-side code highlighting config.
    (when (t--pget info :html-client-fontify-langs)
      (org-element-normalize-string (t--build-fontify-client-head info)))

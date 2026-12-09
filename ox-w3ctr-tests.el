@@ -10517,7 +10517,7 @@ using `signal' for WINNER when the dispatcher signals an error."
                                        "x" "y")
       "x:y\n")
   ($n (t--normalize-string-or-function (lambda () nil)))
-  ($l (t--normalize-string-or-function (lambda () 42)) "42\n")
+  ($e! (t--normalize-string-or-function (lambda () 42)) 'org-w3ctr-error)
   ($e! (t--normalize-string-or-function 42) 'org-w3ctr-error))
 
 (ert-deftest t-fontify-client-head-default-function ()
@@ -10571,6 +10571,10 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e! (t--build-fontify-client-head
         (list :html-fontify-client-head-function (lambda (_i) 42)))
        'org-w3ctr-error)
+  ($e!l (t--build-fontify-client-head
+         '(:html-fontify-client-head-function "bad"))
+        '(org-w3ctr-error
+          "Invalid :html-fontify-client-head-function: \"bad\""))
   ;; End-to-end: mixed server + client + plain blocks stay isolated, and
   ;; <head> receives the client setup only when a block uses `client'.
   (let* ((t--fontify-last-state nil)
@@ -10633,14 +10637,21 @@ using `signal' for WINNER when the dispatcher signals an error."
              (lambda (_info) nil)))
     ($l (t--build-head '(:html-head (lambda (_info) "FN\n")))
         ($c "<head>\n" "META\n" "FN\n" "</head>\n")))
-  ;; Client highlighting head without a trailing newline is normalized.
+  ;; Style, math, and client highlighting heads without trailing newlines are normalized.
   (cl-letf (((symbol-function 't--build-meta-info) (lambda (_info) "META\n"))
-            ((symbol-function 't--use-default-style-p) (lambda (_info) nil))
-            ((symbol-function 't--has-math-p) (lambda (_info) nil))
+            ((symbol-function 't--use-default-style-p) (lambda (_info) t))
+            ((symbol-function 't--load-css)
+             (lambda (_info) "<link rel=\"stylesheet\" href=\"a.css\">"))
+            ((symbol-function 't--has-math-p) (lambda (_info) t))
+            ((symbol-function 't--build-math-config)
+             (lambda (_info) "<script src=\"mjx.js\"></script>"))
             ((symbol-function 't--build-fontify-client-head)
              (lambda (_info) "<script src=\"hl.js\"></script>")))
     ($l (t--build-head '(:html-client-fontify-langs ("rust")))
-        ($c "<head>\n" "META\n" "<script src=\"hl.js\"></script>\n"
+        ($c "<head>\n" "META\n"
+            "<link rel=\"stylesheet\" href=\"a.css\">\n"
+            "<script src=\"mjx.js\"></script>\n"
+            "<script src=\"hl.js\"></script>\n"
             "</head>\n"))))
 
 ;;;; Navbar
