@@ -46,6 +46,13 @@
 
 ### 1B：跨切面不变量与终版回归
 
+#### Element Spec 规范化（`doc/element-spec.org`） `spec` `doc` `test`
+
+按 `org-export-define-backend` 的 4 组顺序（greater elements / lesser elements / objects / headline & template）用 Org 编写面向所有 transcoder 的精炼规范文档 `doc/element-spec.org`，并用 `ox-w3ctr` 自身导出作为自举集成测试：
+
+- **只写规范性契约（Normative）**：每个元素采用统一精炼模板（输入与属性、受控选项、输出结构与内容模型、必须报 `org-w3ctr-error` 的错误契约、与 `ox-html` 的刻意差异），不锁死无关实现细节。
+- **Spec ↔ Test 闭环**：借填表过程暴露边界模糊点与未覆盖分支，反向驱动下方组合扫描、负面契约与 HTML 嵌套审计补齐测试。
+
 #### 方程目标 ID 与全局 ID 注册体系 `review` `math`
 
 服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
