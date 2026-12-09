@@ -1665,8 +1665,8 @@ byte-compiled code."
     "List of property keys cached by the OINFO oclosures.
 
 Access these keys only through `org-w3ctr--pget' and `org-w3ctr--pput',
-never `plist-get' or `plist-put', and never write a key with
-`org-w3ctr--pput' if Org itself reads it via `plist-get'.")
+never `plist-get' or `plist-put', so in-place mutations stay in sync
+with the cache.")
 
   (defconst t--oinfo-cache-alist
     (static-when t--oinfo-cache-p
@@ -1686,8 +1686,7 @@ a fresh oclosure.  Nil when `org-w3ctr--oinfo-cache-p' is nil.")
 
 Like `plist-get', except keys in `org-w3ctr--oinfo-cache-props'
 are read through the OINFO cache when `org-w3ctr--oinfo-cache-p'
-is non-nil.  Values written via `org-w3ctr--pput' are read back
-from the cache and may differ from `plist-get'."
+is non-nil."
     (if-let* ((f (static-when t--oinfo-cache-p
                    (alist-get (inline-const-val prop)
                               t--oinfo-cache-alist))))
@@ -1697,13 +1696,14 @@ from the cache and may differ from `plist-get'."
   (define-inline t--pput (info prop value)
     "Set PROP to VALUE in INFO and return VALUE.
 
-INFO must be a non-empty plist (for uncached keys, `plist-put' mutates
-the cons cells of INFO in place and discards its return value).
+INFO must be a non-empty plist (`plist-put' mutates the cons cells of
+INFO in place and discards its return value).
 
 When `org-w3ctr--oinfo-cache-p' is non-nil and PROP is in
-`org-w3ctr--oinfo-cache-props', store VALUE in that key's oclosure
-without modifying INFO (so Org and `plist-get' still see the old
-value).  Otherwise update INFO in place with `plist-put'.
+`org-w3ctr--oinfo-cache-props', update both INFO (write-through) and
+that key's oclosure so nested exports and `org-w3ctr--oinfo-cleanup'
+cannot lose written values.  Otherwise update INFO in place with
+`plist-put'.
 
 Unlike `plist-put', return VALUE rather than INFO.  VALUE is
 evaluated before any update, so it may safely read PROP from INFO."
@@ -1711,11 +1711,12 @@ evaluated before any update, so it may safely read PROP from INFO."
                    (alist-get (inline-const-val prop)
                               t--oinfo-cache-alist))))
         (inline-quote
-         (funcall (lambda (o i v)
+         (funcall (lambda (o i k v)
+                    (plist-put i k v)
                     (setf (t--oinfo--pid o) i)
                     (setf (t--oinfo--val o) v)
                     v)
-                  (symbol-function #',f) ,info ,value))
+                  (symbol-function #',f) ,info ,prop ,value))
       (inline-letevals (info prop value)
         (inline-quote (prog1 ,value (plist-put ,info ,prop ,value)))))))
 

@@ -195,11 +195,11 @@ closures, and that both the read and the write go through them."
       ($s (fboundp sym))
       ($l (eval '(t--pget (list :test-x 42) :test-x)) 42)
       ($l (t--oinfo--cnt (symbol-function sym)) 1)
-      ;; A write goes through the closure too, not the plist.
+      ;; A write updates both the closure and the plist (write-through).
       (dlet ((info (list :test-x 1)))
         ($l (eval '(t--pput info :test-x 'NEW)) 'NEW)
         ($q (eval '(t--pget info :test-x)) 'NEW)
-        ($l (plist-get info :test-x) 1)
+        ($q (plist-get info :test-x) 'NEW)
         ($q (t--oinfo--val (symbol-function sym)) 'NEW)))
     ;; After: the symbol is unbound and the real alist is restored.
     ($n (fboundp sym))
@@ -434,11 +434,11 @@ nil is `eq' to itself, so the write is invisible to `plist-get'."
   (skip-unless t--oinfo-cache-p)
   (t-test-oinfo-cache '(:a)
     (dlet ((info (list :a 1 :c 3)))
-      ;; cached key: write to oclosure, plist untouched
+      ;; cached key: write-through to both oclosure and plist
       ($l (eval '(t--pput info :a 2)) 2)
       ($l (eval '(t--pget info :a)) 2)
       ($l (t--oinfo--val (t--oinfo-oget :a)) 2)
-      ($l (plist-get info :a) 1)
+      ($l (plist-get info :a) 2)
       ;; non-cached key: plist-put, returns VALUE
       ($l (eval '(t--pput info :c 4)) 4)
       ($l (eval '(t--pget info :c)) 4)
@@ -451,7 +451,7 @@ nil is `eq' to itself, so the write is invisible to `plist-get'."
       ($l (funcall put-a info (lambda () (cl-incf val))) 2)
       ($l val 2)
       ($l (t--oinfo--val (t--oinfo-oget :a)) 2)
-      ($l (plist-get info :a) 1)
+      ($l (plist-get info :a) 2)
       ($l (funcall put-c info (lambda () (cl-incf val))) 3)
       ($l val 3)
       ($l (plist-get info :c) 3))
@@ -494,28 +494,29 @@ leaves the cache unchanged."
       ;; The oclosure should still hold info-a, unchanged: the signal
       ;; fires during VALUE evaluation, before the pid slot is written.
       ($q (t--oinfo--pid (t--oinfo-oget :a)) info-a)
-      ;; Reading info-b must return "B" from the plist, not a stale "A".
-      ($l (funcall get-a info-b) "B"))))
+      ;; Reading info-b must return its written value "seen=B", not a stale "A".
+      ($l (funcall get-a info-b) "seen=B"))))
 
 (ert-deftest t--oinfo-non-inlined-call ()
   "A variable KEY falls back to the non-inlined cache lookup.
 `org-w3ctr--pget'/`org-w3ctr--pput' cannot inline a non-literal key, so
 they run their function definitions and look KEY up in
-`org-w3ctr--oinfo-cache-alist' at run time.  The written value must read
-back while the plist keeps the old one; that divergence is what shows
-the cache, not `plist-get', answered."
+`org-w3ctr--oinfo-cache-alist' at run time, updating both the oclosure
+and the plist."
   (skip-unless t--oinfo-cache-p)
   (unwind-protect
       (let* ((key (car t--oinfo-cache-props))
              (info (list key 1))
+             (o (t--oinfo-oget key))
              (get-fn (byte-compile '(lambda (i k) (t--pget i k))))
              (put-fn (byte-compile '(lambda (i k v) (t--pput i k v)))))
         ;; a cached read matches `plist-get' before any write
         ($l (t--pget info key) (plist-get info key))
-        ;; a cached write reads back, but leaves the plist untouched
+        ;; a cached write updates both the oclosure and the plist
         (t--pput info key 'NEW)
         ($q (t--pget info key) 'NEW)
-        ($l (plist-get info key) 1)
+        ($q (t--oinfo--val o) 'NEW)
+        ($q (plist-get info key) 'NEW)
         ;; a non-cached key goes through the plist
         (t--pput info :plain 2)
         ($l (t--pget info :plain) 2)
@@ -524,7 +525,8 @@ the cache, not `plist-get', answered."
         ($q (funcall get-fn info key) 'NEW)
         ($q (funcall put-fn info key 'COMPILED) 'COMPILED)
         ($q (funcall get-fn info key) 'COMPILED)
-        ($l (plist-get info key) 1))
+        ($q (t--oinfo--val o) 'COMPILED)
+        ($q (plist-get info key) 'COMPILED))
     ;; do not leave the real oclosure holding this test's plist
     (t--oinfo-cleanup)))
 
@@ -553,11 +555,11 @@ uses object identity, so an equal but distinct plist is a miss."
       ($l (plist-get info :a) 99)
       ($l (eval '(t--pget info :a)) 1))))
 
-(ert-deftest t--oinfo-pput-is-single-slot ()
-  "A written value is evicted when another plist is read.
-`org-w3ctr--pput' fills the oclosure's single (PID . VAL) slot, so a
-read of a different plist replaces it; the original plist then misses
-too."
+(ert-deftest t--oinfo-pput-survives-eviction ()
+  "A written value survives eviction by another plist or cleanup.
+`org-w3ctr--pput' writes through to INFO, so reading a different plist
+or running `org-w3ctr--oinfo-cleanup' evicts the cache slot without
+losing the outer export's written value."
   (skip-unless t--oinfo-cache-p)
   (t-test-oinfo-cache '(:a)
     (dlet ((info (list :a 1))
@@ -567,7 +569,9 @@ too."
       ($l (eval '(t--pget info :a)) 2)
       ($l (eval '(t--pget twin :a)) 1)
       ($q (t--oinfo--pid (t--oinfo-oget :a)) twin)
-      ($l (eval '(t--pget info :a)) 1))))
+      ($l (eval '(t--pget info :a)) 2)
+      (t--oinfo-cleanup)
+      ($l (eval '(t--pget info :a)) 2))))
 
 (ert-deftest t--oinfo-plain-flavor ()
   "Tests for `org-w3ctr--pget'/`org-w3ctr--pput' with the cache off."
