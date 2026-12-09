@@ -14,7 +14,7 @@ test('the next document retries MathJax initialization', async (t) => {
         format: 'mathml', entries: [{ tex: 'x', display: false }]
     })
     await assert.rejects(render(), err => err === failure)
-    const [html] = await render()
+    const { items: [html] } = await render()
     assert.match(html, /<mi>x<\/mi>/)
 })
 

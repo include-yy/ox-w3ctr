@@ -3930,7 +3930,8 @@ source node once.  Only ENTRY is sent to MathJax."
   "Render the vector ENTRIES in an isolated MathJax document.
 MODE selects MathML or SVG.  The TeX preamble from INFO is processed
 before ENTRIES and contributes no entry to the response.
-Return one HTML string per entry in order.  Signal `org-w3ctr-error'
+Return one HTML string per entry in order and store the RPC-supplied
+head setup in INFO's `:html-math-head'.  Signal `org-w3ctr-error'
 when MathJax is unavailable, rendering fails, or the reply is malformed."
   (declare (ftype (function (vector symbol list) vector))
            (important-return-value t))
@@ -3948,12 +3949,17 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
             (jsonrpc-error
              (t-error "MathJax document failed: %s"
                       (or (alist-get 'jsonrpc-error-message (cdr err))
-                          (error-message-string err)))))))
-    (unless (and (vectorp out)
-                 (= count (length out))
-                 (seq-every-p #'stringp out))
+                          (error-message-string err))))))
+         (items (and (plistp out) (plist-get out :items)))
+         (head (and (plistp out) (plist-get out :head))))
+    (unless (and (vectorp items)
+                 (= count (length items))
+                 (seq-every-p #'stringp items)
+                 (stringp head))
       (t-error "Invalid MathJax document response: %S" out))
-    out))
+    (when info
+      (t--pput info :html-math-head head))
+    items))
 
 (defconst t--latex-target-attribute-regexp
   (rx (+ (any " \t\r\n\f"))
@@ -7934,34 +7940,21 @@ clear the cache.  This forces the exporter to re-read the file."
 ;; - :with-latex (`org-w3ctr-with-latex')
 ;; - :html-mathjax-config (`org-w3ctr-mathjax-config')
 ;; - :html-math-head-function (`org-w3ctr-math-head-function')
-
-(defconst t-svg-math-style "\
-<style>
-.math-display { display: block; text-align: center; margin: 1em 0; }
-</style>
-"
-  "Style for display math produced by `svg-by-mathjax'.")
-
-(defconst t-mathml-style "\
-<style>
-math[display=\"block\"] { text-align: center; margin: 1em 0; }
-</style>
-"
-  "Style for display math produced by `mathml-by-mathjax'.")
+;; - :html-math-head (internal)
 
 (defun t-math-head-default-function (info)
   "Return the math setup for the <head>, by default.
 
 INFO is the info plist.  Return the MathJax configuration for
-`mathjax' mode (or its legacy alias t), the display-math style for
-`mathml-by-mathjax' and `svg-by-mathjax' modes, or an empty string
+`mathjax' mode (or its legacy alias t), the RPC-supplied `:html-math-head'
+for `mathml-by-mathjax' and `svg-by-mathjax' modes, or an empty string
 otherwise."
   (declare (ftype (function (list) string))
            (important-return-value t))
   (pcase (t--pget info :with-latex)
     ((or `mathjax `t) (or (t--pget info :html-mathjax-config) ""))
-    (`mathml-by-mathjax t-mathml-style)
-    (`svg-by-mathjax t-svg-math-style)
+    ((or `mathml-by-mathjax `svg-by-mathjax)
+     (or (t--pget info :html-math-head) ""))
     (_ "")))
 
 (defun t--build-math-config (info)

@@ -102,6 +102,16 @@ function referenceLink(item, source) {
     return `<a href="${escapeAttr(href)}">${escapeAttr(label)}</a>`
 }
 
+const SVG_HEAD = `<style>
+.math-display { display: block; text-align: center; margin: 1em 0; overflow-x: auto; padding: 0.25em 0; }
+</style>
+`
+
+const MATHML_HEAD = `<style>
+math[display="block"] { text-align: center; margin: 1em 0; overflow-x: auto; padding: 0.25em 0; }
+</style>
+`
+
 // MathDocument compiles in reading order and revisits forward references.
 // Each request owns its input jax (including macros, tags and error state).
 export const renderMathDocument = ({ format, preamble, entries }) => runSerialized(async (jax) => {
@@ -152,9 +162,13 @@ export const renderMathDocument = ({ format, preamble, entries }) => runSerializ
         add(tex, display, line ? `formula at line ${line}` : tex))
     await doc.renderPromise()
     if (failure) throw failure
-    return items.map((item, index) => {
+    const hasDisplay = items.some((item, index) =>
+        !entries[index].reference && item.display)
+    const head = hasDisplay ? (format === 'mathml' ? MATHML_HEAD : SVG_HEAD) : ''
+    const rendered = items.map((item, index) => {
         if (entries[index].reference) return referenceLink(item, sources.get(item))
         return format === 'mathml' ? numberedMathML(item.root, input.mmlFactory, startup)
             : svgMarkup(adaptor, item.typesetRoot, item.math, item.display)
     })
+    return { items: rendered, head }
 })

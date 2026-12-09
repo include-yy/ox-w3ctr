@@ -3972,7 +3972,9 @@ Anything else -- a leaked `wrong-type-argument', say
                       'org-w3ctr-error)))
         ($s (string-prefix-p "MathJax document failed: " (cadr err)))
         ($s (string-search "-32603" (cadr err)))))
-    (dolist (bad '(nil 42 [] ["a" "b"] [42]))
+    (dolist (bad '(nil 42 [] ["a"] (:items [] :head "")
+                       (:items ["a" "b"] :head "") (:items [42] :head "")
+                       (:items ["a"]) (:items ["a"] :head 42)))
       (cl-letf (((symbol-function 't--jstools-available-p)
                  (lambda (_) t))
                 ((symbol-function 't--jcall) (lambda (&rest _) bad)))
@@ -3980,6 +3982,14 @@ Anything else -- a leaked `wrong-type-argument', say
               (list 'org-w3ctr-error
                     (format "Invalid MathJax document response: %S"
                             bad)))))
+    ;; A valid response returns the rendered items and stores :html-math-head.
+    (let ((info (list :html-latex-preamble "")))
+      (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
+                ((symbol-function 't--jcall)
+                 (lambda (&rest _)
+                   '(:items ["<svg/>"] :head "<style>.m{}</style>\n"))))
+        ($l (t--render-math-document entries 'svg-by-mathjax info) ["<svg/>"])
+        ($l (plist-get info :html-math-head) "<style>.m{}</style>\n")))
     ;; The timeout grows with the batch and caps at twelve times the base.
     (let ((t--jstools (t--jrpc-make "test-math" nil 10))
           timeouts)
@@ -3987,7 +3997,9 @@ Anything else -- a leaked `wrong-type-argument', say
                 ((symbol-function 't--jcall)
                  (lambda (_client _method params &optional timeout)
                    (push timeout timeouts)
-                   (make-vector (length (plist-get params :entries)) "ok"))))
+                   (list :items
+                         (make-vector (length (plist-get params :entries)) "ok")
+                         :head ""))))
         (dolist (count '(1 200 2000))
           (t--render-math-document (make-vector count (aref entries 0))
                                    'mathml-by-mathjax nil)))
@@ -4093,9 +4105,11 @@ Anything else -- a leaked `wrong-type-argument', say
                         (inputs (mapcar (lambda (e) (plist-get e :tex))
                                         (plist-get params :entries))))
                    (push (cons prefix inputs) requests)
-                   (vconcat (mapcar
-                             (lambda (s) (concat "[" prefix ":" s "]"))
-                             inputs))))))
+                   (list :items
+                         (vconcat (mapcar
+                                   (lambda (s) (concat "[" prefix ":" s "]"))
+                                   inputs))
+                         :head "")))))
       (let ((org-export-filter-latex-fragment-functions
              (list (lambda (html _backend _info)
                      (unless nested
@@ -4491,7 +4505,7 @@ Anything else -- a leaked `wrong-type-argument', say
                              ($q client t--jstools)
                              ($q method 'renderMathDocument)
                              (setq got params)
-                             ["<M>"])))
+                             '(:items ["<M>"] :head ""))))
                   ($l (t--format-latex frag mode info display) "<M>"))
                 got)))
     ($l (request 'mathml-by-mathjax "$a < b$" t)
@@ -4519,7 +4533,7 @@ Anything else -- a leaked `wrong-type-argument', say
                      (lambda (_f _i) (setq called t) "<C>"))))
     (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
               ((symbol-function 't--jcall)
-               (lambda (&rest _) (setq called t) ["<M>"])))
+               (lambda (&rest _) (setq called t) '(:items ["<M>"] :head ""))))
       ($l (t--format-latex "\\eqref{x}" 'custom info) "\\eqref{x}")
       ($l (t--format-latex "\\Users" 'mathjax info) "\\Users")
       ($l (t--format-latex "\\cmd{a < b}" 'mathml-by-mathjax info)
@@ -10422,15 +10436,13 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr-math-head-default-function'."
   ($l (t-math-head-default-function '(:with-latex nil)) "")
   ($l (t-math-head-default-function '(:with-latex verbatim)) "")
-  (let ((style (t-math-head-default-function
-                '(:with-latex mathml-by-mathjax))))
-    ($l style t-mathml-style)
-    ;; Plain CSS block layout stacks MathML tokens vertically.
-    ($n (string-match-p (rx "display" (* space) ":" (* space)
-                            "block" (* space) (any ";}"))
-                        style)))
-  ($l (t-math-head-default-function '(:with-latex svg-by-mathjax))
-      t-svg-math-style)
+  ($l (t-math-head-default-function
+       '(:with-latex mathml-by-mathjax :html-math-head "<style>m</style>\n"))
+      "<style>m</style>\n")
+  ($l (t-math-head-default-function
+       '(:with-latex svg-by-mathjax :html-math-head "<style>s</style>\n"))
+      "<style>s</style>\n")
+  ($l (t-math-head-default-function '(:with-latex svg-by-mathjax)) "")
   ($l (t-math-head-default-function
        '(:with-latex mathjax :html-mathjax-config "JX"))
       "JX")

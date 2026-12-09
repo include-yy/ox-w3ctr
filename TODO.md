@@ -57,10 +57,6 @@
 
 服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
 
-### 服务端数学 `<head>` 样式由 RPC 提供 `review` `math`
-
-目前 SVG/MathML 服务端渲染输出的 DOM 结构在 `jstools/lib/math.js` 生成，而配套的 `<style>` 硬编码在 `ox-w3ctr.el` 的 `org-w3ctr-svg-math-style` 与 `org-w3ctr-mathml-style`。改为由 `renderMathDocument` 一并返回 `{ items, head }`，Elisp 存入 `info` 供 `org-w3ctr-math-head-default-function` 读取，实现结构与样式单一事实来源，并可按需省略（如纯行内公式文档）。审阅到 `;;;; Math config` 时一并敲定。
-
 ### jstools 分包可用性检查 `review` `js`
 
 `org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查。若环境中缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用，直到首次 RPC 才失败而非干净降级。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装的能力。

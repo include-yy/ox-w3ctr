@@ -10,10 +10,32 @@ test('stripNoise and escapeAttr', () => {
 })
 
 async function renderOne(format, tex, display) {
-    const result = await renderMathDocument({ format, entries: [{ tex, display }] })
-    assert.equal(result.length, 1)
-    return result[0]
+    const { items, head } = await renderMathDocument({ format, entries: [{ tex, display }] })
+    assert.equal(items.length, 1)
+    assert.equal(typeof head, 'string')
+    return items[0]
 }
+
+test('head style is emitted only for documents with display math', async () => {
+    const inlineSvg = await renderMathDocument({
+        format: 'svg', entries: [{ tex: 'x', display: false }]
+    })
+    assert.equal(inlineSvg.head, '')
+    const displaySvg = await renderMathDocument({
+        format: 'svg', entries: [{ tex: 'x', display: true }]
+    })
+    assert.match(displaySvg.head, /\.math-display\b/)
+    const inlineMml = await renderMathDocument({
+        format: 'mathml', entries: [{ tex: 'x', display: false }]
+    })
+    assert.equal(inlineMml.head, '')
+    const displayMml = await renderMathDocument({
+        format: 'mathml', entries: [{ tex: 'x', display: true }]
+    })
+    assert.match(displayMml.head, /math\[display="block"\]/)
+    // Plain CSS block layout stacks MathML tokens vertically.
+    assert.doesNotMatch(displayMml.head, /display\s*:\s*block\s*[;}]/)
+})
 
 test('single-entry documents render inline and display math', async () => {
     assert.match(await renderOne('mathml', 'x^2', false), /^<math><msup>/)
@@ -67,11 +89,11 @@ test('concurrent documents isolate macros and recover after a queued error', asy
         render('B', '\\docmark', 11)
     ])
     assert.equal(first.status, 'fulfilled')
-    assert.match(first.value[0], /<mi>A<\/mi>/)
+    assert.match(first.value.items[0], /<mi>A<\/mi>/)
     assert.equal(failed.status, 'rejected')
     assert.match(failed.reason.message, /formula at line 7: Missing close brace/)
     assert.equal(last.status, 'fulfilled')
-    assert.match(last.value[0], /<mi>B<\/mi>/)
+    assert.match(last.value.items[0], /<mi>B<\/mi>/)
     assert.deepEqual(completed, ['A', 'X', 'B'])
 })
 
@@ -84,7 +106,7 @@ for (const format of ['mathml', 'svg']) {
         }
         const equation = { tex: String.raw`\begin{equation}x\label{same}\end{equation}`, display: true }
         await assert.rejects(render(equation, equation), /Label 'same' multiply defined/)
-        const [out] = await render({ tex: String.raw`\class{private-probe}{x}+\href{#}{y}` })
+        const { items: [out] } = await render({ tex: String.raw`\class{private-probe}{x}+\href{#}{y}` })
         assert.doesNotMatch(out, /class="private-probe"/)
         assert.match(out, /href="#"/)
     })
@@ -99,7 +121,7 @@ for (const format of ['mathml', 'svg']) {
         ]
         const render = preamble => renderMathDocument({ format, preamble, entries })
         for (const symbol of ['A', 'B']) {
-            const [before, equation, after] = await render(`\\newcommand{\\docmark}{${symbol}}`)
+            const { items: [before, equation, after] } = await render(`\\newcommand{\\docmark}{${symbol}}`)
             for (const [anchor, text] of [[before, '(A)'], [after, '1']]) {
                 const match = anchor.match(/^<a href="#([^"]+)">([^<]+)<\/a>$/)
                 assert.ok(match)
