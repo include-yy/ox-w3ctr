@@ -1,19 +1,14 @@
 # 路线图（Roadmap）
 
-按面向 0.4 稳定化的紧急程度排序，从冻结前的 API 与跨文档机制，依次到文档、可选打磨以及长期架构探索；各条目附带主题标签以便筛选。
+按面向 0.4 稳定化的紧急程度排序，从冻结前的边界收敛与跨切面验证，依次到文档、可选打磨以及长期架构探索；各条目附带主题标签以便筛选。零散缺陷与局部打磨统一收在文末“待办小项（Tasks）”。
 
-## Tier 1：0.4 稳定化（审阅、选项、依赖、兼容性）
+## Tier 1：0.4 稳定化（边界收敛与跨切面验证）
 
-0.4 冻结前需按顺序敲定的代码审阅、API 表面与依赖事项。
+0.4 冻结前的核心工作，分两阶段推进：**当前重点是 1A（锁定边界与契约）**，随后进入 1B（跨切面不变量与终版回归）。
 
-### 终版全库通读与语料库回归验证 `review`
+### 1A：锁定边界与契约（当前重点）
 
-0.4 发布前的最终全库通读，以代码美感、功能验证与消除冗余抽象为导向：
-
-- 通读 `ox-w3ctr.el` 全文，重点审视 `0.3.0` 之后的新增内容（尤其是 `2d6b548..5a693a2`：确定性引用 ID、全局唯一 HTML ID 强制校验、CSS 行号，以及 `org-w3ctr-special-block-alist`），关注清晰度、边界情况与过度抽象。
-- 对真实文稿重新运行语料库回归（`ox-w3ctr-verify`），端到端验证严格 `NAME` 校验、重复 ID 拦截及其他 `0.3.0` 之后的改动是否符合预期。
-
-### 选项兼容性对照表与校验边界收敛 `options`
+#### 选项兼容性对照表与校验边界收敛 `options`
 
 `:options-alist` 的顺序、`:type` 与 `:safe` 谓词已整理完毕并由测试锁定。剩余工作是梳理各选项与 `ox-html` 的兼容性对照表、决定是否将剩余字符串选项改为 `*-function` 形式，并将选项校验统一到单一边界：
 
@@ -30,51 +25,52 @@
 - 特殊块（special block）：存在用户属性时，`org-w3ctr--special-block-builtin` 直接替换类型 class，而非像 `ox-html` 那样拼接（`class="user TYPE"`）——刻意设计（显式优于隐式）。
 - 示例块与代码块遵循最大灵活性原则：`#+attr__:` / `#+attr_html:` 会替换整个属性列表，因此省略 `example` 也会同时去掉 W3C 外框及其 `"Example N"` 计数器；写 `[example foo]` 可同时保留两者。带标题（caption）的代码块仅在作者未提供属性时自动附带 `class="example"`（该 class 用于定位 self-link 并承载标题框）。
 
-### 依赖分析 `arch`
-
-梳理 `ox-w3ctr` 对 Org 的依赖程度，并绘制内部 `t-*` 调用图。待主要特性稳定后做一次全局优化与清理。
-
-### 外部函数兼容性审计 `compat`
-
-在依赖/调用图梳理确定外部接口面后，对照声明的最低版本下限（`Package-Requires: ((emacs "31"))` 及 Emacs 31 内置 Org），审计 `ox-w3ctr.el` 使用的全部非 `org-w3ctr-*` 函数、宏、变量与 `declare` 形式（因为当前开发运行在 Emacs 32 与较新的 Org 源码上）：
-
-- 标出在 Emacs 31 之后或较新 Org 版本中引入的符号、参数或 `declare` 属性（并决定是避开它们，还是在 `Package-Requires` 中显式声明 `org` 最低版本）。
-- 列出私有的外部符号（如 `org-export--*`、`org-element--*`）与已废弃符号，为未文档化契约（如加载期 `plist-put` 探针）补充文档或防护。
-- 核查 `require` 完整性，确保没有任何外部调用依赖偶然的 autoload 或传递性 require。
-
-### 嵌套导出场景与副作用梳理 `review`
-
-明确哪些 handler、filter 或其他调用方会在一次导出尚未结束时启动第二次导出。追踪外层导出恢复时可能受影响的各个部分，包括单次导出状态（per-export state）与 OINFO 缓存项。
-
-### 系统性 HTML 嵌套审计（尤其是目录 TOC） `review` `html`
-
-系统性审计各类导出结构中的非法 HTML 嵌套，重点关注包裹在 `<a>` 或短语内容（phrasing content）内部的上下文：
-
-- **目录与图表/代码列表**：审计从 `org-w3ctr--toc-entry-backend` 可达的全部对象与 transcoder（链接、脚注、target、radio target、定界/裸数学公式中的 MathML `href` 与 SVG `<a>`、原始 HTML/导出片段、行内 Lisp/sexp、行内代码块），检查嵌套交互元素、重复 ID 以及块级元素嵌套在行内元素中的问题。
-- **Org 链接描述与短语容器**：审计 `<a>` 内的嵌套交互内容（包括链接描述中的公式引用、可点击图片、链接内脚注），以及 `<p>` / `<span>` / 标题内部的块级 HTML。
-
-### 方程目标 ID 与全局 ID 注册体系 `review` `math`
-
-服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
-
-### `:html-latex-preamble` 命名与客户端 MathJax 复用 `options` `math`
+#### `:html-latex-preamble` 命名与客户端 MathJax 复用 `options` `math`
 
 `:html-latex-preamble` 目前仅用于服务端 MathJax 渲染（`svg-by-mathjax` / `mathml-by-mathjax`），且绑定的文档关键字是 `#+LATEX:`（与 `ox-latex` 正文原始指令同名，存在多后端导出冲突风险）。后续一并评估两件事：
 
 - **客户端复用**：考察客户端 MathJax（`mathjax` 模式）是否也应消费这份 preamble（例如在页面中注入或接入 MathJax 配置），使客户端与服务端在自定义宏与 `\require{...}` 上行为一致。
 - **关键字命名**：评估是否将 `#+LATEX:` 改为更明确的 `#+HTML_LATEX_PREAMBLE:` 或 `#+LATEX_HEADER:` 等，避免与 `ox-latex` 语义混淆。
 
-### jstools 分包可用性检查 `review` `js`
+#### 依赖分析与内部单向分层 `arch`
 
-`org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查。若环境中缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用，直到首次 RPC 才失败而非干净降级。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装的能力。
+梳理 `ox-w3ctr` 对 Org 的依赖程度，并绘制内部 `t-*` 调用图，明确文件内各 major part 之间的单向依赖层级（基础设施 → OINFO/属性/ID → 元素/对象转码 → 模板/头尾 → 入口命令）。必要时将分层规则固化为轻量静态检查脚本，防止后续迭代出现跨层回环引用，并顺带做一次全局优化与清理。
 
-### 低级标题邻接脚注节时的列表开合 `review` `html`
+#### 外部函数兼容性审计 `compat`
 
-`org-w3ctr--build-low-level-headline` 使用 `org-export-first-sibling-p` / `org-export-last-sibling-p` 判断 `<ol>`/`<ul>` 的开合。当开启 `:html-honor-ox-headline-levels` 且 `:headline-levels` 为 `0`（使一级标题也降级为列表项）时，若同级存在 `:footnote-section-p` 标题（`org-w3ctr-headline` 返回 `nil` 将其跳过），邻接的低级标题仍会把它当成可见兄弟，导致列表少开或未闭合。
+在依赖/调用图梳理确定外部接口面后，对照声明的版本要求（目前为 `Package-Requires: ((emacs "32.0.50"))`，并评估是否需要回退兼容 Emacs 31 及对应内置 Org），审计 `ox-w3ctr.el` 使用的全部非 `org-w3ctr-*` 函数、宏、变量与 `declare` 形式：
 
-### `;;; Objects` 之后代码的格式与 docstring 复查 `review` `doc`
+- 标出依赖较新 Emacs 或 Org 版本的符号、参数与 `declare` 属性（决定是保留版本要求、避开它们，还是显式声明 `org` 最低版本）。
+- 列出私有的外部符号（如 `org-export--*`、`org-element--*`）与已废弃符号，为未文档化契约（如加载期 `plist-put` 探针）补充文档或防护。
+- 核查 `require` 完整性，确保没有任何外部调用依赖偶然的 autoload 或传递性 require。
 
-本次通读 `;;; Headline and Section`、`;;; Template and Inner Template`、`;;; End-user functions` 重点检查了正确性与校验边界；0.4 冻结前再集中过一遍这些部分的排版格式、节头注释以及各函数/选项的 docstring 规范度（对照 `elisp-docstring` 要求）。
+### 1B：跨切面不变量与终版回归
+
+#### 方程目标 ID 与全局 ID 注册体系 `review` `math`
+
+服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
+
+#### 嵌套导出场景与副作用梳理 `review`
+
+明确哪些 handler、filter 或其他调用方会在一次导出尚未结束时启动第二次导出。追踪外层导出恢复时可能受影响的各个部分，包括单次导出状态（per-export state）与 OINFO 缓存项。
+
+#### 系统性 HTML 嵌套审计（尤其是目录 TOC） `review` `html`
+
+系统性审计各类导出结构中的非法 HTML 嵌套，重点关注包裹在 `<a>` 或短语内容（phrasing content）内部的上下文，并结合独立 HTML5 解析器检查整页结构不变量（非法嵌套、重复 `id`、悬空站内 `#href` 锚点）：
+
+- **目录与图表/代码列表**：审计从 `org-w3ctr--toc-entry-backend` 可达的全部对象与 transcoder（链接、脚注、target、radio target、定界/裸数学公式中的 MathML `href` 与 SVG `<a>`、原始 HTML/导出片段、行内 Lisp/sexp、行内代码块），检查嵌套交互元素、重复 ID 以及块级元素嵌套在行内元素中的问题。
+- **Org 链接描述与短语容器**：审计 `<a>` 内的嵌套交互内容（包括链接描述中的公式引用、可点击图片、链接内脚注），以及 `<p>` / `<span>` / 标题内部的块级 HTML。
+
+#### 文档与代码防漂移检查 `review` `doc`
+
+利用“AI 是维护者”的优势，为关键用户文档与选项对照表补充轻量交叉检查脚本（核对选项名、默认值、`#+KEYWORD:` / `#+OPTIONS:` 清单是否与源码一致），避免代码演进后文档静默过时。
+
+#### 终版全库通读与语料库回归验证 `review`
+
+0.4 发布前的最终全库通读，以代码美感、功能验证与消除冗余抽象为导向：
+
+- 通读 `ox-w3ctr.el` 全文，重点审视 `0.3.0` 之后的新增内容（尤其是 `2d6b548..5a693a2`：确定性引用 ID、全局唯一 HTML ID 强制校验、CSS 行号，以及 `org-w3ctr-special-block-alist`），关注清晰度、边界情况与过度抽象。
+- 对真实文稿重新运行语料库回归（`ox-w3ctr-verify`），端到端验证严格 `NAME` 校验、重复 ID 拦截及其他 `0.3.0` 之后的改动是否符合预期。
 
 ## Tier 2：文档
 
@@ -83,6 +79,10 @@
 ### 特殊块自定义元素：组件编写手册 `doc` `blocks`
 
 编写针对 Org 始终生成块级 `<p>` light content 的正确组件模式手册：如何为行内组件设置 `:host` 样式并重置 `::slotted(p)`、为块级组件用流式容器包裹 `<slot>`、用 `#+attr_html: :slot NAME` 路由具名插槽，以及如何权衡 `:src` 与 `:script`。说明如何通过 CSS 自定义属性（`--w3c-*`）接入主题，并指出高频复用组件应优先采用 Light DOM + `:css`/`:style`、DSD `:template` 内的 `<link rel="stylesheet">`，或搭配共享 `adoptedStyleSheets` 的 `:src`，以避免每个实例重复输出大段内联 `<style>`。
+
+### 作者侧写作规范与最小模板 `doc`
+
+面向人类作者与 AI 作者的写作速查与最小可用 W3C TR 文档模板：汇总“显式优于隐式”下的常规写法（`CUSTOM_ID`、`#+NAME:`、属性语法、链接与数学公式）、常见 `org-w3ctr-error` 自查指南，以及与 `ox-html` 的刻意差异速查，降低写出合规文档的成本。
 
 ## Tier 3：可选打磨（按需）
 
@@ -125,4 +125,7 @@
 
 # 待办小项（Tasks）
 
-- 若第 99 行与第 100 行之间的宽度跳动显得突兀，可考虑将 CSS 行号槽的 `min-width` 增大到 `3ch`。
+- **CSS 行号槽宽度**：若第 99 行与第 100 行之间的宽度跳动显得突兀，可考虑将 CSS 行号槽的 `min-width` 增大到 `3ch`。
+- **`jstools` 分包可用性检查**（`js`）：`org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查；若缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用直至首次 RPC 才失败。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装能力。
+- **低级标题邻接脚注节时的列表开合**（`html`）：`org-w3ctr--build-low-level-headline` 使用 `org-export-first-sibling-p` / `org-export-last-sibling-p` 判断 `<ol>`/`<ul>` 开合；当开启 `:html-honor-ox-headline-levels` 且 `:headline-levels` 为 `0` 时，若同级存在 `:footnote-section-p` 标题（被跳过），邻接低级标题仍将其视为可见兄弟，导致列表少开或未闭合。
+- **`;;; Objects` 之后代码的格式与 docstring 复查**（`doc`）：0.4 冻结前集中过一遍 `;;; Headline and Section`、`;;; Template and Inner Template`、`;;; End-user functions` 的排版格式、节头注释以及各函数/选项的 docstring 规范度（对照 `elisp-docstring` 要求）。
