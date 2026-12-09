@@ -11285,7 +11285,19 @@ using `signal' for WINNER when the dispatcher signals an error."
         ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
             "<li>h1</li>\n</ul>\n</li>\n</ul>\n"))
     ($l (t--build-toc 2 (list :html-toc-element 'ul) 'scope-el)
-        "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n")))
+        "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n")
+    ;; Invalid hook or non-string entry result signals org-w3ctr-error.
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function "bad"))
+         'org-w3ctr-error)
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function
+                               (lambda (_h _i) nil)))
+         'org-w3ctr-error)
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function
+                               (lambda (_h _i) 42)))
+         'org-w3ctr-error)))
 
 (ert-deftest t--build-toc-restores-channel-slots ()
   "`org-w3ctr--build-toc' restores the swapped channel slots."

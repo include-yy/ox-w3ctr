@@ -8693,7 +8693,8 @@ shifts the nesting start, a scoped table beginning one level below
 its first entry while a full one begins at level zero.  Each entry
 is rendered by the `:html-toc-headline-format-function' hook.
 Return the nested list as a string, or nil when no headline falls
-within DEPTH.
+within DEPTH.  Signal `org-w3ctr-error' for an invalid formatter or
+non-string entry result.
 
 While the entries render, the TOC-entry backend's `:back-end' and
 `:translate-alist' and a fresh `:exported-data' hash are swapped
@@ -8704,14 +8705,23 @@ three slots are restored on the way out, error or not."
   (declare (ftype (function ((or null integer) list &optional t)
                             (or null string)))
            (important-return-value t))
-  (let* ((fmt (or (t--pget info :html-toc-headline-format-function)
-                  #'t-toc-headline-default-format-function))
-         (entry (lambda (h)
-                  (cons (funcall fmt h info)
-                        (org-export-get-relative-level h info)))))
-    (when-let* ((hs (org-export-collect-headlines info depth scope)))
+  (when-let* ((hs (org-export-collect-headlines info depth scope)))
+    (let ((fmt (or (t--pget info :html-toc-headline-format-function)
+                   #'t-toc-headline-default-format-function)))
+      (unless (functionp fmt)
+        (t-error "Invalid :html-toc-headline-format-function: %S" fmt))
       (t--render-toc-entries
-       info (lambda () (t--toc-alist-to-text (mapcar entry hs) info (not scope)))))))
+       info
+       (lambda ()
+         (t--toc-alist-to-text
+          (mapcar (lambda (h)
+                    (let ((html (funcall fmt h info)))
+                      (unless (stringp html)
+                        (t-error "TOC headline formatter returned %S; expected HTML string"
+                                 html))
+                      (cons html (org-export-get-relative-level h info))))
+                  hs)
+          info (not scope)))))))
 
 (defun t--build-table-of-contents (info)
   "Build the document table of contents for export INFO.
