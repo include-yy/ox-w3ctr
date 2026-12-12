@@ -9958,6 +9958,26 @@ using `signal' for WINNER when the dispatcher signals an error."
   (dolist (bad '("123" "-1a" "-" "a\"b" "a<b" "a&b" "ok 1bad" "foo.bar"))
     ($e! (t--headline-class bad) 'org-w3ctr-error)))
 
+(ert-deftest t--low-level-list-boundary-p ()
+  "Tests for `org-w3ctr--low-level-list-boundary-p'."
+  (let* ((org-footnote-section "Notes")
+         (heads (t-get-parsed-elements
+                 "Intro\n* A\n* Notes\n* Hidden\n* B\n*** C\n** D\n"
+                 'headline))
+         (info (list :section-numbers t :ignore-list (list (nth 2 heads))))
+         (prev #'org-export-get-previous-element)
+         (next #'org-export-get-next-element))
+    ($l (length heads) 6)
+    ;; The leading section ends before A.  Both Org's ignored headline
+    ;; and the backend's omitted footnote section disappear between A and B.
+    ($q (t--low-level-list-boundary-p (nth 0 heads) t prev info) t)
+    ($n (t--low-level-list-boundary-p (nth 0 heads) t next info))
+    ($n (t--low-level-list-boundary-p (nth 3 heads) t prev info))
+    ;; C and D share a parent but have different levels.  Both sides
+    ;; of the level change must agree that a new list begins.
+    ($q (t--low-level-list-boundary-p (nth 4 heads) t next info) t)
+    ($q (t--low-level-list-boundary-p (nth 5 heads) t prev info) t)))
+
 (ert-deftest t--build-low-level-headline ()
   "Tests for `org-w3ctr--build-low-level-headline'."
   ($it t--build-low-level-headline
@@ -9967,10 +9987,8 @@ using `signal' for WINNER when the dispatcher signals an error."
                 (lambda (_h _i) "test"))
                ((symbol-function 't--reference)
                 (lambda (_h _i) "0"))
-               ((symbol-function 'org-export-first-sibling-p)
-                (lambda (_h _i) t))
-               ((symbol-function 'org-export-last-sibling-p)
-                (lambda (_h _i) t)))
+               ((symbol-function 'org-export-get-previous-element) #'ignore)
+               ((symbol-function 'org-export-get-next-element) #'ignore))
       ;; Bare item: id on the <li>, text unwrapped.
       ($l (it nil nil nil)
           "<ol>\n<li id=\"0\">test</li>\n</ol>\n")
@@ -10037,6 +10055,33 @@ using `signal' for WINNER when the dispatcher signals an error."
         'w3ctr t '(:with-toc nil :html-honor-ox-headline-levels t
                              :headline-levels 2))
        'org-w3ctr-error))
+
+(ert-deftest t--build-low-level-headline-footnote-sections ()
+  "Omitted footnote sections never change the visible list boundaries."
+  (let* ((org-footnote-section "Notes")
+         (opts '( :with-toc nil :headline-levels 0 :section-numbers t
+                  :html-honor-ox-headline-levels t))
+         (notes "* Notes\n")
+         (a "* A\n:PROPERTIES:\n:CUSTOM_ID: a\n:END:\n")
+         (b "* B\n:PROPERTIES:\n:CUSTOM_ID: b\n:END:\n")
+         (u "* U\n:PROPERTIES:\n:CUSTOM_ID: u\n:UNNUMBERED: t\n:END:\n")
+         (v "* V\n:PROPERTIES:\n:CUSTOM_ID: v\n:UNNUMBERED: t\n:END:\n"))
+    ;; Compare raw markup before an HTML parser can repair missing tags.
+    (dolist (pair (list (cons a b) (cons u v) (cons a u) (cons u a)))
+      (let* ((first (car pair))
+             (last (cdr pair))
+             (expected (org-export-string-as (concat first last) 'w3ctr t opts)))
+        (dolist (doc (list (concat notes first last)
+                           (concat first notes last)
+                           (concat first last notes)
+                           (concat notes first notes notes last notes)))
+          ($l (org-export-string-as doc 'w3ctr t opts) expected))))
+    ;; A referenced definition still belongs in the separate footnote list.
+    (let ((out (org-export-string-as
+                (concat a "Body[fn:x].\n" notes "[fn:x] Note.\n") 'w3ctr t opts)))
+      ($s (string-search "</li>\n</ol>\n</main>\n<section id=\"references\">" out))
+      ($s (string-search "href=\"#fn-x\"" out))
+      ($s (string-search "<dt id=\"fn-x\">" out)))))
 
 (ert-deftest t--headline-container ()
   "Tests for `org-w3ctr--headline-container'."

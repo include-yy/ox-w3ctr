@@ -105,5 +105,4 @@
 
 - **CSS 行号槽宽度**：若第 99 行与第 100 行之间的宽度跳动显得突兀，可考虑将 CSS 行号槽的 `min-width` 增大到 `3ch`。
 - **`jstools` 分包可用性检查**（`js`）：`org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查；若缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用直至首次 RPC 才失败。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装能力。
-- **低级标题邻接脚注节时的列表开合**（`html`）：`org-w3ctr--build-low-level-headline` 使用 `org-export-first-sibling-p` / `org-export-last-sibling-p` 判断 `<ol>`/`<ul>` 开合；当开启 `:html-honor-ox-headline-levels` 且 `:headline-levels` 为 `0` 时，若同级存在 `:footnote-section-p` 标题（被跳过），邻接低级标题仍将其视为可见兄弟，导致列表少开或未闭合。
 - **`;;; Objects` 之后代码的格式与 docstring 复查**（`doc`）：0.4 冻结前集中过一遍 `;;; Headline and Section`、`;;; Template and Inner Template`、`;;; End-user functions` 的排版格式、节头注释以及各函数/选项的 docstring 规范度（对照 `elisp-docstring` 要求）。

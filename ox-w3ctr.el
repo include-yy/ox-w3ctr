@@ -7620,14 +7620,32 @@ not a valid unescaped CSS identifier."
           (t-error "Invalid CSS class name %S in %S" tok value)))
       (mapconcat #'identity tokens " "))))
 
+(defun t--low-level-list-boundary-p (headline numberedp step info)
+  "Return t if HEADLINE starts or ends a low-level list.
+
+NUMBEREDP is non-nil for an ordered list.  STEP finds the previous
+or next exportable sibling given a headline and the export plist INFO.
+Skip footnote sections, which produce no list items.  Only a visible
+sibling at the same level with matching numbering shares the list."
+  (declare (ftype (function (t t function list) boolean))
+           (important-return-value t))
+  (let ((sibling (funcall step headline info)))
+    (while (and (org-element-type-p sibling 'headline)
+                (org-element-property :footnote-section-p sibling))
+      (setq sibling (funcall step sibling info)))
+    (or (not (org-element-type-p sibling 'headline))
+        (not (eql (org-element-property :level headline)
+                  (org-element-property :level sibling)))
+        (and (xor numberedp (org-export-numbered-headline-p sibling info)) t))))
+
 (defun t--build-low-level-headline (headline contents info)
   "Transcode a low-level headline into an HTML list item (`<li>').
 
 HEADLINE is the headline element, CONTENTS its transcoded contents,
 and INFO the info plist.  Render headlines that are too deep to become
-standard <hN> tags.  Create a list structure where consecutive sibling
-low-level headlines of the same numbering kind share an `<ol>' or
-`<ul>'.
+standard <hN> tags.  Consecutive visible siblings at the same level
+with the same numbering kind share an `<ol>' or `<ul>'.  Footnote
+sections do not interrupt a list.
 
 The list type (`<ol>' vs. `<ul>') is determined by whether section
 numbering is active.  The reference id and `:HTML_CONTAINER_CLASS:'
@@ -7637,18 +7655,10 @@ the headline text is wrapped in a `<span>' with that class."
            (important-return-value t))
   (let* ((numberedp (org-export-numbered-headline-p headline info))
          (tag (if numberedp "ol" "ul"))
-         (openp
-          (or (org-export-first-sibling-p headline info)
-              (let ((prev (org-export-get-previous-element headline info)))
-                (and (org-element-type-p prev 'headline)
-                     (xor numberedp
-                          (org-export-numbered-headline-p prev info))))))
-         (closep
-          (or (org-export-last-sibling-p headline info)
-              (let ((next (org-export-get-next-element headline info)))
-                (and (org-element-type-p next 'headline)
-                     (xor numberedp
-                          (org-export-numbered-headline-p next info))))))
+         (openp (t--low-level-list-boundary-p
+                 headline numberedp #'org-export-get-previous-element info))
+         (closep (t--low-level-list-boundary-p
+                  headline numberedp #'org-export-get-next-element info))
          (text (t--build-base-headline headline info))
          (id (t--encode-plain-text* (t--reference headline info)))
          (c-cls (t--headline-class
