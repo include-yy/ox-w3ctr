@@ -3459,11 +3459,61 @@ or nil if it passes the anchor content checks."
           ((and (equal tag "img") (cdr (assoc "usemap" attrs))) " with usemap"))))
     (when problem (format "<%s>%s" tag problem))))
 
-(defun t--sexp2html-node (node path handle-id &optional report)
+;; https://html.spec.whatwg.org/multipage/dom.html#phrasing-content
+(defconst t--phrasing-tags
+  '("a" "abbr" "audio" "b" "bdi" "bdo" "br" "button" "canvas" "cite"
+    "code" "data" "datalist" "del" "dfn" "em" "embed" "i" "iframe"
+    "img" "input" "ins" "kbd" "label" "map" "mark" "math" "meter"
+    "noscript" "object" "output" "picture" "progress" "q" "ruby" "s"
+    "samp" "script" "select" "slot" "small" "span" "strong" "sub"
+    "sup" "svg" "template" "textarea" "time" "u" "var" "video" "wbr")
+  "Built-in elements that always belong to HTML phrasing content.")
+
+;; https://html.spec.whatwg.org/multipage/links.html#body-ok
+(defun t--inline-data-element-p (tag attrs parents)
+  "Return non-nil if TAG with normalized ATTRS is allowed in inline data.
+PARENTS lists enclosing tags, nearest first, ending with the symbol
+`snippet'.  Allow phrasing content and the special children of elements
+such as picture, ruby and select.  This checks the inline boundary,
+leaving each element's full content model to the author."
+  (declare (ftype (function (string list list) t))
+           (side-effect-free t) (important-return-value t))
+  (let ((parent (car parents)))
+    (or (member tag t--phrasing-tags)
+        (t--custom-element-name-p tag)
+        (pcase tag
+          ("area" (member "map" parents))
+          ("meta" (cdr (assoc "itemprop" attrs)))
+          ("link"
+           (or (cdr (assoc "itemprop" attrs))
+               (and-let* ((rel (cdr (assoc "rel" attrs)))
+                          ((stringp rel))
+                          (words (split-string (downcase rel) "[ \t\n\r\f]+" t)))
+                 (seq-every-p
+                  (lambda (word)
+                    (member word '("dns-prefetch" "modulepreload" "pingback"
+                                   "preconnect" "prefetch" "preload" "stylesheet")))
+                  words))))
+          ("source" (member parent '("picture" "audio" "video")))
+          ("track" (member parent '("audio" "video")))
+          ((or "rp" "rt") (equal parent "ruby"))
+          ("selectedcontent" (member "select" (cdr (member "button" parents))))
+          ("legend" (equal parent "optgroup"))
+          ((or "option" "optgroup" "hr" "div")
+           ;; A select or optgroup may group its options with divs.
+           (while (equal (car parents) "div") (setq parents (cdr parents)))
+           (pcase (car parents)
+             ("select" t)
+             ("optgroup" (member tag '("option" "div")))
+             ("datalist" (and (equal parent "datalist") (equal tag "option")))))))))
+
+(defun t--sexp2html-node (node path handle-id &optional report parents)
   "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
 PATH lists child positions from NODE back to the root of the form.
-When inside a link, call REPORT with each link content violation."
-  (declare (ftype (function (t list function &optional (or null function)) string))
+When inside a link, call REPORT with each link content violation.
+Non-nil PARENTS tracks the enclosing tags for inline HTML validation."
+  (declare (ftype (function (t list function &optional (or null function) list)
+                            string))
            (important-return-value t))
   (pcase node
     ('nil "")
@@ -3477,6 +3527,13 @@ When inside a link, call REPORT with each link content violation."
             (html-attrs (t--format-attrs attrs))
             (children (cddr node))
             (index 0))
+       (when parents
+         (unless (t--inline-data-element-p tag attrs parents)
+           (t-error "Invalid <%s> in phrasing content.  Use #+D: or a LISP-DATA block"
+                    tag))
+         ;; Foreign vocabularies and template fragments have their own rules.
+         (setq parents (unless (member tag '("svg" "math" "template"))
+                         (cons tag parents))))
        (when report
          (when-let* ((problem (t--link-element-problem tag attrs)))
            (funcall report problem))
@@ -3491,7 +3548,7 @@ When inside a link, call REPORT with each link content violation."
          (format "<%s%s>%s</%s>" tag html-attrs
                  (mapconcat (lambda (child)
                               (prog1 (t--sexp2html-node child (cons index path)
-                                                        handle-id report)
+                                                        handle-id report parents)
                                 (setq index (1+ index))))
                             children)
                  tag))))
@@ -3516,6 +3573,7 @@ DATA may be:
   and CHILDREN are converted recursively.  For example,
   (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
 
+For an inline export snippet, require HTML phrasing content.
 Register explicit IDs by their position within SOURCE, the Org node,
 when export INFO is supplied.  In TOC and index copies omit IDs.
 Reject interactive elements, anchors and tabindex in linked copies.
@@ -3528,9 +3586,8 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
   (let* ((copy (eq (t--pget info :back-end) t--toc-entry-backend))
          (hint (and copy (eq info (car t--toc-link-context))
                     (cdr t--toc-link-context)))
-         (link (and (not copy) info (consp source)
-                    (org-element-type-p source 'export-snippet)
-                    (org-element-lineage source '(link))))
+         (snippet (and (consp source) (org-element-type-p source 'export-snippet)))
+         (link (and snippet (not copy) info (org-element-lineage source '(link))))
          ids problem
          (html (t--sexp2html-node
                 data (list 0)
@@ -3541,7 +3598,8 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
                   (unless copy id))
                 (when (or hint link)
                   (lambda (issue)
-                    (unless problem (setq problem issue)))))))
+                    (unless problem (setq problem issue))))
+                (and snippet '(snippet)))))
     (when problem
       (if hint
           (t-error "Invalid %s inside a TOC link.  Use plain text in %s"
@@ -3677,8 +3735,8 @@ CONTENTS is nil.  INFO is the info plist.
 Return the exported string.  The `:back-end' name is matched
 case-insensitively: \"html\" and \"h\" pass through raw; \"e\"
 evaluates a single Lisp form (requiring `org-w3ctr-allow-eval') and
-emits the result raw; \"d\" renders a single S-expression as HTML;
-any other back-end yields \"\".
+emits the result raw.  The \"d\" backend renders one S-expression as
+HTML phrasing content.  Any other back-end yields \"\".
 
 A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
 Lisp evaluation is disabled or fails, or when an S-expression is

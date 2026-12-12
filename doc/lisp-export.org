@@ -39,6 +39,38 @@ To supply raw HTML directly, use an =HTML= export block, a =#+H:=
 keyword, or an =@@html:...@@= snippet.  The author manages IDs in
 that markup.
 
+* Choose inline or block markup
+
+Use =@@d:...@@= for text and [[https://html.spec.whatwg.org/multipage/dom.html#phrasing-content][HTML phrasing content]].  The rule applies
+even when the snippet occupies a line by itself.  Use =#+D:= for a
+single line of block markup or a =LISP-DATA= export block for a longer
+form.
+
+#+begin_src org
+Read the @@d:(strong nil "release notes")@@ first.
+
+,#+D: (div ((class "notice")) "Draft")
+
+,#+begin_export lisp-data
+(section nil
+  (h2 nil "Changes")
+  (p nil "The examples now use inline markup."))
+,#+end_export
+#+end_src
+
+Putting a =div= inside a =span= in an inline snippet still raises
+=org-w3ctr-error=.  The same check applies inside headings, captions,
+link descriptions and custom elements such as =x-badge=.  Specialized
+children are allowed in context, for example =source= under =picture=
+and =rt= under =ruby=.  A =meta= element needs =itemprop=.  A =link=
+element needs =itemprop= or a =rel= containing only
+[[https://html.spec.whatwg.org/multipage/links.html#body-ok][link types allowed in the body]].
+
+The exporter checks the inline boundary.  Authors remain responsible
+for each element's full content model, including child order and the
+contents of =svg=, =math= and =template=.  Raw HTML and evaluated
+output remain the author's responsibility.
+
 * Keep link descriptions valid
 
 W3CTR checks the elements produced by =@@d:...@@= inside links,

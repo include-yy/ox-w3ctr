@@ -3317,6 +3317,24 @@ int a = 1;</code></p>\n</details>")
     ($l (t--link-element-problem "span" (list (cons "tabindex" value)))
         "<span> with tabindex")))
 
+(ert-deftest t--inline-data-element-p ()
+  "Tests for `org-w3ctr--inline-data-element-p'."
+  (let ((root '(snippet)))
+    (dolist (tag '("a" "code" "em" "img" "math" "span" "svg" "x-note"))
+      ($s (t--inline-data-element-p tag nil root)))
+    (dolist (tag '("div" "h1" "li" "nav" "p" "pre" "table" "annotation-xml"))
+      ($n (t--inline-data-element-p tag nil root)))
+    (dolist (rel '(nil t "" "  " "icon" "next stylesheet"))
+      ($n (t--inline-data-element-p "link" (list (cons "rel" rel)) root)))
+    ($s (t--inline-data-element-p "link" '(("rel" . "Preload\tSTYLESHEET")) root))
+    ($s (t--inline-data-element-p "area" nil '("i" "map" snippet)))
+    ($n (t--inline-data-element-p "area" nil '("i" snippet)))
+    ($n (t--inline-data-element-p "track" nil '("picture" snippet)))
+    ($s (t--inline-data-element-p "option" nil '("div" "optgroup" "select" snippet)))
+    ($n (t--inline-data-element-p "optgroup" nil '("optgroup" "select" snippet)))
+    ($s (t--inline-data-element-p "legend" nil '("optgroup" "select" snippet)))
+    ($n (t--inline-data-element-p "selectedcontent" nil '("button" snippet)))))
+
 (ert-deftest t--sexp2html ()
   "Tests for `org-w3ctr--sexp2html'."
   ($l (t--sexp2html nil) "")
@@ -3374,10 +3392,59 @@ int a = 1;</code></p>\n</details>")
         '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
   ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
 
+(ert-deftest t--sexp2html-inline-data ()
+  "Reject non-phrasing HTML throughout a snippet, before publishing IDs."
+  (dolist (form '("(DIV)" "(p)" "(section)" "(h2)" "(details)" "(ul)"
+                  "(hr)" "(table)" "(style)" "(unknown)" "(font-face)"
+                  "(span nil (em nil (div)))" "(a nil (p))"
+                  "(x-badge nil (div))" "(span nil (template nil (p)) (div))"))
+    (let* ((doc (format "Intro.\nText @@d:%s@@ after." form))
+           (msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
+      (dolist (part '("@@d snippet at line 2" "phrasing" "#+D:" "LISP-DATA"))
+        ($s (string-search part msg)))))
+  (dolist (doc '("* Heading @@d:(div)@@\n"
+                 "#+CAPTION: Bad @@d:(div)@@\n|a|\n"
+                 "#+TOC: tables\n#+CAPTION[@@d:(div)@@]: Long\n|a|\n"
+                 "[[https://example.org][@@d:(div)@@]]"
+                 "@@D:(div)@@"))
+    (let ((msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
+      ($s (string-search "<div>" msg))))
+  (let ((info (list :back-end 'w3ctr))
+        (snippet (t-get-element "@@d:(i ((id free)) (p))@@" 'export-snippet)))
+    ($e! (t-export-snippet snippet nil info) 'org-w3ctr-error)
+    ($l (t--register-id 'other "free" info) "free"))
+  ;; Both block entry points still accept the same non-phrasing form.
+  (dolist (doc '("#+D: (div nil (p nil \"Text\"))\n"
+                 "#+begin_export lisp-data\n(div nil (p nil \"Text\"))\n#+end_export\n"))
+    ($s (string-search "<div><p>Text</p></div>"
+                       (org-export-string-as doc 'w3ctr t))))
+  ($s (string-search "<p>Text <x-badge><strong>OK</strong></x-badge> after.</p>"
+                     (org-export-string-as
+                      "Text @@d:(x-badge nil (STRONG nil \"OK\"))@@ after." 'w3ctr t))))
+
+(ert-deftest t--sexp2html-inline-data-children ()
+  "Allow specialized child elements only in the appropriate context."
+  (dolist (form '("(area)" "(source)" "(track)" "(rt)" "(rp)" "(option)"
+                  "(optgroup)" "(selectedcontent)" "(span nil (source))"
+                  "(meta ((itemprop nil)))" "(link ((rel canonical)))"
+                  "(link ((rel \"stylesheet canonical\")))"))
+    ($e! (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)
+         'org-w3ctr-error))
+  (dolist (form '("(picture nil (source) (img))" "(video nil (source) (track))"
+                  "(audio nil (track))" "(ruby nil \"x\" (rp) (rt nil \"y\"))"
+                  "(select nil (optgroup nil (option nil \"x\")))"
+                  "(select nil (button nil (selectedcontent)) (hr))"
+                  "(datalist nil (option))" "(map nil (span nil (area)))"
+                  "(link ((rel \"PRELOAD StyleSheet\")))" "(link ((itemprop x)))"
+                  "(meta ((ITEMPROP x)))" "(svg nil (path))" "(math nil (mi nil x))"
+                  "(template nil (section nil (p)))"))
+    ($s (string-search (concat "<" (symbol-name (car (read form))))
+                       (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)))))
+
 (ert-deftest t--sexp2html-ids ()
   "Validate structured IDs and register each element across data entry points."
   (let ((head "* Heading\n:PROPERTIES:\n:CUSTOM_ID: taken\n:END:\n")
-        (form "(div ((id first)) (b ((id taken)) \"X\"))"))
+        (form "(span ((id first)) (b ((id taken)) \"X\"))"))
     (dolist (template '("#+begin_export lisp-data\n%s\n#+end_export\n"
                         "#+D: %s\n" "Text @@d:%s@@.\n"))
       (dolist (attrs '("((id \"a b\"))" "((id \"\"))" "(id)"))
@@ -3387,7 +3454,7 @@ int a = 1;</code></p>\n</details>")
       (let ((doc (format template form)))
         (dolist (bad (list (concat doc "\n" head) (concat head "\n" doc)
                            (concat doc "\n" doc)
-                           (format template "(p nil (i ((id x))) (b ((id x))))")))
+                           (format template "(span nil (i ((id x))) (b ((id x))))")))
           (let ((err ($e! (org-export-string-as bad 'w3ctr t) 'org-w3ctr-error)))
             ($s (string-search "Duplicate HTML id" (cadr err))))))
       ($s (string-search "<i>X</i>"
@@ -3398,7 +3465,7 @@ int a = 1;</code></p>\n</details>")
           (source (org-element-create 'keyword (list :key "D" :value form))))
       (dotimes (_ 2)
         ($l (t-keyword source nil info)
-            "<div id=\"first\"><b id=\"taken\">X</b></div>"))
+            "<span id=\"first\"><b id=\"taken\">X</b></span>"))
       ;; A failed form must leave its other IDs available for a retry.
       ($e! (t--sexp2html '(i ((id free)) (b ((id taken)))) 'other info)
            'org-w3ctr-error)
