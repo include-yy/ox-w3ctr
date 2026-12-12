@@ -50,7 +50,7 @@ Dead options (0 readers): **0**.
 | `:html-timestamp-format-function` | — | — | `org-w3ctr-timestamp-format-function` | — | yes | `org-w3ctr-timestamp` |
 | `:html-link-org-files-as-html` | — | — | `org-w3ctr-link-org-files-as-html` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-inline-images` | — | — | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr-image-link-filter`, `org-w3ctr-standalone-image-p` |
-| `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--expand-image-links`, `org-w3ctr--link-image-p`, `org-w3ctr-inline-image-p` |
+| `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--get-inline-image-rules` |
 | `:html-extension` | — | — | `org-w3ctr-extension` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-external-link-function` | — | — | `org-w3ctr-external-link-function` | — | yes | `org-w3ctr--resolve-external-link` |
 | `:html-todo-kwd-class-prefix` | — | — | `org-w3ctr-todo-kwd-class-prefix` | — | yes | `org-w3ctr-todo-default-format-function` |
@@ -73,13 +73,13 @@ Dead options (0 readers): **0**.
 | `:html-math-head-function` | — | — | `org-w3ctr-math-head-function` | — | yes | `org-w3ctr--build-math-config` |
 | `:html-head` | `HTML_HEAD` | — | `org-w3ctr-head` | `newline` | — | `org-w3ctr--build-head` |
 | `:html-head-extra` | `HTML_HEAD_EXTRA` | — | `org-w3ctr-head-extra` | `newline` | — | `org-w3ctr--build-head` |
-| `:html-head-include-style` | — | `html-style` | `org-w3ctr-head-include-style` | — | — | `org-w3ctr--use-default-style-p` |
+| `:html-head-include-style` | — | `html-style` | `org-w3ctr-head-include-style` | — | — | `org-w3ctr--use-default-style-p`, `org-w3ctr-options-filter` |
 | `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `parse` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-navbar-default-format-function` |
 | `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr-template-1` |
-| `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function` |
+| `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |
 | `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | yes | `org-w3ctr-format-public-license` |
 | `:html-cc-badges-format-function` | — | — | `org-w3ctr-cc-badges-format-function` | — | — | `org-w3ctr-license-default-format-function` |
@@ -91,7 +91,7 @@ Dead options (0 readers): **0**.
 | `:html-toc-headline-format-function` | — | — | `org-w3ctr-toc-headline-format-function` | — | — | `org-w3ctr--build-toc` |
 | `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | `newline` | — | `org-w3ctr-logo-default-format-function` |
 | `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
-| `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-template-1` |
+| `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-options-filter`, `org-w3ctr-template-1` |
 | `:html-fixup-js` | `HTML_FIXUP_JS` | — | `org-w3ctr-fixup-js` | `newline` | — | `org-w3ctr-template-1` |
 | `:subtitle` | `SUBTITLE` | — | — | `parse` | — | `org-w3ctr--build-title`, `org-w3ctr--latex-metadata` |
 | `:html-indent` | — | — | `org-w3ctr-indent` | — | — | `org-w3ctr-final-function` |
@@ -137,7 +137,7 @@ Dead options (0 readers): **0**.
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
-| `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
+| `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--get-inline-image-rules`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
 | `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
 | `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-inner-template` | — |
 | `:exported-data` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
@@ -146,7 +146,7 @@ Dead options (0 readers): **0**.
 | `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
 | `:translate-alist` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
 
-## 4. `ox-w3ctr` Private Runtime Slots (13 keys)
+## 4. `ox-w3ctr` Private Runtime Slots (14 keys)
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
@@ -155,6 +155,7 @@ Dead options (0 readers): **0**.
 | `:html-fontify-state` | — | `org-w3ctr--fontify-face-table`, `org-w3ctr--fontify-lang-entry`, `org-w3ctr--fontify-slugs`, `org-w3ctr--fontify-state` | `org-w3ctr--fontify-state` |
 | `:html-footnote-definitions` | — | `org-w3ctr--footnote-definitions` | `org-w3ctr--footnote-definitions` |
 | `:html-headline-id-tables` | — | `org-w3ctr--headline-id-tables` | `org-w3ctr--headline-id-tables` |
+| `:html-inline-image-rules-checked` | — | `org-w3ctr--get-inline-image-rules` | `org-w3ctr--get-inline-image-rules` |
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
@@ -177,6 +178,9 @@ Dead options (0 readers): **0**.
   integrate with `ox-publish`.  `:base-directory` is retained for
   external batch/site callers that supply it via `ext-plist` (when nil,
   `org-export-file-relative-name-maybe` is a no-op).
+- **Image rules.** The export stores the validated list in
+  `:html-inline-image-rules-checked`. Replace the list to change rules
+  during export. In-place edits retain its identity and bypass revalidation.
 - **Mutated framework slots**: `:back-end`, `:translate-alist`, and
   `:exported-data` are temporarily swapped during sub-exports (e.g., TOC
   entry rendering) and restored afterward.
@@ -190,7 +194,7 @@ Dead options (0 readers): **0**.
   `:table-header-cache`, `:table-row-group-cache`,
   `:table-row-number-cache`), `oc.el` citation keys (`:bibliography`,
   `:citations`), and the 40+ `:filter-*` slots (`ox-w3ctr` registers
-  `:filter-parse-tree` and `:filter-final-output`).
+  `:filter-options`, `:filter-parse-tree` and `:filter-final-output`).
 - **Naming notes** (tracked in `TODO.md` Tier 1A):
   - `:html-latex-preamble` currently binds `#+LATEX:` (collides with
     `ox-latex` inline raw LaTeX).

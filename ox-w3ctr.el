@@ -187,7 +187,8 @@
     ;;@ top-level structure
     (inner-template . t-inner-template)
     (template . t-template))
-  :filters-alist '((:filter-parse-tree . t-image-link-filter)
+  :filters-alist '((:filter-options . t-options-filter)
+                   (:filter-parse-tree . t-image-link-filter)
                    (:filter-final-output . t-final-function))
   :menu-entry
   '(?w "Export to W3CTR HTML"
@@ -1232,9 +1233,10 @@ or for publication projects using the `:html-head-extra' property."
   :type '(choice string function))
 
 (defcustom t-head-include-style t
-  "Non-nil means include CSS styles in the exported HTML.
+  "Whether to include CSS styles in the exported HTML.
 
-When non-nil, the styles defined by `org-w3ctr-style' or loaded from
+Set `html-style' to t or nil on the #+OPTIONS line.
+When t, the styles defined by `org-w3ctr-style' or loaded from
 `org-w3ctr-style-file' are included in the HTML <head>.  When nil,
 no default style is emitted."
   :group 'org-export-w3ctr
@@ -1356,8 +1358,9 @@ See `org-w3ctr-navbar-default-format-function' for an example."
 
 ;;;; CC badges
 (defcustom t-use-cc-badges t
-  "Non-nil means append the CC badge icons to the license line.
+  "Whether to append the CC badge icons to the license line.
 
+Set `cc-badges' to t or nil on the #+OPTIONS line.
 `org-w3ctr-license-default-format-function' reads this option;
 the icons for a license come from `org-w3ctr--cc-icon-names'."
   :group 'org-export-w3ctr
@@ -1507,9 +1510,10 @@ The HTML_LOGO keyword supplies its text in `:html-logo'.  See
   :type '(choice (const :tag "Disable" nil) function))
 
 (defcustom t-include-fixup-js t
-  "Non-nil means include the fixup JavaScript in the exported HTML.
+  "Whether to include the fixup JavaScript in the exported HTML.
 
-When non-nil, the fixup script is embedded before the closing </body>
+Set `fixup-js' to t or nil on the #+OPTIONS line.
+When t, the fixup script is embedded before the closing </body>
 tag: the document's own `:html-fixup-js' when set, otherwise the
 `assets/fixup.js' shipped with the package.  When nil, no script is
 emitted."
@@ -3160,16 +3164,18 @@ module URLs separately.  Supply trusted CSS and JavaScript for
 INFO is the info plist.  Call `:html-special-block-head-function'
 with the used entries, or return nil when no registered plist entry is
 used.  Signal `org-w3ctr-error' if the registry is malformed or the
-head function returns neither a string nor nil."
+head function is not callable or returns neither a string nor nil."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when-let* ((specs (t--special-block-used-elements info)))
-    (let ((out (funcall (or (t--pget info :html-special-block-head-function)
-                            #'t-special-block-head-default-function)
-                        specs info)))
-      (unless (string-or-null-p out)
-        (t-error "Special block head function returned a non-string: %S" out))
-      out)))
+    (let ((fun (or (t--pget info :html-special-block-head-function)
+                   #'t-special-block-head-default-function)))
+      (unless (functionp fun)
+        (t-error "Invalid :html-special-block-head-function: %S" fun))
+      (let ((out (funcall fun specs info)))
+        (unless (string-or-null-p out)
+          (t-error "Special block head function returned a non-string: %S" out))
+        out))))
 
 ;;;; Table
 
@@ -4159,16 +4165,18 @@ call, render the single entry as its own document."
 
 (defun t--latex-custom-output (frag info)
   "Render FRAG with the custom LaTeX formatter in INFO.
-Signal `org-w3ctr-error' if the formatter returns anything but a
-string or nil."
+Signal `org-w3ctr-error' if the formatter is not callable or
+returns anything but a string or nil."
   (declare (ftype (function (string list) (or null string)))
            (important-return-value t))
-  (let* ((render (or (t--pget info :html-math-custom-format-function)
-                     #'t-math-custom-default-format-function))
-         (out (funcall render frag info)))
-    (unless (string-or-null-p out)
-      (t-error "Custom LaTeX renderer returned a non-string: %S" out))
-    out))
+  (let ((render (or (t--pget info :html-math-custom-format-function)
+                    #'t-math-custom-default-format-function)))
+    (unless (functionp render)
+      (t-error "Invalid :html-math-custom-format-function: %S" render))
+    (let ((out (funcall render frag info)))
+      (unless (string-or-null-p out)
+        (t-error "Custom LaTeX renderer returned a non-string: %S" out))
+      out)))
 
 (defun t--format-latex (frag mode info &optional default-display node)
   "Format LaTeX FRAG under MODE, returning an HTML string or nil.
@@ -6183,6 +6191,19 @@ NAME is not a string."
             (t (t-error "Invalid markup format for %s (expected a string): %S"
                         name val))))))
 
+(defun t--format-markup (name text info)
+  "Format TEXT with the markup template for NAME in INFO.
+TEXT is already HTML-encoded.  Signal `org-w3ctr-error' if the
+template cannot format a single string argument."
+  (declare (ftype (function (symbol string list) string))
+           (important-return-value t))
+  (let ((fmt (t--get-markup-format name info)))
+    (condition-case err
+        (format fmt text)
+      (error
+       (t-error "Invalid :html-text-markup-alist format for %s: %S (%s)"
+                name fmt (error-message-string err))))))
+
 (defun t-bold (_bold contents info)
   "Transcode BOLD from Org to HTML.
 
@@ -6191,7 +6212,7 @@ CONTENTS is the bold text (nil becomes \"\").  INFO is the info plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'bold info) (or contents "")))
+  (t--format-markup 'bold (or contents "") info))
 
 (defun t-italic (_italic contents info)
   "Transcode ITALIC from Org to HTML.
@@ -6202,7 +6223,7 @@ plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'italic info) (or contents "")))
+  (t--format-markup 'italic (or contents "") info))
 
 (defun t-underline (_underline contents info)
   "Transcode UNDERLINE from Org to HTML.
@@ -6213,7 +6234,7 @@ plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'underline info) (or contents "")))
+  (t--format-markup 'underline (or contents "") info))
 
 (defun t-verbatim (verbatim _contents info)
   "Transcode VERBATIM from Org to HTML.
@@ -6224,9 +6245,9 @@ Return VERBATIM's HTML-encoded `:value' (defaulting to \"\") wrapped
 in its markup format."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'verbatim info)
-          (t--encode-plain-text
-           (or (org-element-property :value verbatim) ""))))
+  (t--format-markup
+   'verbatim (t--encode-plain-text (or (org-element-property :value verbatim) ""))
+   info))
 
 (defun t-code (code _contents info)
   "Transcode CODE from Org to HTML.
@@ -6237,9 +6258,8 @@ Return CODE's HTML-encoded `:value' (defaulting to \"\") wrapped in
 its markup format."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'code info)
-          (t--encode-plain-text
-           (or (org-element-property :value code) ""))))
+  (t--format-markup
+   'code (t--encode-plain-text (or (org-element-property :value code) "")) info))
 
 (defun t-strike-through (_strike-through contents info)
   "Transcode STRIKE-THROUGH from Org to HTML.
@@ -6250,7 +6270,7 @@ info plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (format (t--get-markup-format 'strike-through info) (or contents "")))
+  (t--format-markup 'strike-through (or contents "") info))
 
 ;;;; Plain Text
 
@@ -6788,6 +6808,31 @@ return value is not a string."
 ;; - :html-extension               (`org-w3ctr-extension')
 ;; - :html-external-link-function (`org-w3ctr-external-link-function')
 
+(defun t--get-inline-image-rules (info)
+  "Return the validated inline image rules in INFO.
+Nil selects Org's default rules.  Each explicit rule must pair a
+link type string with a valid regexp.  Signal `org-w3ctr-error' on
+invalid input.  Remember the checked list for the current export."
+  (declare (ftype (function (list) list))
+           (important-return-value t))
+  (let ((rules (t--pget info :html-inline-image-rules)))
+    (when (and rules
+               (not (eq rules (t--pget info :html-inline-image-rules-checked))))
+      (unless (proper-list-p rules)
+        (t-error "Invalid :html-inline-image-rules (expected a list): %S" rules))
+      (dolist (rule rules)
+        (unless (and (consp rule) (stringp (car rule)) (stringp (cdr rule)))
+          (t-error "Invalid :html-inline-image-rules entry: %S" rule))
+        (condition-case err
+            (ignore (string-match-p (cdr rule) ""))
+          (invalid-regexp
+           (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
+                    rule (error-message-string err)))))
+      ;; Org runs the image filter before installing the parse tree.
+      (when (t--pget info :back-end)
+        (t--pput info :html-inline-image-rules-checked rules)))
+    rules))
+
 ;; The "exactly one link" rule below fixes an upstream Org bug found
 ;; while refactoring `ox-html.el'; see
 ;; https://lists.gnu.org/archive/html/emacs-orgmode/2026-09/msg00073.html
@@ -6817,7 +6862,7 @@ Modify DATA in place and return it."
   (declare (ftype (function (t list) t)))
   (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
                          org-link-plain-re org-link-angle-re))
-        (rules (t--pget info :html-inline-image-rules))
+        (rules (t--get-inline-image-rules info))
         (case-fold-search t))
     (org-element-map data 'link
       (lambda (outer)
@@ -6860,7 +6905,7 @@ the description with `org-w3ctr-image-link-filter'.  A bare file name
 such as `img.png' stays plain text."
   (declare (ftype (function (t list) t))
            (important-return-value t))
-  (let ((rules (t--pget info :html-inline-image-rules)))
+  (let ((rules (t--get-inline-image-rules info)))
     (if (not (org-element-contents link))
         (org-export-inline-image-p link rules)
       (t--link-description-image-p link rules))))
@@ -6897,7 +6942,7 @@ as checked by `org-export-inline-image-p'."
            (important-return-value t))
   (and (t--pget info :html-inline-images)
        (org-export-inline-image-p
-        link (t--pget info :html-inline-image-rules))))
+        link (t--get-inline-image-rules info))))
 
 (defconst t--img-attr-names
   '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
@@ -9224,6 +9269,23 @@ and INFO the export options plist."
     (static-when t--oinfo-cache-p (t--oinfo-cleanup))))
 
 ;;;; Filter Functions
+
+(defun t-options-filter (info _backend)
+  "Check the document switches in INFO before parsing the export tree.
+BACKEND is unused.  Return INFO unchanged.  Signal `org-w3ctr-error'
+for non-boolean values even when the export omits the corresponding
+part of the template."
+  (declare (ftype (function (list symbol) list)))
+  (let ((style (t--pget info :html-head-include-style))
+        (badges (t--pget info :html-use-cc-badges))
+        (fixup (t--pget info :html-include-fixup-js)))
+    (unless (booleanp style)
+      (t-error "Invalid #+OPTIONS: html-style:%S (expected t or nil)" style))
+    (unless (booleanp badges)
+      (t-error "Invalid #+OPTIONS: cc-badges:%S (expected t or nil)" badges))
+    (unless (booleanp fixup)
+      (t-error "Invalid #+OPTIONS: fixup-js:%S (expected t or nil)" fixup)))
+  info)
 
 (defun t-image-link-filter (data _backend info)
   "Insert image links inside link descriptions in DATA.

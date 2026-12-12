@@ -2994,6 +2994,13 @@ int a = 1;</code></p>\n</details>")
                             (lambda (_specs _info)
                               (setq called t) "<!-- x -->")))
         ($n called))
+      ;; Check the hook before calling it, but only if a block needs it.
+      (head "hello" '(:html-special-block-head-function 13))
+      ($e!l (head doc '(:html-special-block-head-function 13))
+            '(org-w3ctr-error "Invalid :html-special-block-head-function: 13"))
+      ($e!l (head doc (list :html-special-block-head-function
+                            (lambda (_specs _info) (error "Head failed"))))
+            '(error "Head failed"))
       ;; a custom hook returning nil adds nothing
       ($n (string-search "<script type=\"module\""
                          (head doc (list :html-special-block-head-function
@@ -4477,6 +4484,16 @@ Anything else -- a leaked `wrong-type-argument', say
           ($s (string-search
                "Result" (dom-texts (car (dom-by-tag tree 'footer)))))
           ($n (string-search "data-org-eqtarget" html)))))))
+
+(ert-deftest t--latex-custom-output ()
+  "Tests for `org-w3ctr--latex-custom-output'."
+  ($e!l (t--latex-custom-output "x" '(:html-math-custom-format-function 13))
+        '(org-w3ctr-error "Invalid :html-math-custom-format-function: 13"))
+  ;; A callable renderer's own error must reach the caller unchanged.
+  ($e!l (t--latex-custom-output
+         "x" (list :html-math-custom-format-function
+                   (lambda (_frag _info) (error "Math failed"))))
+        '(error "Math failed")))
 
 (ert-deftest t--format-latex ()
   "Tests for `org-w3ctr--format-latex'."
@@ -7936,6 +7953,23 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error
           "Invalid markup format for bold (expected a string): 42")))
 
+(ert-deftest t--format-markup ()
+  "Tests for `org-w3ctr--format-markup'."
+  ($l (t--format-markup 'bold "50%" nil) "50%")
+  ($l (t--format-markup 'bold "50%" '(:html-text-markup-alist
+                                      ((bold . "%% %s"))))
+      "% 50%")
+  ;; Each transcoder must wrap a format failure with the key and value.
+  (dolist (name '(bold italic underline verbatim code strike-through))
+    (let ((fun (intern (concat "org-w3ctr-" (symbol-name name)))))
+      (dolist (bad '("%s%s" "%" "%d"))
+        (let* ((info (list :html-text-markup-alist (list (cons name bad))))
+               (node (list name '(:value "text")))
+               (err ($e! (funcall fun node "text" info) 'org-w3ctr-error)))
+          ($s (string-search ":html-text-markup-alist" (cadr err)))
+          ($s (string-search (symbol-name name) (cadr err)))
+          ($s (string-search bad (cadr err))))))))
+
 (ert-deftest t-bold ()
   "Tests for `org-w3ctr-bold'."
   (t-check-element-values
@@ -8870,6 +8904,37 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (string-match-p t-inline-image-path-regexp p)))
     (dolist (p '("img.png.txt" "img.tiff" "img.heic" "img.jp2"))
       ($n (string-match-p t-inline-image-path-regexp p)))))
+
+(ert-deftest t--get-inline-image-rules ()
+  "Tests for `org-w3ctr--get-inline-image-rules'."
+  ($n (t--get-inline-image-rules nil))
+  (let* ((rules '(("file" . "\\.svg\\'") ("https" . ".")))
+         (info (list :html-inline-image-rules rules :back-end 'w3ctr)))
+    ($q (t--get-inline-image-rules info) rules)
+    ($q (t--pget info :html-inline-image-rules-checked) rules)
+    ;; A replacement list must be checked, even if the first rule matches.
+    (t--pput info :html-inline-image-rules '(("file" . ".") ("https" . "[")))
+    ($e! (t--get-inline-image-rules info) 'org-w3ctr-error)
+    ($q (t--pget info :html-inline-image-rules-checked) rules))
+  (dolist (bad '(42 ("file") ((file . ".")) (("file" . 42))
+                    (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
+    (let ((err ($e! (t--get-inline-image-rules
+                     (list :html-inline-image-rules bad)) 'org-w3ctr-error)))
+      ($s (string-search ":html-inline-image-rules" (cadr err))))))
+
+(ert-deftest t--get-inline-image-rules-consumers ()
+  "Validate the configured rules before expanding or rendering an image."
+  (let ((bad '(:html-inline-image-rules (("file" . "[")))))
+    (dolist (input '("[[file:a.png]]" "[[https://example.com][file:a.png]]"))
+      (let ((err ($e! (org-export-string-as input 'w3ctr t bad)
+                      'org-w3ctr-error)))
+        ($s (string-search ":html-inline-image-rules" (cadr err)))
+        ($s (string-search "[" (cadr err)))))
+    (let ((link (t-get-element "[[file:a.png]]" 'link)))
+      ($e! (t-inline-image-p link bad) 'org-w3ctr-error)
+      ($e! (t--link-image-p link (cons :html-inline-images (cons t bad)))
+           'org-w3ctr-error)
+      ($n (t--link-image-p link bad)))))
 
 (ert-deftest t--sole-image-link-p ()
   "Tests for `org-w3ctr--sole-image-link-p'."
@@ -11957,6 +12022,28 @@ plist, so the cache hits and the oclosure's pid does not flip."
 
 ;;;; Filter Functions
 
+(ert-deftest t-options-filter ()
+  "Tests for `org-w3ctr-options-filter'."
+  (dolist (value '(nil t))
+    (let ((info (list :html-head-include-style value
+                      :html-use-cc-badges value
+                      :html-include-fixup-js value)))
+      ($q (t-options-filter info 'w3ctr) info)))
+  ;; Even body-only export must reject invalid switches before parsing.
+  (dolist (key '("html-style" "cc-badges" "fixup-js"))
+    (dolist (value '("typo" "0" "1"))
+      (let* ((doc (format "#+OPTIONS: %s:%s\nText\n" key value))
+             (err ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error)))
+        ($s (string-search key (cadr err)))
+        ($s (string-search value (cadr err))))))
+  ;; No license and no preamble, so even a full export would skip badges.
+  ($e! (org-export-string-as "#+OPTIONS: html-preamble:nil cc-badges:oops\nText"
+                             'w3ctr)
+       'org-w3ctr-error)
+  ($l (org-export-string-as
+       "#+OPTIONS: html-style:nil cc-badges:t fixup-js:nil\nText" 'w3ctr t)
+      (org-export-string-as "Text" 'w3ctr t)))
+
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
   (dolist (rules '(nil (("file" . "\\.jpg\\'"))))
@@ -12023,8 +12110,9 @@ plist, so the cache hits and the oclosure's pid does not flip."
       ($l (length mode-sets) 1))))
 
 (ert-deftest t-filter-registration ()
-  "The backend registers the parse-tree and final-output filters."
+  "The backend registers the options, parse-tree and final-output filters."
   (let ((filters (org-export-backend-filters (org-export-get-backend 'w3ctr))))
+    ($l (cdr (assq :filter-options filters)) 't-options-filter)
     ($l (cdr (assq :filter-parse-tree filters)) 't-image-link-filter)
     ($l (cdr (assq :filter-final-output filters)) 't-final-function)))
 
