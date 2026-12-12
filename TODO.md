@@ -1,54 +1,48 @@
 # 路线图（Roadmap）
 
-按面向 0.4 稳定化的紧急程度排序，从冻结前的边界收敛与跨切面验证，依次到文档、可选打磨以及长期架构探索；各条目附带主题标签以便筛选。零散缺陷与局部打磨统一收在文末“待办小项（Tasks）”。
+当前重点是 **Tier 1B 的同进程蜕变测试**。先验证 A → B → A，再做组合扫描、用户文档防漂移检查和 0.4 终版回归。零散问题见文末的待办小项。
 
-## Tier 1：0.4 稳定化（边界收敛与跨切面验证）
-
-当前重点是 **1B（跨切面不变量与终版回归）**。
+## Tier 1：0.4 稳定化
 
 ### 1A：锁定边界与契约
 
-参考资料：[选项兼容性对照表](doc/option-compatibility.md)（[生成与检查](doc/gen-option-compatibility.el)） · [外部依赖清单](doc/external-dependencies.md)（[生成与检查](doc/gen-external-dependencies.el)）
+| 参考资料 | 生成与防漂移检查 |
+|---|---|
+| [选项兼容性对照表](doc/option-compatibility.md) | [gen-option-compatibility.el](doc/gen-option-compatibility.el) |
+| [外部依赖清单](doc/external-dependencies.md) | [gen-external-dependencies.el](doc/gen-external-dependencies.el) |
+| [INFO 读写契约](doc/info-contract.md) | [gen-info-contract.el](doc/gen-info-contract.el) |
 
-### 1B：跨切面不变量与终版回归（当前重点）
+### 1B：跨切面不变量与终版回归
 
-#### Element Spec 规范化（`doc/element-spec.org`） `spec` `doc` `test`
+[Element Spec](doc/element-spec.org) · [自举检查](doc/check-element-spec.el) · [独立 HTML 结构检查](doc/w3ctr-html-check.el) · [检查器测试](doc/w3ctr-html-check-tests.el) · [语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md)
 
-按 `org-export-define-backend` 的 4 组顺序（greater elements / lesser elements / objects / headline & template）用 Org 编写面向所有 transcoder 的精炼规范文档 `doc/element-spec.org`，并用 `ox-w3ctr` 自身导出作为自举集成测试：
+#### 1. 同进程蜕变测试 `test`
 
-- **只写规范性契约（Normative）**：每个元素采用统一精炼模板（输入与属性、受控选项、输出结构与内容模型、必须报 `org-w3ctr-error` 的错误契约、与 `ox-html` 的刻意差异），不锁死无关实现细节。
-- **Spec ↔ Test 闭环**：借填表过程暴露边界模糊点与未覆盖分支，反向驱动下方组合扫描、负面契约与 HTML 嵌套审计补齐测试。
-- **外部参照系**：起草规范与作者文档时，可参考 Djot 官方语法规范（https://djot.net/）的清晰分类与正交属性视角，对照审视 Org 元素边界及未来的 `inline-special-block` 扩展点。
+将嵌套导出审计中可重复的场景纳入 [ERT](ox-w3ctr-tests.el)。固定输入和导出环境，关闭导出时间戳，直接比较两次 A 的输出字节。保留原始 ID 和链接，避免归一化掩盖状态泄漏。
 
-#### 嵌套导出场景与副作用梳理 `review`
+- 先测 **A → A**，再测 **A → B → A**。让 B 使用不同的时区、高亮引擎和数学宏，同时复用 A 的标题 ID、代码引用和方程标签。
+- 覆盖 **B 正常结束和中途报错** 两种情况。再从 A 的过滤器或格式化函数启动 B，捕获预期错误后继续 A。对照没有嵌套的基线，检查外层 INFO、引用注册表和 OINFO 写回值。
+- **交替导出整页和正文**，分别与整页和 `body-only` 基线比较。另选等价输入，对比常规导出与批处理快路径。改动 OINFO 时再比较缓存开启与关闭的构建。
 
-明确哪些 handler、filter 或其他调用方会在一次导出尚未结束时启动第二次导出。追踪外层导出恢复时可能受影响的各个部分，包括单次导出状态（per-export state）与 OINFO 缓存项。
+#### 2. 确定性组合扫描与错误契约 `test` `html`
 
-#### 系统性 HTML 嵌套审计（尤其是目录 TOC） `review` `html`
+用小规模穷举或成对组合覆盖以下交互。成功用例交给独立 HTML 检查器并断言关键输出。对后端负责拒绝的非法输入，断言 `org-w3ctr-error`、出错值和可取得的源行号。
 
-系统性审计各类导出结构中的非法 HTML 嵌套，重点关注包裹在 `<a>` 或短语内容（phrasing content）内部的上下文，并结合独立 HTML5 解析器检查整页结构不变量（非法嵌套、重复 `id`、悬空站内 `#href` 锚点）：
+| 组合 | 重点核对 |
+|---|---|
+| 标题 × 目录 × 脚注 × `:headline-levels` | 列表开合、可见标题与目录目标、脚注引用 |
+| 源码块 × caption × 行号 × coderef × self-link × `ATTR__` / `ATTR_HTML` | ID 的生成与抑制、引用落点、行号和自链接 |
+| 链接 × 数学公式 × target | 嵌套交互元素、方程 ID 唯一性、片段引用可达性 |
 
-- **目录与图表/代码列表**：审计从 `org-w3ctr--toc-entry-backend` 可达的全部对象与 transcoder（链接、脚注、target、radio target、定界/裸数学公式中的 MathML `href` 与 SVG `<a>`、原始 HTML/导出片段、行内 Lisp/sexp、行内代码块），检查嵌套交互元素、重复 ID 以及块级元素嵌套在行内元素中的问题。
-- **Org 链接描述与短语容器**：审计 `<a>` 内的嵌套交互内容（包括链接描述中的公式引用、可点击图片、链接内脚注），以及 `<p>` / `<span>` / 标题内部的块级 HTML。
+#### 3. 用户文档与代码防漂移检查 `review` `doc`
 
-#### 用户文档与代码防漂移检查 `review` `doc`
+复用 1A 的选项清单，核对 [README](README.md)、[高亮指南](doc/fontify.org)、[Lisp 导出指南](doc/lisp-export.org) 和 Element Spec 中提到的选项名、默认值、`#+KEYWORD:` 与 `#+OPTIONS:`。用故意改错的示例确认检查能发现差异。
 
-为关键用户文档补充轻量检查，核对文档中的选项名、默认值、`#+KEYWORD:` 与 `#+OPTIONS:` 是否与源码一致。
+#### 4. 发布前通读与语料库回归 `review`
 
-#### 测试体系升级：独立裁判、组合扫描与蜕变测试 `test`
-
-将测试套从单函数回归提升到体系级不变量防护（不依赖实现自身的字符串模板假设）：
-
-- **独立 HTML5 裁判（Oracle）**：在综合用例与语料库导出产物上运行独立 HTML5 解析器（`libxml` / `html5lib`），统一断言 `id` 全局唯一（含 `mjx-eqn:*`）、所有站内 `#href` 锚点可达、以及无非法元素嵌套。
-- **蜕变测试（Metamorphic）**：验证同进程连续导出的按字节幂等性（抓全局状态/缓存泄漏）、导出钩子重入时的外层状态隔离，以及等价路径（如 OINFO 开/关、批处理快路径与常规路径）按字节一致。
-- **确定性组合扫描与负面契约（Pairwise / 判定表）**：对高交互模块（`headline` × `toc` × `footnote` × `:headline-levels`、`src-block` × `caption` × `line-numbers` × `coderef` × `self-link` × `attr_html`、`link` × `math` × `target`）做紧凑的确定性组合扫描；并锁死负面契约——非法显式输入必须稳定抛出带上下文的 `org-w3ctr-error`，而非底层类型错误或静默降级。
-
-#### 终版全库通读与语料库回归验证 `review`
-
-0.4 发布前的最终全库通读，以代码美感、功能验证与消除冗余抽象为导向：
-
-- 通读 `ox-w3ctr.el` 全文，重点审视 `0.3.0` 之后的新增内容（尤其是 `2d6b548..5a693a2`：确定性引用 ID、全局唯一 HTML ID 强制校验、CSS 行号，以及 `org-w3ctr-special-block-alist`），关注清晰度、边界情况与过度抽象。
-- 对真实文稿重新运行语料库回归（`ox-w3ctr-verify`），端到端验证严格 `NAME` 校验、重复 ID 拦截及其他 `0.3.0` 之后的改动是否符合预期。
+- 通读 `ox-w3ctr.el`，重点复查 0.3.0 以来的确定性引用、严格 `NAME` 校验、全局 ID 注册、CSS 行号和特殊块注册表（`2d6b548..5a693a2`），以及后续的选项校验和 HTML 嵌套边界。检查边界条件与冗余抽象。
+- 处理本地语料中的**已知嵌套错误**。2022-10-19 的《在 emacs 里写 JS —— 对 JS 的简单介绍》第 35 行用 `@@html:` 插入 `<div>`，导出后嵌在 `<p>` 内。临时副本改用 `#+HTML:` 已通过单篇检查。原稿尚待处理，整库检查仍会返回非零退出码。
+- 按回归指南重跑源码和编译版 ERT、Element Spec 自举、检查器测试与真实文稿导出。核对两轮归一化哈希，并在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。客户端 MathJax 排版后的 DOM 需另行验证。
 
 ## Tier 2：文档
 
@@ -61,6 +55,8 @@
 ### 作者侧写作规范与最小模板 `doc`
 
 面向人类作者与 AI 作者的写作速查与最小可用 W3C TR 文档模板：汇总“显式优于隐式”下的常规写法（`CUSTOM_ID`、`#+NAME:`、属性语法、链接与数学公式）、常见 `org-w3ctr-error` 自查指南，以及与 `ox-html` 的刻意差异速查，降低写出合规文档的成本。
+
+可参考 [Djot 语法规范](https://djot.net/) 的元素分类和属性设计，审视 Org 的元素边界与未来的 `inline-special-block` 扩展。
 
 ## Tier 3：可选打磨（按需）
 
