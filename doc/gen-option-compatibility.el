@@ -33,7 +33,7 @@
     (:html-fontify-unknown-language checked "For unknown languages choose `error`, `warn` or `plain`.")
     (:html-fontify-client-config checked "String or `nil`. Blank selects the bundled client fragment. Nil suppresses it.")
     (:html-fontify-client-head-function hook "Client highlighter setup. Called only for client-side languages.")
-    (:html-text-markup-alist checked "Selected format must accept a string argument. Missing or nil selects `%s`. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span.")
+    (:html-text-markup-alist checked "Use literal [prefix and suffix pairs](#inline-markup). A missing or nil wrapper leaves text unwrapped. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span.")
     (:html-timezone checked "Source timezone for timestamps. Validate the designator when resolving the offset.")
     (:html-export-timezone checked "Target timezone for exported dates. Nil uses the source setting.")
     (:html-timestamp-formats checked "Raw Org text, nil, or a pair of date and date-time formats.")

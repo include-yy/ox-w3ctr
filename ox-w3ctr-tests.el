@@ -7930,47 +7930,48 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 ;;;; Markup texts
 
-(ert-deftest t--get-markup-format ()
-  "Tests for `org-w3ctr--get-markup-format'."
+(ert-deftest t--wrap-markup ()
+  "Tests for `org-w3ctr--wrap-markup'."
   (let ((info '(:html-text-markup-alist
-                ((bold . "<strong>%s</strong>")
-                 (italic . "<em>%s</em>")
+                ((bold . ("<strong>" . "</strong>"))
+                 (italic . ("" . "!"))
                  (code . nil)))))
-    ($l (t--get-markup-format 'bold info) "<strong>%s</strong>")
-    ($l (t--get-markup-format 'italic info) "<em>%s</em>")
-    ;; Nil entry or missing key falls back to "%s".
-    ($l (t--get-markup-format 'code info) "%s")
-    ($l (t--get-markup-format 'underline info) "%s"))
-  ($l (t--get-markup-format 'anything nil) "%s")
-  ;; Malformed alist or non-string value signals `org-w3ctr-error'.
-  ($e!l (t--get-markup-format 'bold '(:html-text-markup-alist "bad"))
+    ($l (t--wrap-markup 'bold "<i>a</i>" info) "<strong><i>a</i></strong>")
+    ($l (t--wrap-markup 'italic "x" info) "x!")
+    ($l (t--wrap-markup 'code "x" info) "x")
+    ($l (t--wrap-markup 'underline "x" info) "x"))
+  ($l (t--wrap-markup 'bold "50%" nil) "50%")
+  ($e!l (t--wrap-markup 'bold "x" '(:html-text-markup-alist "bad"))
         '(org-w3ctr-error
           "Invalid :html-text-markup-alist (expected a list): \"bad\""))
-  ($e!l (t--get-markup-format 'bold '(:html-text-markup-alist
-                                      ((bold . "<b>%s</b>") . bad)))
-        (list 'org-w3ctr-error
-              ($c "Invalid :html-text-markup-alist (expected a list): "
-                  "((bold . \"<b>%s</b>\") . bad)")))
-  ($e!l (t--get-markup-format 'bold '(:html-text-markup-alist ((bold . 42))))
-        '(org-w3ctr-error
-          "Invalid markup format for bold (expected a string): 42")))
+  ($e! (t--wrap-markup 'bold "x" '(:html-text-markup-alist
+                                   ((bold . ("<b>" . "</b>")) . tail)))
+       'org-w3ctr-error))
 
-(ert-deftest t--format-markup ()
-  "Tests for `org-w3ctr--format-markup'."
-  ($l (t--format-markup 'bold "50%" nil) "50%")
-  ($l (t--format-markup 'bold "50%" '(:html-text-markup-alist
-                                      ((bold . "%% %s"))))
-      "% 50%")
-  ;; Each transcoder must wrap a format failure with the key and value.
+(ert-deftest t--wrap-markup-literal ()
+  "Insert each wrapper literally and escape code and verbatim exactly once."
+  (let ((info '(:html-text-markup-alist
+                ((bold . ("<b data-width=\"50%\">" . "%s</b>"))
+                 (italic . ("<i>" . "</i>"))
+                 (code . ("<kbd>" . "</kbd>"))
+                 (verbatim . nil)))))
+    ($s (string-search
+         ($c "<b data-width=\"50%\">a <i>b</i> &amp; c%s</b> "
+             "<kbd>%s &lt;&amp;&gt;</kbd> %d &lt;&amp;&gt;")
+         (org-export-string-as "*a /b/ & c* ~%s <&>~ =%d <&>=" 'w3ctr t info)))))
+
+(ert-deftest t--wrap-markup-invalid ()
+  "Reject legacy format strings and malformed pairs for every markup type."
   (dolist (name '(bold italic underline verbatim code strike-through))
     (let ((fun (intern (concat "org-w3ctr-" (symbol-name name)))))
-      (dolist (bad '("%s%s" "%" "%d"))
+      (dolist (bad '("<b>%s</b>" "" 42 ("[" "]") ("[" . nil) (nil . "]")
+                     (1 . "]") ("[" . 2)))
         (let* ((info (list :html-text-markup-alist (list (cons name bad))))
                (node (list name '(:value "text")))
                (err ($e! (funcall fun node "text" info) 'org-w3ctr-error)))
           ($s (string-search ":html-text-markup-alist" (cadr err)))
           ($s (string-search (symbol-name name) (cadr err)))
-          ($s (string-search bad (cadr err))))))))
+          ($s (string-search (prin1-to-string bad) (cadr err))))))))
 
 (ert-deftest t-bold ()
   "Tests for `org-w3ctr-bold'."
@@ -7995,11 +7996,11 @@ using `signal' for WINNER when the dispatcher signals an error."
    #'t-bold
    '(("*$x$*" "<b></b>"))
    nil '(:with-latex nil))
-  ;; Direct nil contents and custom markup format.
-  ($l (t-bold nil nil '(:html-text-markup-alist ((bold . "<b>%s</b>"))))
+  ;; Direct nil contents and a custom wrapper.
+  ($l (t-bold nil nil '(:html-text-markup-alist ((bold . ("<b>" . "</b>")))))
       "<b></b>")
   ($l (t-bold nil "x" '(:html-text-markup-alist
-                        ((bold . "<strong>%s</strong>"))))
+                        ((bold . ("<strong>" . "</strong>")))))
       "<strong>x</strong>")
   ($l (t-bold nil "x" '(:html-text-markup-alist nil)) "x"))
 
@@ -8023,10 +8024,10 @@ using `signal' for WINNER when the dispatcher signals an error."
    #'t-italic
    '(("/$x$/" "<i></i>"))
    nil '(:with-latex nil))
-  ($l (t-italic nil nil '(:html-text-markup-alist ((italic . "<i>%s</i>"))))
+  ($l (t-italic nil nil '(:html-text-markup-alist ((italic . ("<i>" . "</i>")))))
       "<i></i>")
   ($l (t-italic nil "x" '(:html-text-markup-alist
-                          ((italic . "<em>%s</em>"))))
+                          ((italic . ("<em>" . "</em>")))))
       "<em>x</em>")
   ($l (t-italic nil "x" '(:html-text-markup-alist nil)) "x"))
 
@@ -8055,10 +8056,10 @@ using `signal' for WINNER when the dispatcher signals an error."
    '(("_$x$_" "<u></u>"))
    nil '(:with-latex nil))
   ($l (t-underline nil nil '(:html-text-markup-alist
-                             ((underline . "<u>%s</u>"))))
+                             ((underline . ("<u>" . "</u>")))))
       "<u></u>")
   ($l (t-underline nil "x" '(:html-text-markup-alist
-                             ((underline . "<span class=\"u\">%s</span>"))))
+                             ((underline . ("<span class=\"u\">" . "</span>")))))
       "<span class=\"u\">x</span>")
   ($l (t-underline nil "x" '(:html-text-markup-alist nil)) "x"))
 
@@ -8081,10 +8082,10 @@ using `signal' for WINNER when the dispatcher signals an error."
       "<code>a &lt; b &amp; c &gt; d</code>")))
   ;; Missing :value defaults to "".
   ($l (t-verbatim '(verbatim nil) nil
-                  '(:html-text-markup-alist ((verbatim . "<code>%s</code>"))))
+                  '(:html-text-markup-alist ((verbatim . ("<code>" . "</code>")))))
       "<code></code>")
   ($l (t-verbatim '(verbatim (:value "a<b")) nil
-                  '(:html-text-markup-alist ((verbatim . "<kbd>%s</kbd>"))))
+                  '(:html-text-markup-alist ((verbatim . ("<kbd>" . "</kbd>")))))
       "<kbd>a&lt;b</kbd>")
   ($l (t-verbatim '(verbatim (:value "x")) nil '(:html-text-markup-alist nil))
       "x"))
@@ -8108,10 +8109,10 @@ using `signal' for WINNER when the dispatcher signals an error."
       "<code>a &lt; b &amp; c &gt; d</code>")))
   ;; Missing :value defaults to "".
   ($l (t-code '(code nil) nil
-              '(:html-text-markup-alist ((code . "<code>%s</code>"))))
+              '(:html-text-markup-alist ((code . ("<code>" . "</code>")))))
       "<code></code>")
   ($l (t-code '(code (:value "a<b")) nil
-              '(:html-text-markup-alist ((code . "<samp>%s</samp>"))))
+              '(:html-text-markup-alist ((code . ("<samp>" . "</samp>")))))
       "<samp>a&lt;b</samp>")
   ($l (t-code '(code (:value "x")) nil '(:html-text-markup-alist nil))
       "x"))
@@ -8140,11 +8141,11 @@ using `signal' for WINNER when the dispatcher signals an error."
    nil '(:with-latex nil))
   ($l (t-strike-through nil nil
                         '(:html-text-markup-alist
-                          ((strike-through . "<s>%s</s>"))))
+                          ((strike-through . ("<s>" . "</s>")))))
       "<s></s>")
   ($l (t-strike-through nil "x"
                         '(:html-text-markup-alist
-                          ((strike-through . "<del>%s</del>"))))
+                          ((strike-through . ("<del>" . "</del>")))))
       "<del>x</del>")
   ($l (t-strike-through nil "x" '(:html-text-markup-alist nil)) "x"))
 
@@ -12309,6 +12310,10 @@ Static check; see the comments for what it does not catch."
     (let ((w (widget-convert (custom-variable-type 't-with-latex))))
       (unless (widget-apply w :match t) (push 't-with-latex-alias bad)))
     ($n bad))
+  (let ((widget (widget-convert (custom-variable-type 't-text-markup-alist))))
+    ($s (widget-apply widget :match '((bold . ("[" . "]")) (italic . nil))))
+    ($n (widget-apply widget :match '((bold . "<b>%s</b>"))))
+    ($n (widget-apply widget :match '((bold . ("[" "]"))))))
   (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
     (dolist (value '(nil plain my-engine (shiki my-engine plain)))
       ($s (widget-apply widget :match value)))

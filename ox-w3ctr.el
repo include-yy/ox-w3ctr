@@ -750,27 +750,25 @@ is `org-w3ctr-fontify-client-head-default-function'."
 
 ;;;; Markup texts
 (defcustom t-text-markup-alist
-  ;; See also `org-html-text-markup-alist'.
-  '((bold . "<b>%s</b>")
-    (code . "<code>%s</code>")
-    (italic . "<i>%s</i>")
-    (strike-through . "<s>%s</s>")
-    (underline . "<u>%s</u>")
-    (verbatim . "<code>%s</code>"))
-  "Association list mapping Org markup types to HTML format strings.
+  '((bold . ("<b>" . "</b>"))
+    (code . ("<code>" . "</code>"))
+    (italic . ("<i>" . "</i>"))
+    (strike-through . ("<s>" . "</s>"))
+    (underline . ("<u>" . "</u>"))
+    (verbatim . ("<code>" . "</code>")))
+  "Association list mapping Org markup types to HTML wrappers.
 
-Each element in the alist should have the form (TYPE . FORMAT).
+Each entry is (TYPE . WRAPPER).  TYPE is one of `bold', `code',
+`italic', `strike-through', `underline' or `verbatim'.
 
-TYPE is a markup symbol: `bold', `code', `italic',
-`strike-through', `underline', or `verbatim'.
-
-FORMAT is a string used to wrap the text (where \"%s\" is replaced
-by the text content), or nil to emit the text without a tag.  A
-missing entry also emits the text without a tag."
+WRAPPER is a (PREFIX . SUFFIX) pair of raw HTML strings.  Insert
+them verbatim around the exported text.  A nil wrapper or a missing
+entry leaves the text unwrapped."
   :group 'org-export-w3ctr
   :type '(alist :key-type (symbol :tag "Markup type")
-                :value-type (choice (const :tag "Plain text" nil)
-                                    (string :tag "Format string")))
+                :value-type (choice (const :tag "No wrapper" nil)
+                                    (cons (string :tag "Prefix")
+                                          (string :tag "Suffix"))))
   :options '(bold code italic strike-through underline verbatim))
 
 ;;;; Timestamp
@@ -6169,39 +6167,26 @@ Return CONTENTS wrapped in a <sup> element."
 ;; Options:
 ;; - :html-text-markup-alist (`org-w3ctr-text-markup-alist')
 
-(defun t--get-markup-format (name info)
-  "Return the markup format string for NAME from INFO.
-
-NAME is a symbol (like `bold') and INFO is the info plist.
-
-Return \"%s\" if `:html-text-markup-alist' has no entry for NAME or
-its value is nil.  Signal `org-w3ctr-error' when
-`:html-text-markup-alist' is not a proper list or the entry for
-NAME is not a string."
-  (declare (ftype (function (symbol list) string))
+(defun t--wrap-markup (name text info)
+  "Wrap HTML-encoded TEXT for markup type NAME using INFO.
+Insert the prefix and suffix from `:html-text-markup-alist' verbatim.
+Return TEXT for a missing or nil wrapper.  Signal `org-w3ctr-error'
+if the option is not a proper list or the selected wrapper is not
+a pair of strings."
+  (declare (ftype (function (symbol string list) string))
            (important-return-value t))
   (let ((alist (t--pget info :html-text-markup-alist)))
     (unless (proper-list-p alist)
       (t-error "Invalid :html-text-markup-alist (expected a list): %S"
                alist))
-    (let ((val (cdr (assq name alist))))
-      (cond ((null val) "%s")
-            ((stringp val) val)
-            (t (t-error "Invalid markup format for %s (expected a string): %S"
-                        name val))))))
-
-(defun t--format-markup (name text info)
-  "Format TEXT with the markup template for NAME in INFO.
-TEXT is already HTML-encoded.  Signal `org-w3ctr-error' if the
-template cannot format a single string argument."
-  (declare (ftype (function (symbol string list) string))
-           (important-return-value t))
-  (let ((fmt (t--get-markup-format name info)))
-    (condition-case err
-        (format fmt text)
-      (error
-       (t-error "Invalid :html-text-markup-alist format for %s: %S (%s)"
-                name fmt (error-message-string err))))))
+    (let ((wrapper (cdr (assq name alist))))
+      (cond ((null wrapper) text)
+            ((and (consp wrapper)
+                  (stringp (car wrapper))
+                  (stringp (cdr wrapper)))
+             (concat (car wrapper) text (cdr wrapper)))
+            (t (t-error "Invalid :html-text-markup-alist wrapper for %s: %S"
+                        name wrapper))))))
 
 (defun t-bold (_bold contents info)
   "Transcode BOLD from Org to HTML.
@@ -6211,7 +6196,7 @@ CONTENTS is the bold text (nil becomes \"\").  INFO is the info plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (t--format-markup 'bold (or contents "") info))
+  (t--wrap-markup 'bold (or contents "") info))
 
 (defun t-italic (_italic contents info)
   "Transcode ITALIC from Org to HTML.
@@ -6222,7 +6207,7 @@ plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (t--format-markup 'italic (or contents "") info))
+  (t--wrap-markup 'italic (or contents "") info))
 
 (defun t-underline (_underline contents info)
   "Transcode UNDERLINE from Org to HTML.
@@ -6233,7 +6218,7 @@ plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (t--format-markup 'underline (or contents "") info))
+  (t--wrap-markup 'underline (or contents "") info))
 
 (defun t-verbatim (verbatim _contents info)
   "Transcode VERBATIM from Org to HTML.
@@ -6241,10 +6226,10 @@ Return the formatted text."
 CONTENTS is nil.  INFO is the info plist.
 
 Return VERBATIM's HTML-encoded `:value' (defaulting to \"\") wrapped
-in its markup format."
+in its configured HTML wrapper."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (t--format-markup
+  (t--wrap-markup
    'verbatim (t--encode-plain-text (or (org-element-property :value verbatim) ""))
    info))
 
@@ -6254,10 +6239,10 @@ in its markup format."
 CONTENTS is nil.  INFO is the info plist.
 
 Return CODE's HTML-encoded `:value' (defaulting to \"\") wrapped in
-its markup format."
+its configured HTML wrapper."
   (declare (ftype (function (t t list) string))
            (important-return-value t))
-  (t--format-markup
+  (t--wrap-markup
    'code (t--encode-plain-text (or (org-element-property :value code) "")) info))
 
 (defun t-strike-through (_strike-through contents info)
@@ -6269,7 +6254,7 @@ info plist.
 Return the formatted text."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (t--format-markup 'strike-through (or contents "") info))
+  (t--wrap-markup 'strike-through (or contents "") info))
 
 ;;;; Plain Text
 

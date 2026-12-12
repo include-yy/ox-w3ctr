@@ -158,7 +158,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-fontify-unknown-language`](info-contract.md#L43) | — | `org-w3ctr-fontify-unknown-language` → `warn` | checked | For unknown languages choose `error`, `warn` or `plain`. |
 | [`:html-fontify-client-config`](info-contract.md#L44) | — | `org-w3ctr-fontify-client-config` → `""` | checked | String or `nil`. Blank selects the bundled client fragment. Nil suppresses it. |
 | [`:html-fontify-client-head-function`](info-contract.md#L45) | — | `org-w3ctr-fontify-client-head-function` → `org-w3ctr-fontify-client-head-default-function` | required hook | Client highlighter setup. Called only for client-side languages. |
-| [`:html-text-markup-alist`](info-contract.md#L46) | — | `org-w3ctr-text-markup-alist` | checked | Selected format must accept a string argument. Missing or nil selects `%s`. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span. |
+| [`:html-text-markup-alist`](info-contract.md#L46) | — | `org-w3ctr-text-markup-alist` | checked | Use literal [prefix and suffix pairs](#inline-markup). A missing or nil wrapper leaves text unwrapped. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span. |
 | [`:html-timezone`](info-contract.md#L47) | `#+HTML_TIMEZONE:` | `org-w3ctr-timezone` → `"local"` | checked | Source timezone for timestamps. Validate the designator when resolving the offset. |
 | [`:html-export-timezone`](info-contract.md#L48) | `#+HTML_EXPORT_TIMEZONE:` | `org-w3ctr-export-timezone` → `nil` | checked | Target timezone for exported dates. Nil uses the source setting. |
 | [`:html-timestamp-formats`](info-contract.md#L49) | — | `org-w3ctr-timestamp-formats` → `raw` | checked | Raw Org text, nil, or a pair of date and date-time formats. |
@@ -290,6 +290,33 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   paths. The name and scope of the server preamble are a separate
   design question. This inventory leaves them unchanged.
 
+## Inline markup
+
+The two backends share the key `:html-text-markup-alist`. W3CTR uses
+`(TYPE . (PREFIX . SUFFIX))` for each wrapper. Both parts are raw HTML
+strings. This example replaces the bold wrapper and suppresses the
+underline wrapper while keeping all other defaults.
+
+```elisp
+(require 'ox-w3ctr)
+(let ((org-w3ctr-text-markup-alist
+       (append '((bold . ("<strong>" . "</strong>"))
+                 (underline . nil))
+               org-w3ctr-text-markup-alist)))
+  (org-export-string-as "*bold* _plain_ /italic/" 'w3ctr t))
+```
+
+The first matching entry wins. A missing entry or a nil value leaves
+the content unwrapped. Code and verbatim text undergo HTML escaping once.
+Bold, italic, underline and strike-through preserve the HTML already
+produced by their nested objects.
+
+To migrate a format string, split it at the single `%s` and replace
+escaped `%%` with `%` in each part. All percent signs are literal in the
+new pair. The content appears exactly once. Formats that duplicated or
+discarded the content have no equivalent wrapper. An old string value
+signals `org-w3ctr-error` when the corresponding markup is used.
+
 ## Validation findings
 
 The options filter checks `html-style`, `cc-badges` and `fixup-js` on every
@@ -306,7 +333,7 @@ an unknown math mode may go unnoticed in a document without math.
 | `#+HTML_HOME/UP_FORMAT: %s%s%s` with an up link | The legacy formatter wraps the bad format in `org-w3ctr-error`. |
 | `html-style:typo`, `cc-badges:typo` or `fixup-js:typo` | `org-w3ctr-error` identifies the switch and value before the template runs. |
 | Non-callable custom math formatter or special-block head function, with that path active | `org-w3ctr-error` identifies the option and value. Errors from a valid callback propagate unchanged. |
-| Bold format `"%s%s"` with a bold object | `org-w3ctr-error` identifies the markup type, format and original diagnostic. |
+| Legacy bold value `"<b>%s</b>"` or a pair with a non-string part | `org-w3ctr-error` identifies the option, markup type and invalid wrapper. |
 | Image rule with regexp `"["` and a file image | `org-w3ctr-error` identifies the offending rule and regexp error. |
 
 ## Preamble metadata
@@ -323,11 +350,11 @@ and creator in INFO.
 
 ## Decisions still open
 
-Decide which strings are templates. The legacy home/up format has a
-document keyword and a separate navbar function already exists. The
-markup alist contains six one-argument formats. Timestamp formats have
-time-specific directives and an existing formatter hook. Plain titles,
-separators and HTML fragments do not take substitution arguments.
+Review the document inputs for the remaining templates. The legacy
+home/up format has a document keyword and a separate navbar function.
+Timestamp formats have time-specific directives and an existing formatter
+hook. Plain titles, separators and HTML fragments take no substitution
+arguments.
 
 ## Regeneration
 

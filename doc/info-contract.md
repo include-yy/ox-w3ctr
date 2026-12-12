@@ -43,7 +43,7 @@ Dead options (0 readers): **0**.
 | `:html-fontify-unknown-language` | — | — | `org-w3ctr-fontify-unknown-language` | — | — | `org-w3ctr--fontify-check-options`, `org-w3ctr--fontify-unknown` |
 | `:html-fontify-client-config` | — | — | `org-w3ctr-fontify-client-config` | — | — | `org-w3ctr-fontify-client-head-default-function` |
 | `:html-fontify-client-head-function` | — | — | `org-w3ctr-fontify-client-head-function` | — | — | `org-w3ctr--build-fontify-client-head` |
-| `:html-text-markup-alist` | — | — | `org-w3ctr-text-markup-alist` | — | yes | `org-w3ctr--get-markup-format` |
+| `:html-text-markup-alist` | — | — | `org-w3ctr-text-markup-alist` | — | yes | `org-w3ctr--wrap-markup` |
 | `:html-timezone` | `HTML_TIMEZONE` | — | `org-w3ctr-timezone` | — | yes | `org-w3ctr--read-timezone`, `org-w3ctr-timestamp-default-format-function` |
 | `:html-export-timezone` | `HTML_EXPORT_TIMEZONE` | — | `org-w3ctr-export-timezone` | — | yes | `org-w3ctr--read-timezone` |
 | `:html-timestamp-formats` | — | — | `org-w3ctr-timestamp-formats` | — | yes | `org-w3ctr--checked-timestamp-formats` |

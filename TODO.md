@@ -12,11 +12,13 @@
 
 `:options-alist` 的顺序、`:type` 与 `:safe` 谓词已整理完毕并由测试锁定。[选项兼容性对照表](doc/option-compatibility.md)已覆盖两个后端的声明、迁移方式及当前校验行为，附[生成与防漂移检查脚本](doc/gen-option-compatibility.el)。
 
-**首轮七处校验缺口已修复**。三个文档布尔开关在导出开始时检查，两个函数选项、标记格式串和图片规则在使用时检查。见[校验行为及示例](doc/option-compatibility.md#validation-findings)。
+**首轮七处校验缺口已修复**。三个文档布尔开关在导出开始时检查，两个函数选项、行内标记的包裹字符串对和图片规则在使用时检查。见[校验行为及示例](doc/option-compatibility.md#validation-findings)。
 
 **函数型选项的配置契约已统一**。声明为 `:type 'function` 的选项由 Org 将配置值写入 INFO，在使用时拒绝缺失值或 `nil`。四个可禁用的钩子以及回调返回值的约定保持不变，见[函数选项说明](doc/option-compatibility.md#function-options)。
 
-**默认前言已遵守 `date:` 和 `creator:`**。两个开关分别控制发布日期和创建工具行，详见[前言元数据](doc/option-compatibility.md#preamble-metadata)。剩余工作是决定哪些格式字符串需要改为函数。校验边界如下：
+**默认前言已遵守 `date:` 和 `creator:`**。两个开关分别控制发布日期和创建工具行，详见[前言元数据](doc/option-compatibility.md#preamble-metadata)。
+
+**行内标记已改用字符串对**。`org-w3ctr-text-markup-alist` 与脚注包装器统一使用 `(PREFIX . SUFFIX)`，见[迁移示例](doc/option-compatibility.md#inline-markup)。下一步复核文档选项入口。校验边界如下：
 
 - **由本包校验**（不合法时显式报 `org-w3ctr-error`）：面向文档的输入（`#+KEYWORD:`、`#+OPTIONS:`、`#+ATTR__:`、`#+NAME:`、`CUSTOM_ID` 等）、拼写错误会静默落入错误分支的枚举/范围开关，以及结构化选项（alist、plist、vector、cons 对）。
 - **由调用方负责**（不做样板式 `stringp` 检查）：纯 Elisp 布尔开关，以及透传的原始 HTML / 纯字符串选项（如 `org-w3ctr-footnote-separator`、`org-w3ctr-footnote-section-title`、`org-w3ctr-toc-title`、`org-w3ctr-extension`）。

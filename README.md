@@ -21,6 +21,12 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+`org-w3ctr-text-markup-alist` now uses literal HTML prefix and suffix
+pairs, like `org-w3ctr-footnote-wrapper`. Change `(bold . "<strong>%s</strong>")`
+to `(bold . ("<strong>" . "</strong>"))`. Write a literal percent sign
+as `%`. See [inline markup](doc/option-compatibility.md#inline-markup)
+for an example that preserves the other defaults.
+
 The default preamble now honors Org's `date:` and `creator:` switches.
 Org shows the publication date and hides the creation tools by default.
 Use `#+OPTIONS: creator:t` to restore the creation tools row, or set
