@@ -21,6 +21,17 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+Move MathJax definitions from `#+LATEX:` to `#+HTML_LATEX:`. Leave raw
+LaTeX intended for `ox-latex` under `#+LATEX:`. W3CTR ignores those lines.
+Client and server MathJax both read the new keyword in source order.
+
+```org
+#+HTML_LATEX: \newcommand{\R}{\mathbb{R}}
+#+HTML_LATEX: \newcommand{\RR}{\R \times \R}
+
+The point \(p \in \RR\) lies in the plane.
+```
+
 W3CTR now reads two more `ox-html` switches. Both are on by default.
 To export images as links and omit heading self-links, use
 

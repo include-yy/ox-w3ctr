@@ -109,10 +109,13 @@ defined by the W3C CSS, i.e. dead; do not add more of those.)
 
 ## Math pipeline
 
-Repeated `#+LATEX:` keywords form the document's TeX preamble in source
-order. For example, `#+LATEX: \newcommand{\R}{\mathbb{R}}` makes
-`\(x \in \R\)` available throughout the document. Client MathJax
-processes the preamble in a hidden element before the visible body.
+W3CTR joins repeated `#+HTML_LATEX:` values with newlines in source
+order. For example, `#+HTML_LATEX: \newcommand{\R}{\mathbb{R}}` makes
+`\(x \in \R\)` available throughout the document. W3CTR ignores
+`#+LATEX:` lines so raw LaTeX for `ox-latex` stays out of MathJax.
+Client MathJax processes the preamble in a hidden element before the
+visible title and body. The client wrapper uses `\(…\)`, so a literal
+`\)` in the preamble raises `org-w3ctr-error` during export.
 
 The selected renderer receives the whole LaTeX environment, including
 its opening and closing commands. This lets MathJax render environments

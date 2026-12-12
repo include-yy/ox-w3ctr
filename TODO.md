@@ -4,20 +4,13 @@
 
 ## Tier 1：0.4 稳定化（边界收敛与跨切面验证）
 
-0.4 冻结前的核心工作，分两阶段推进：**当前重点是 1A（锁定边界与契约）**，随后进入 1B（跨切面不变量与终版回归）。
+当前重点是 **1B（跨切面不变量与终版回归）**。
 
-### 1A：锁定边界与契约（当前重点）
+### 1A：锁定边界与契约
 
 参考资料：[选项兼容性对照表](doc/option-compatibility.md)（[生成与检查](doc/gen-option-compatibility.el)） · [外部依赖清单](doc/external-dependencies.md)（[生成与检查](doc/gen-external-dependencies.el)）
 
-#### `:html-latex-preamble` 命名与客户端 MathJax 复用 `options` `math`
-
-`:html-latex-preamble` 目前仅用于服务端 MathJax 渲染（`svg-by-mathjax` / `mathml-by-mathjax`），且绑定的文档关键字是 `#+LATEX:`（与 `ox-latex` 正文原始指令同名，存在多后端导出冲突风险）。后续一并评估两件事：
-
-- **客户端复用**：考察客户端 MathJax（`mathjax` 模式）是否也应消费这份 preamble（例如在页面中注入或接入 MathJax 配置），使客户端与服务端在自定义宏与 `\require{...}` 上行为一致。
-- **关键字命名**：评估是否将 `#+LATEX:` 改为更明确的 `#+HTML_LATEX_PREAMBLE:` 或 `#+LATEX_HEADER:` 等，避免与 `ox-latex` 语义混淆。
-
-### 1B：跨切面不变量与终版回归
+### 1B：跨切面不变量与终版回归（当前重点）
 
 #### Element Spec 规范化（`doc/element-spec.org`） `spec` `doc` `test`
 
@@ -87,7 +80,7 @@
 
 决策背景与约束：
 
-- **延后原因**：多数用户直接使用客户端 `mathjax`（已通过 `org-w3ctr-mathjax-config` 与 `org-w3ctr-math-head-function` 拥有完整控制权），而服务端模式的自定义宏（`\newcommand`、`\DeclareMathOperator`）与按需扩展包（`\require{...}`）已由 `#+LATEX:` 覆盖。
+- **延后原因**：多数用户直接使用客户端 `mathjax`（已通过 `org-w3ctr-mathjax-config` 与 `org-w3ctr-math-head-function` 拥有完整控制权），而服务端模式的自定义宏（`\newcommand`、`\DeclareMathOperator`）与按需扩展包（`\require{...}`）已由 `#+HTML_LATEX:` 覆盖。
 - **禁止透传任意 MathJax 原始配置**：`jstools/lib/math.js` 依赖 `ui/safe`（安全过滤）、`[-] noundefined`（未定义宏直接报错）和局部 `<defs>`（供 `org-w3ctr--hoist-svg-defs` 去重），且 `MathJax.init` 为进程级单例（`loader`、`output.font` 等初始化期选项无法按次导出廉价切换）；任意透传既会破坏上述不变量，也会把公共 API 绑死在 MathJax 4 的内部配置结构上。
 - **表现层归 CSS**：边距、对齐、配色、暗色模式、横向滚动等纯样式需求通过 CSS 或 `org-w3ctr-math-head-function` 解决，不做成 RPC 选项。
 - **若后续开放的形态**：仅放行少量每文档廉价切换且不破坏不变量的语义白名单（例如方程编号 `tags` / `tagSide`、中英文混排常用的 `mtextInheritFont`、字号对齐用的 `scale`），优先收敛为单个结构化 plist 选项并对未知键或非法值显式报 `org-w3ctr-error`，避免 `:options-alist` 膨胀。

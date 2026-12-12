@@ -19,7 +19,7 @@
     (:html-special-block-alist checked "Validate registry entries and duplicate names. Handlers may supply complete output.")
     (:html-special-block-head-function hook "Called with SPECS and INFO only for used registry entries. May return nil to omit the head fragment.")
     (:with-latex checked "Both accept `nil`, `verbatim`, `mathjax` and `t`. Also supports server SVG, MathML and `custom`. No HTML preview-process selection.")
-    (:html-latex-preamble raw "Server MathJax preamble. The client MathJax path does not read it.")
+    (:html-latex-preamble raw "Shared by client and server MathJax. Client mode rejects `\\)` in the preamble.")
     (:html-math-custom-format-function hook "Custom math receives FRAG and INFO. The renderer may return nil to omit a fragment.")
     (:html-fontify-faces checked "Validate face names and lowercase slug syntax.")
     (:html-fontify-extra-faces checked "Same shape as the base table. Earlier extra entries take precedence.")
@@ -102,7 +102,7 @@
      :html-mathjax :html-mathjax-options :html-mathjax-template)
     ("No equivalent image-generation or equation-reference template option."
      :html-latex-image-options :html-equation-reference-format)
-    ("Server MathJax reads `#+LATEX:`. Check multi-backend files before migrating preambles."
+    ("Use `#+HTML_LATEX:` for MathJax definitions. Keep LaTeX package imports in `#+LATEX_HEADER:`."
      :latex-header)
     ("The same `html-style:` switch maps to `:html-head-include-style`."
      :html-head-include-default-style)

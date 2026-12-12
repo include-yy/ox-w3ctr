@@ -157,7 +157,7 @@ export const renderMathDocument = ({ format, preamble, entries }) => runSerializ
         doc.math.push(item)
         return item
     }
-    if (preamble) add(preamble, false, '#+LATEX preamble')
+    if (preamble) add(preamble, false, '#+HTML_LATEX preamble')
     const items = entries.map(({ tex, display, line }) =>
         add(tex, display, line ? `formula at line ${line}` : tex))
     await doc.renderPromise()

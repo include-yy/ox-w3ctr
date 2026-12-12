@@ -210,7 +210,7 @@
     (:html-special-block-head-function nil nil t-special-block-head-function)
     ;; LaTeX
     (:with-latex nil "tex" t-with-latex)
-    (:html-latex-preamble "LATEX" nil nil newline)
+    (:html-latex-preamble "HTML_LATEX" nil nil newline)
     (:html-math-custom-format-function nil nil t-math-custom-format-function)
     ;; Fontify: token IR
     (:html-fontify-faces nil nil t-fontify-faces)
@@ -428,7 +428,7 @@ The value specifies the rendering method:
 - `svg-by-mathjax'   : Convert to inline SVG via jstools (MathJax)
 - `custom'           : Use `org-w3ctr-math-custom-format-function'
 
-In MathJax modes, repeated #+LATEX: keywords supply this document's
+In MathJax modes, repeated #+HTML_LATEX: keywords supply this document's
 TeX preamble in source order.  The server renders the pruned document's
 math in one batch, including forward references to equation labels.
 
@@ -9025,7 +9025,7 @@ Hoist repeated SVG glyphs, or prepend the TeX setup for client MathJax."
            (progn
              (when (string-search "\\)" tex)
                (t-error
-                "#+LATEX preamble must not contain \\) in client MathJax mode"))
+                "#+HTML_LATEX preamble must not contain \\) in client MathJax mode"))
              (concat "<div hidden>\\(\n"
                      (t--encode-plain-text tex)
                      "\n\\)</div>\n" body))

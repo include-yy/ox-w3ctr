@@ -120,6 +120,7 @@ for (const format of ['mathml', 'svg']) {
             ref('\\ref{first}'),
         ]
         const render = preamble => renderMathDocument({ format, preamble, entries })
+        await assert.rejects(render('\\unknownmacro'), /#\+HTML_LATEX preamble: Undefined control sequence/)
         for (const symbol of ['A', 'B']) {
             const { items: [before, equation, after] } = await render(`\\newcommand{\\docmark}{${symbol}}`)
             for (const [anchor, text] of [[before, '(A)'], [after, '1']]) {

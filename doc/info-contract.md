@@ -29,7 +29,7 @@ Dead options (0 readers): **0**.
 | `:html-special-block-alist` | — | — | `org-w3ctr-special-block-alist` | — | — | `org-w3ctr--special-block-used-elements`, `org-w3ctr-special-block` |
 | `:html-special-block-head-function` | — | — | `org-w3ctr-special-block-head-function` | — | — | `org-w3ctr--special-block-head` |
 | `:with-latex` | — | `tex` | `org-w3ctr-with-latex` | — | yes | `org-w3ctr--has-math-p`, `org-w3ctr--latex-document-cache`, `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-latex-fragment`, `org-w3ctr-latex-environment`, `org-w3ctr-math-head-default-function` |
-| `:html-latex-preamble` | `LATEX` | — | — | `newline` | — | `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-math-document` |
+| `:html-latex-preamble` | `HTML_LATEX` | — | — | `newline` | — | `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-math-document` |
 | `:html-math-custom-format-function` | — | — | `org-w3ctr-math-custom-format-function` | — | yes | `org-w3ctr--latex-custom-output` |
 | `:html-fontify-faces` | — | — | `org-w3ctr-fontify-faces` | — | — | `org-w3ctr--fontify-face-table` |
 | `:html-fontify-extra-faces` | — | — | `org-w3ctr-fontify-extra-faces` | — | — | `org-w3ctr--fontify-face-table` |
@@ -196,9 +196,9 @@ Dead options (0 readers): **0**.
   `:table-row-number-cache`), `oc.el` citation keys (`:bibliography`,
   `:citations`), and the 40+ `:filter-*` slots (`ox-w3ctr` registers
   `:filter-options`, `:filter-parse-tree` and `:filter-final-output`).
-- **Naming notes** (tracked in `TODO.md` Tier 1A):
-  - `:html-latex-preamble` currently binds `#+LATEX:` (collides with
-    `ox-latex` inline raw LaTeX).
+- **Naming notes**
+  - `:html-latex-preamble` collects `#+HTML_LATEX:` lines for client and
+    server MathJax. W3CTR ignores `#+LATEX:` lines intended for `ox-latex`.
   - Property vs `defcustom` asymmetries: `:html-container` vs
     `org-w3ctr-container-element` (`ox-html` legacy), `:html-license` vs
     `org-w3ctr-public-license`.

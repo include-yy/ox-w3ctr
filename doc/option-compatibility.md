@@ -163,7 +163,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-special-block-alist`](info-contract.md#L29) | — | `org-w3ctr-special-block-alist` → `nil` | checked | Validate registry entries and duplicate names. Handlers may supply complete output. |
 | [`:html-special-block-head-function`](info-contract.md#L30) | — | `org-w3ctr-special-block-head-function` → `org-w3ctr-special-block-head-default-function` | required hook | Called with SPECS and INFO only for used registry entries. May return nil to omit the head fragment. |
 | [`:with-latex`](info-contract.md#L31) | `tex:` | `org-w3ctr-with-latex` → `mathjax` | checked | Both accept `nil`, `verbatim`, `mathjax` and `t`. Also supports server SVG, MathML and `custom`. No HTML preview-process selection. |
-| [`:html-latex-preamble`](info-contract.md#L32) | `#+LATEX:` `newline` | `nil` | raw | Server MathJax preamble. The client MathJax path does not read it. |
+| [`:html-latex-preamble`](info-contract.md#L32) | `#+HTML_LATEX:` `newline` | `nil` | raw | Shared by client and server MathJax. Client mode rejects `\)` in the preamble. |
 | [`:html-math-custom-format-function`](info-contract.md#L33) | — | `org-w3ctr-math-custom-format-function` → `org-w3ctr-math-custom-default-format-function` | required hook | Custom math receives FRAG and INFO. The renderer may return nil to omit a fragment. |
 | [`:html-fontify-faces`](info-contract.md#L34) | — | `org-w3ctr-fontify-faces` | checked | Validate face names and lowercase slug syntax. |
 | [`:html-fontify-extra-faces`](info-contract.md#L35) | — | `org-w3ctr-fontify-extra-faces` → `nil` | checked | Same shape as the base table. Earlier extra entries take precedence. |
@@ -280,7 +280,7 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
 | `:html-klipse-js` | — | `org-html-klipse-js` | No built-in Klipse integration. Client highlighting does not execute the example. |
 | `:html-klipse-selection-script` | — | `org-html-klipse-selection-script` | No built-in Klipse integration. Client highlighting does not execute the example. |
 | `:infojs-opt` | `#+INFOJS_OPT:` | `nil` | No built-in InfoJS integration. |
-| `:latex-header` | `#+LATEX_HEADER:` `newline` | `nil` | Server MathJax reads `#+LATEX:`. Check multi-backend files before migrating preambles. |
+| `:latex-header` | `#+LATEX_HEADER:` `newline` | `nil` | Use `#+HTML_LATEX:` for MathJax definitions. Keep LaTeX package imports in `#+LATEX_HEADER:`. |
 
 <!-- END GENERATED -->
 
@@ -307,9 +307,10 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   TODO-TYPE, PRIORITY, TEXT, TAGS and INFO. The separate heading
   formatter controls the outer heading. `tags:not-in-toc` suppresses
   tags in the TOC. The h6 ceiling always applies.
-- **Math.** Client MathJax and server-side MathJax have different setup
-  paths. The name and scope of the server preamble are a separate
-  design question. This inventory leaves them unchanged.
+- **Math.** Both MathJax paths read `#+HTML_LATEX:` lines in source order.
+  Client mode inserts the definitions before the visible title. Server
+  mode sends them with the formulas in one request. W3CTR ignores
+  `#+LATEX:` lines intended for `ox-latex`.
 
 ## Inline markup
 

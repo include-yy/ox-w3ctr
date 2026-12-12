@@ -4148,7 +4148,7 @@ Anything else -- a leaked `wrong-type-argument', say
                               nil))
                          (setq nested
                                (org-export-string-as
-                                "#+LATEX: inner\nText \\(x\\)."
+                                "#+HTML_LATEX: inner\nText \\(x\\)."
                                 'w3ctr t
                                 '(:with-latex mathml-by-mathjax)))))
                      html))))
@@ -4160,7 +4160,8 @@ Anything else -- a leaked `wrong-type-argument', say
                  "#+TITLE: Title \\(a\\)\n"
                  "#+SUBTITLE: \\(s\\)\n"
                  "#+AUTHOR: Writer \\(w\\)\n"
-                 "#+LATEX: outer\n"
+                 "#+LATEX: \\clearpage\n"
+                 "#+HTML_LATEX: outer\n"
                  "* Heading \\(b\\)\n"
                  ":PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
                  "Text \\(x\\)[fn:n].\n\n"
@@ -4177,7 +4178,7 @@ Anything else -- a leaked `wrong-type-argument', say
           ($l (reverse requests)
               '(("outer" "n" "a" "s" "b" "x" "c") ("inner" "x")))))
       (org-export-string-as
-       "#+LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
+       "#+HTML_LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
        '(:with-latex mathml-by-mathjax))
       (org-export-string-as
        "#+OPTIONS: title:nil\n#+TITLE: \\(z\\)\nText."
@@ -4197,10 +4198,11 @@ Anything else -- a leaked `wrong-type-argument', say
       ($l (length requests) 2))))
 
 (ert-deftest t-latex-client-document-setup ()
-  "Put repeated #+LATEX lines before client-side math in the title."
+  "Put repeated #+HTML_LATEX lines before client-side math in the title."
   (let* ((doc (concat "#+TITLE: \\(\\myR\\)\n"
-                      "#+LATEX: \\newcommand{\\myR}{R}\n"
-                      "#+LATEX: % <&"))
+                      "#+HTML_LATEX: \\newcommand{\\myR}{R}\n"
+                      "#+LATEX: \\clearpage\n"
+                      "#+HTML_LATEX: % <&"))
          (html (org-export-string-as
                 doc 'w3ctr nil '(:with-latex mathjax))))
     ($s (< (string-search "<body>" html)
@@ -4209,16 +4211,21 @@ Anything else -- a leaked `wrong-type-argument', say
                     "% &lt;&amp;\n\\)</div>")
             html)
            (string-search "<h1 id=\"title\">\\(\\myR\\)</h1>" html))))
-  (let ((html (org-export-string-as "#+LATEX: unused\nText." 'w3ctr nil
+  (let ((html (org-export-string-as "#+HTML_LATEX: unused\nText." 'w3ctr nil
                                     '(:with-latex mathjax))))
     ($n (string-search "MathJax-script" html))
     ($n (string-search "<div hidden>" html)))
-  ;; Client mode rejects `\)' in #+LATEX: (it closes the wrapper).
+  ;; Raw LaTeX for ox-latex supplies no MathJax setup on its own.
+  (let ((html (org-export-string-as "#+LATEX: \\clearpage\nText \\(x\\)."
+                                    'w3ctr t '(:with-latex mathjax))))
+    ($n (string-search "<div hidden>" html))
+    ($n (string-search "\\clearpage" html)))
+  ;; Client mode rejects `\)' in #+HTML_LATEX: (it closes the wrapper).
   ($e!l (org-export-string-as
-         "#+LATEX: % note \\)\n#+LATEX: \\newcommand{\\R}{R}\nBody \\(\\R\\)."
+         "#+HTML_LATEX: % note \\)\n#+HTML_LATEX: \\newcommand{\\R}{R}\nBody \\(\\R\\)."
          'w3ctr nil '(:with-latex mathjax))
         '(org-w3ctr-error
-          "#+LATEX preamble must not contain \\) in client MathJax mode")))
+          "#+HTML_LATEX preamble must not contain \\) in client MathJax mode")))
 
 (defmacro t-test-with-jstools (package &rest body)
   "Run BODY with a private jstools client for PACKAGE and clean it up."
@@ -4407,7 +4414,7 @@ Anything else -- a leaked `wrong-type-argument', say
     (let ((doc (concat
                 "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
                 "Before \\eqref{energy}.\n"
-                "#+LATEX: \\newcommand{\\docmark}{X}\n"
+                "#+HTML_LATEX: \\newcommand{\\docmark}{X}\n"
                 "* Heading \\ref{energy}\n"
                 ":PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
                 "\\begin{equation}\n"
