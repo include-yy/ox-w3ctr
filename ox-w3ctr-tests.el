@@ -3301,26 +3301,21 @@ int a = 1;</code></p>\n</details>")
   ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
   ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
 
-(ert-deftest t--check-toc-link-element ()
-  "Tests for `org-w3ctr--check-toc-link-element'."
+(ert-deftest t--link-element-problem ()
+  "Tests for `org-w3ctr--link-element-problem'."
   (dolist (tag '("a" "button" "details" "embed" "iframe" "input" "label"
                  "select" "textarea"))
-    (let ((msg (cadr ($e! (t--check-toc-link-element tag nil "ALT_TITLE")
-                          'org-w3ctr-error))))
-      ($s (string-search (format "<%s>" tag) msg))))
+    ($l (t--link-element-problem tag nil) (format "<%s>" tag)))
   (dolist (tag '("audio" "video" "img"))
-    ($n (t--check-toc-link-element tag '(("controls")) "ALT_TITLE"))
-    ($e! (t--check-toc-link-element tag '(("controls" . t)) "ALT_TITLE")
-         'org-w3ctr-error))
-  ($e! (t--check-toc-link-element "img" '(("usemap" . "#map")) "ALT_TITLE")
-       'org-w3ctr-error)
-  ($e! (t--check-toc-link-element "input" '(("type" . t)) "ALT_TITLE")
-       'org-w3ctr-error)
-  ($n (t--check-toc-link-element "input" '(("type" . "HIDDEN")) "ALT_TITLE"))
+    ($n (t--link-element-problem tag '(("controls"))))
+    ($l (t--link-element-problem tag '(("controls" . t)))
+        (format "<%s> with controls" tag)))
+  ($l (t--link-element-problem "img" '(("usemap" . "#map"))) "<img> with usemap")
+  ($l (t--link-element-problem "input" '(("type" . t))) "<input>")
+  ($n (t--link-element-problem "input" '(("type" . "HIDDEN"))))
   (dolist (value '(t "" "0" "-1"))
-    ($e! (t--check-toc-link-element "span" (list (cons "tabindex" value))
-                                    "ALT_TITLE")
-         'org-w3ctr-error)))
+    ($l (t--link-element-problem "span" (list (cons "tabindex" value)))
+        "<span> with tabindex")))
 
 (ert-deftest t--sexp2html ()
   "Tests for `org-w3ctr--sexp2html'."
@@ -9334,6 +9329,21 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (t--link-path (t-get-element "[[https://example.com/a b]]" 'link) nil)
       "https://example.com/a%20b"))
 
+(ert-deftest t--check-link-description ()
+  "Tests for `org-w3ctr--check-link-description'."
+  (let* ((link (t-get-element
+                "[[https://example.org][@@d:(button)@@ and @@d:(a)@@]]" 'link))
+         (info (list :back-end 'w3ctr)))
+    (org-element-map link 'export-snippet
+      (lambda (snippet) (t-export-snippet snippet nil info)))
+    ;; The first violation belongs only to this link and export.
+    ($n (t--check-link-description (copy-sequence link) info))
+    ($n (t--check-link-description link (list :back-end 'w3ctr)))
+    (let ((msg (cadr ($e! (t--check-link-description link info)
+                          'org-w3ctr-error))))
+      ($s (string-search "<button>" msg))
+      ($s (string-search "https://example.org" msg)))))
+
 (ert-deftest t--link-radio ()
   "Tests for `org-w3ctr--link-radio'."
   (let* ((tree (with-temp-buffer
@@ -9706,6 +9716,63 @@ using `signal' for WINNER when the dispatcher signals an error."
              t '(:html-inline-image-rules (("data" . ".")))))
         (let ((org-link-parameters (cdr org-link-parameters)))
           (org-link-make-regexps))))))
+
+(ert-deftest t-link-description-data ()
+  "Reject interactive data in ordinary links, including nested markup."
+  (dolist (case '(("https://example.org" "")
+                  ("file:doc.org" "")
+                  ("#topic" "* Topic\n:PROPERTIES:\n:CUSTOM_ID: topic\n:END:\n")
+                  ("id:test-id" "* Topic\n:PROPERTIES:\n:ID: test-id\n:END:\n")
+                  ("target" "<<target>>\n")
+                  ("(line)" "#+name: ex\n#+begin_example\nx (ref:line)\n#+end_example\n")))
+    (let* ((doc (format "Intro.\n\n[[%s][See *the @@d:(span () (A () \"x\"))@@ link* here]].\n\n%s"
+                        (car case) (cadr case)))
+           (msg (cadr ($e! (org-export-string-as doc 'w3ctr t)
+                           'org-w3ctr-error))))
+      (dolist (part '("@@d" "line 3" "<a>" "link description"))
+        ($s (string-search part msg)))
+      ($n (string-search "ALT_TITLE" msg))))
+  (dolist (case '(("(button nil \"x\")" "<button>")
+                  ("(span ((TABINDEX -1)))" "tabindex")
+                  ("(img ((usemap \"#m\")))" "usemap")
+                  ("(video (controls))" "controls")))
+    (let ((err ($e! (org-export-string-as
+                     (format "[[https://example.org][@@d:%s@@]]" (car case))
+                     'w3ctr t)
+                    'org-w3ctr-error)))
+      ($s (string-search (cadr case) (cadr err)))))
+  ;; Valid forms keep their markup, including escaped text and omitted attrs.
+  (let ((out (org-export-string-as
+              (concat "[[https://example.org][@@d:(span ((tabindex nil)) "
+                      "\"<a>\" (input ((type hidden))) (video ((controls nil))))@@]]")
+              'w3ctr t)))
+    ($s (string-search
+         (concat "<a href=\"https://example.org\"><span>&lt;a&gt;"
+                 "<input type=\"hidden\"><video></video></span></a>")
+         out))))
+
+(ert-deftest t-link-description-data-dispatch ()
+  "Check the description only if the backend wraps it in an anchor."
+  (let ((doc "[[https://example.org][@@d:(button () \"Go\")@@]]")
+        (calls 0))
+    (cl-letf (((symbol-function 'org-export-custom-protocol-maybe)
+               (lambda (_link desc _backend _info)
+                 (setq calls (1+ calls))
+                 (concat "<span>" desc "</span>"))))
+      ($s (string-search "<span><button>Go</button></span>"
+                         (org-export-string-as doc 'w3ctr t))))
+    ($l calls 1)
+    (cl-letf (((symbol-function 'org-export-custom-protocol-maybe)
+               (lambda (&rest _) (setq calls (1+ calls)) nil)))
+      ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))
+    ($l calls 2))
+  ;; A missing destination follows Org's broken-link policy.
+  (let ((html (org-export-string-as
+               "[[#missing][@@d:(button)@@]] then [[https://example.org][OK]]"
+               'w3ctr t '(:with-broken-links mark))))
+    ($s (string-search "BROKEN LINK" html))
+    ($s (string-search "<a href=\"https://example.org\">OK</a>" html))))
+
 
 ;;; Headline and Section
 

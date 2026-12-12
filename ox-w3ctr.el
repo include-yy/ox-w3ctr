@@ -3439,11 +3439,12 @@ Check the whole form for conflicts before publishing any of its IDs."
 
 ;; https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element
 ;; https://html.spec.whatwg.org/multipage/dom.html#interactive-content
-(defun t--check-toc-link-element (tag attrs hint)
-  "Check TAG and normalized ATTRS for use inside a TOC or index link.
-Signal `org-w3ctr-error' with HINT if the element is an anchor, is
-interactive or has a tabindex attribute.  Return nil otherwise."
-  (declare (ftype (function (string list string) null)))
+(defun t--link-element-problem (tag attrs)
+  "Describe why TAG with normalized ATTRS cannot occur inside a link.
+Return a string identifying the element and any offending attribute,
+or nil if it passes the anchor content checks."
+  (declare (ftype (function (string list) (or null string)))
+           (side-effect-free t) (important-return-value t))
   (let ((problem
          (cond
           ((cdr (assoc "tabindex" attrs)) " with tabindex")
@@ -3456,16 +3457,13 @@ interactive or has a tabindex attribute.  Return nil otherwise."
           ((and (member tag '("audio" "video" "img")) (cdr (assoc "controls" attrs)))
            " with controls")
           ((and (equal tag "img") (cdr (assoc "usemap" attrs))) " with usemap"))))
-    (when problem
-      (t-error "Invalid <%s>%s inside a TOC link.  Use plain text in %s"
-               tag problem hint))))
+    (when problem (format "<%s>%s" tag problem))))
 
-(defun t--sexp2html-node (node path handle-id &optional link-hint)
+(defun t--sexp2html-node (node path handle-id &optional report)
   "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
 PATH lists child positions from NODE back to the root of the form.
-When LINK-HINT is non-nil, check descendants of the enclosing link
-and include LINK-HINT in any link content error."
-  (declare (ftype (function (t list function &optional (or null string)) string))
+When inside a link, call REPORT with each link content violation."
+  (declare (ftype (function (t list function &optional (or null function)) string))
            (important-return-value t))
   (pcase node
     ('nil "")
@@ -3479,10 +3477,11 @@ and include LINK-HINT in any link content error."
             (html-attrs (t--format-attrs attrs))
             (children (cddr node))
             (index 0))
-       (when link-hint
-         (t--check-toc-link-element tag attrs link-hint)
+       (when report
+         (when-let* ((problem (t--link-element-problem tag attrs)))
+           (funcall report problem))
          ;; Template contents live in a separate document fragment.
-         (when (equal tag "template") (setq link-hint nil)))
+         (when (equal tag "template") (setq report nil)))
        (if (string-match-p t--void-element-regexp tag)
            (progn
              (when children
@@ -3492,7 +3491,7 @@ and include LINK-HINT in any link content error."
          (format "<%s%s>%s</%s>" tag html-attrs
                  (mapconcat (lambda (child)
                               (prog1 (t--sexp2html-node child (cons index path)
-                                                        handle-id link-hint)
+                                                        handle-id report)
                                 (setq index (1+ index))))
                             children)
                  tag))))
@@ -3520,12 +3519,19 @@ DATA may be:
 Register explicit IDs by their position within SOURCE, the Org node,
 when export INFO is supplied.  In TOC and index copies omit IDs.
 Reject interactive elements, anchors and tabindex in linked copies.
+For an ordinary link, record the first conflict for `org-w3ctr-link'
+to report if it wraps the description in an anchor.
 Signal `org-w3ctr-error' for conflicting IDs, an unsupported node,
 an improper list, invalid TAG or ATTRS, or any child of a void element."
   (declare (ftype (function (t &optional t list) string))
            (important-return-value t))
   (let* ((copy (eq (t--pget info :back-end) t--toc-entry-backend))
-         ids
+         (hint (and copy (eq info (car t--toc-link-context))
+                    (cdr t--toc-link-context)))
+         (link (and (not copy) info (consp source)
+                    (org-element-type-p source 'export-snippet)
+                    (org-element-lineage source '(link))))
+         ids problem
          (html (t--sexp2html-node
                 data (list 0)
                 (lambda (id path)
@@ -3533,8 +3539,19 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
                   (when (gethash id ids) (t-error "Duplicate HTML id %S" id))
                   (puthash id path ids)
                   (unless copy id))
-                (and copy (eq info (car t--toc-link-context))
-                     (cdr t--toc-link-context)))))
+                (when (or hint link)
+                  (lambda (issue)
+                    (unless problem (setq problem issue)))))))
+    (when problem
+      (if hint
+          (t-error "Invalid %s inside a TOC link.  Use plain text in %s"
+                   problem hint)
+        ;; Org transcodes descriptions before dispatching link protocols.
+        ;; A custom exporter may consume the description without an anchor.
+        (let ((errors (t--pget info :html-link-description-errors)))
+          (unless (assq link errors)
+            (t--pput info :html-link-description-errors
+                     (cons (list link source problem) errors))))))
     (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
     html))
 
@@ -7174,6 +7191,18 @@ link types get their \"TYPE:\" prefix and URL encoding."
             path
           (t--resolve-external-link 'file raw-path path option info))))))
 
+(defun t--check-link-description (link info)
+  "Signal `org-w3ctr-error' for invalid structured content in LINK.
+Use the first offending snippet recorded in export INFO.  Return nil
+when no conflict was recorded."
+  (declare (ftype (function (t list) null)))
+  (when-let* ((entry (assq link (t--pget info :html-link-description-errors))))
+    (let* ((source (cadr entry))
+           (line (t--node-line-number source (org-element-property :begin source))))
+      (t-error "@@d snippet%s: Invalid %s in link description for %S"
+               (if line (format " at line %d" line) "")
+               (caddr entry) (org-element-property :raw-link link)))))
+
 (defun t--link-radio (link desc info)
   "Transcode a radio link LINK with description DESC.
 
@@ -7184,6 +7213,7 @@ when nil) if the target was not exported."
            (important-return-value t))
   (let ((destination (org-export-resolve-radio-link link info)))
     (if (not destination) (or desc "")
+      (t--check-link-description link info)
       (format "<a href=\"#%s\">%s</a>"
               (url-hexify-string (t--reference destination info))
               (or desc "")))))
@@ -7349,6 +7379,8 @@ as absent.  INFO is the info plist.
 Return a custom protocol's result when it handles LINK, an <img> for
 an inline image, or an <a> for an ordinary link.  For an unexported
 radio target, return the description or an empty string.
+Signal `org-w3ctr-error' if a structured snippet in the description
+would place an anchor, interactive content or tabindex inside a link.
 Org handles unresolved internal links according to `:with-broken-links'."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
@@ -7364,15 +7396,16 @@ Org handles unresolved internal links according to `:with-broken-links'."
      ;; Radio target.
      ((string= type "radio")
       (t--link-radio link desc info))
-     ;; Links pointing to a headline, a target or an element.
-     ((member type '("custom-id" "fuzzy" "id"))
-      (t--link-dispatch link desc info))
-     ;; Coderef: point at the block that defines the label.
-     ((string= type "coderef")
-      (t--link-coderef (org-element-property :path link) desc info link))
-     ;; External or file link.
      (t
-      (t--link-external (t--link-path link info) desc)))))
+      ;; Resolve first so Org retains its policy for broken links.
+      (prog1
+          (cond
+           ((member type '("custom-id" "fuzzy" "id"))
+            (t--link-dispatch link desc info))
+           ((string= type "coderef")
+            (t--link-coderef (org-element-property :path link) desc info link))
+           (t (t--link-external (t--link-path link info) desc)))
+        (when desc (t--check-link-description link info)))))))
 
 ;;; Headline and Section
 

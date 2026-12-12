@@ -148,7 +148,7 @@ Dead options (0 readers): **0**.
 | `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
 | `:translate-alist` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
 
-## 4. `ox-w3ctr` Private Runtime Slots (15 keys)
+## 4. `ox-w3ctr` Private Runtime Slots (16 keys)
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
@@ -160,6 +160,7 @@ Dead options (0 readers): **0**.
 | `:html-inline-image-rules-checked` | — | `org-w3ctr--get-inline-image-rules` | `org-w3ctr--get-inline-image-rules` |
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-latex-targets` | — | `org-w3ctr--latex-finalize-body` | `org-w3ctr--latex-document-cache` |
+| `:html-link-description-errors` | — | `org-w3ctr--check-link-description`, `org-w3ctr--sexp2html` | `org-w3ctr--sexp2html` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
 | `:html-reference-cache` | — | `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |

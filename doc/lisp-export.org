@@ -39,16 +39,32 @@ To supply raw HTML directly, use an =HTML= export block, a =#+H:=
 keyword, or an =@@html:...@@= snippet.  The author manages IDs in
 that markup.
 
+* Keep link descriptions valid
+
+W3CTR checks the elements produced by =@@d:...@@= inside links,
+including nested forms.  An =a= element, interactive content such as
+a button, or an explicit =tabindex= (even =-1=) raises
+=org-w3ctr-error=.  The check follows the HTML rules for
+[[https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element][links]] and
+[[https://html.spec.whatwg.org/multipage/dom.html#interactive-content][interactive content]].
+
+In an Org link description, keep the label inside the link and place
+any separate control outside it.  For example, the following link
+contains a styled label and has a button next to it.
+
+#+begin_src org
+[[https://example.org/][@@d:(strong () "Project")@@]] @@d:(button () "Help")@@
+#+end_src
+
+A custom protocol that supplies its own HTML is responsible for its
+markup.  If it returns nil, the ordinary link checks apply.  Unresolved
+links still follow Org's broken-link policy.
+
 * Keep TOC and index links valid
 
 The default table of contents links each entry to a heading.  A list
 of tables or source blocks links an entry when the block has a target
-for that list.  Inside these links, W3CTR checks the elements produced
-by =@@d:...@@=, including nested forms.  An =a= element, interactive
-content such as a button, or an explicit =tabindex= (even =-1=) raises
-=org-w3ctr-error=.  The check follows the HTML rules for
-[[https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element][links]] and
-[[https://html.spec.whatwg.org/multipage/dom.html#interactive-content][interactive content]].
+for that list.  The same checks apply inside these links.
 
 Use =ALT_TITLE= to give the table of contents its own text.  The heading
 in the body keeps its original link.
