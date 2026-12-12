@@ -12248,6 +12248,36 @@ plist, so the cache hits and the oclosure's pid does not flip."
       ($n (t--pget info :html-inline-images))
       ($q (t--pget info :html-self-link-headlines) t))))
 
+(ert-deftest t-options-filter-in-place-image-switch ()
+  "Honor an Org options filter that changes the image switch in place."
+  (dolist (images '(nil t))
+    (dolist (nested '(nil t))
+      (let* ((org-export-filter-options-functions
+              (list (lambda (info _backend)
+                      ;; An external filter uses Org's ordinary plist API.
+                      (plist-put info :html-inline-images images)
+                      (when nested
+                        (let ((org-export-filter-options-functions nil))
+                          (org-export-string-as "Inner" 'w3ctr)))
+                      info)))
+             (html (org-export-string-as
+                    "[[https://example.org][file:pic.png]]" 'w3ctr t
+                    (list :html-inline-images (not images)))))
+        ;; Expansion and rendering must agree, even without a nested
+        ;; export to evict the value read during option validation.
+        ($s (string-search (if images
+                               "<a href=\"https://example.org\"><img src=\"pic.png\""
+                             "<a href=\"https://example.org\">file:pic.png</a>")
+                           html))))))
+
+(ert-deftest t-options-filter-invalid-switch-cleanup ()
+  "A rejected document must not leave its options in the OINFO cache."
+  (skip-unless t--oinfo-cache-p)
+  (let ((info (list :html-inline-images t :html-include-fixup-js 'typo)))
+    ($e! (t-options-filter info 'w3ctr) 'org-w3ctr-error)
+    (dolist (pair t--oinfo-cache-alist)
+      ($nq (t--oinfo--pid (symbol-function (cdr pair))) info))))
+
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
   (dolist (rules '(nil (("file" . "\\.jpg\\'"))))

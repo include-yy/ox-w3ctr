@@ -1576,8 +1576,8 @@ This option overrides `org-export-use-babel'."
 ;; property has a dedicated oclosure that remembers the last INFO object
 ;; (by `eq') and its value, avoiding repeated `plist-get' scans.
 ;;
-;; Cached references are cleared at the end of a full export
-;; (`org-w3ctr--oinfo-cleanup'), or at the start via the optional hook
+;; Clear cached references after option validation and full templates
+;; (`org-w3ctr--oinfo-cleanup'), or earlier via the optional hook
 ;; `org-w3ctr-oinfo-cleanup-before-export'.  See `org-w3ctr-oinfo-enabled'
 ;; for the build-time switch used to benchmark against the plain path.
 ;;
@@ -1741,8 +1741,8 @@ evaluated before any update, so it may safely read PROP from INFO."
 (defun t--oinfo-cleanup ()
   "Clear every OINFO oclosure's cached INFO reference and value.
 
-Called at the end of `org-w3ctr-template' so finished export plists
-can be garbage-collected.  Lookup counters are left unchanged (see
+Called after option validation and at the end of `org-w3ctr-template'
+to release cached plists.  Lookup counters are left unchanged (see
 `org-w3ctr-clear-oinfo-statistics').  Does nothing when the cache is
 disabled."
   (declare (ftype (function () null)))
@@ -9279,19 +9279,30 @@ Signal `org-w3ctr-error' unless VALUE is t or nil."
 
 (defun t-options-filter (info _backend)
   "Check the document switches in INFO before parsing the export tree.
-BACKEND is unused.  Return INFO unchanged.  Signal `org-w3ctr-error'
-for non-boolean values even when the export omits the corresponding
-part of the template."
+BACKEND is unused.  Return INFO unchanged.  Clear cached reads before
+user filters can change INFO in place.  Signal `org-w3ctr-error' for
+non-boolean values even when the export omits that part of the template."
   (declare (ftype (function (list symbol) list)))
-  (t--check-boolean-option "html-inline-images" (t--pget info :html-inline-images))
-  (t--check-boolean-option "html-self-link-headlines"
-                           (t--pget info :html-self-link-headlines))
-  (t--check-boolean-option "html-style" (t--pget info :html-head-include-style))
-  (t--check-boolean-option "cc-badges" (t--pget info :html-use-cc-badges))
-  (t--check-boolean-option "html-preamble" (t--pget info :html-include-preamble))
-  (t--check-boolean-option "html-postamble" (t--pget info :html-include-postamble))
-  (t--check-boolean-option "fixup-js" (t--pget info :html-include-fixup-js))
-  info)
+  (unwind-protect
+      (progn
+        (t--check-boolean-option "html-inline-images"
+                                 (t--pget info :html-inline-images))
+        (t--check-boolean-option "html-self-link-headlines"
+                                 (t--pget info :html-self-link-headlines))
+        (t--check-boolean-option "html-style"
+                                 (t--pget info :html-head-include-style))
+        (t--check-boolean-option "cc-badges"
+                                 (t--pget info :html-use-cc-badges))
+        (t--check-boolean-option "html-preamble"
+                                 (t--pget info :html-include-preamble))
+        (t--check-boolean-option "html-postamble"
+                                 (t--pget info :html-include-postamble))
+        (t--check-boolean-option "fixup-js"
+                                 (t--pget info :html-include-fixup-js))
+        info)
+    ;; Org runs backend filters first.  A user's `plist-put' preserves
+    ;; INFO's identity, so the parse-tree filter could hit a stale value.
+    (static-when t--oinfo-cache-p (t--oinfo-cleanup))))
 
 (defun t-image-link-filter (data _backend info)
   "Insert image links inside link descriptions in DATA.

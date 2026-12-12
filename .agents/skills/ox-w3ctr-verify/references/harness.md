@@ -117,13 +117,15 @@ by reflex.
   that in one pass; `verify-html.el` remains for a single document.  Since
   2026-09 the nil build is not built routinely: re-run the differential only
   when a change touches the cache.
-- Retention: a full export leaves 0 oclosures holding INFO; an aborted export
-  leaves the caches populated and the next export still sees them unless the
-  opt-in hook is installed.
-- Coverage gap to keep in mind: the corpus contains no timestamps, so the
-  cache-only-write path (`:html-timezone`, `:html-export-timezone`, where
-  `t--pput` writes the cache and not the plist) has **no** end-to-end coverage
-  — only ERT.  A document with a timestamp closes it.
+- Retention (rechecked 2026-12): a full export of the target document
+  leaves 0 oclosures holding INFO. Aborting in a paragraph can leave
+  cached references. The next W3CTR export clears them after option
+  validation, before user option filters run. The opt-in hook clears
+  them earlier, before processing.
+- The original corpus lacked timestamps. Use timestamp fixtures to
+  exercise `:html-timezone` and `:html-export-timezone`. The parsed
+  offsets survive cache eviction because `org-w3ctr--pput` updates both
+  the INFO plist and the cache.
 - Coverage gap: no corpus document sets =HTML_LINK_UP= / =HTML_LINK_HOME=
   / =HTML_LINK_NAVBAR= / =HTML_HOME/UP_FORMAT= (grep 2026-10-03: 0
   keyword uses; one document quotes them in prose), so the navbar and
