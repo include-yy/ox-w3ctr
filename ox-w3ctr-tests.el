@@ -3288,10 +3288,10 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t--sexp2html-attrs ()
   "Tests for `org-w3ctr--sexp2html-attrs'."
-  ($l (t--sexp2html-attrs nil) "")
-  ($l (t--sexp2html-attrs t) "")
-  ($l (t--sexp2html-attrs '((id x))) " id=\"x\"")
-  ($l (t--sexp2html-attrs '(open)) " open")
+  ($n (t--sexp2html-attrs nil))
+  ($n (t--sexp2html-attrs t))
+  ($l (t--sexp2html-attrs '((id x))) '(("id" . "x")))
+  ($l (t--sexp2html-attrs '(open)) '(("open" . t)))
   ;; anything but nil, t, or a proper list signals, message pinned on
   ;; the first
   ($e!l (t--sexp2html-attrs "text")
@@ -3300,6 +3300,27 @@ int a = 1;</code></p>\n</details>")
   ($e! (t--sexp2html-attrs [1 2]) 'org-w3ctr-error)
   ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
   ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
+
+(ert-deftest t--check-toc-link-element ()
+  "Tests for `org-w3ctr--check-toc-link-element'."
+  (dolist (tag '("a" "button" "details" "embed" "iframe" "input" "label"
+                 "select" "textarea"))
+    (let ((msg (cadr ($e! (t--check-toc-link-element tag nil "ALT_TITLE")
+                          'org-w3ctr-error))))
+      ($s (string-search (format "<%s>" tag) msg))))
+  (dolist (tag '("audio" "video" "img"))
+    ($n (t--check-toc-link-element tag '(("controls")) "ALT_TITLE"))
+    ($e! (t--check-toc-link-element tag '(("controls" . t)) "ALT_TITLE")
+         'org-w3ctr-error))
+  ($e! (t--check-toc-link-element "img" '(("usemap" . "#map")) "ALT_TITLE")
+       'org-w3ctr-error)
+  ($e! (t--check-toc-link-element "input" '(("type" . t)) "ALT_TITLE")
+       'org-w3ctr-error)
+  ($n (t--check-toc-link-element "input" '(("type" . "HIDDEN")) "ALT_TITLE"))
+  (dolist (value '(t "" "0" "-1"))
+    ($e! (t--check-toc-link-element "span" (list (cons "tabindex" value))
+                                    "ALT_TITLE")
+         'org-w3ctr-error)))
 
 (ert-deftest t--sexp2html ()
   "Tests for `org-w3ctr--sexp2html'."
@@ -3408,6 +3429,83 @@ int a = 1;</code></p>\n</details>")
                         "Table <i>T</i>" "Short <b>S</b>" "Alt <i>A</i>"))
         ($l (count-matches (regexp-quote markup) (point-min) (point-max)) 1))
       ($n (string-search "id=\"only\"" (buffer-string))))))
+
+(ert-deftest t--sexp2html-toc-links ()
+  "Check only the structured markup used in a heading's TOC link."
+  (let* ((body "* See @@d:(span () (A ((href \"/\")) \"Home\"))@@\n")
+         (props ":PROPERTIES:\n:CUSTOM_ID: sec\n")
+         (doc (concat body props ":END:\n"))
+         (opts '(:with-toc nil :section-numbers nil)))
+    ($s (string-search "<a href=\"/\">Home</a>"
+                       (org-export-string-as doc 'w3ctr t opts)))
+    (dolist (source (list (concat "#+OPTIONS: toc:t\n" doc)
+                          (concat "#+TOC: headlines\n" doc)
+                          (concat "#+TOC: headlines\n* Visible\n" props
+                                  ":ALT_TITLE: @@d:(a)@@\n:END:\n")))
+      (let ((msg (cadr ($e! (org-export-string-as source 'w3ctr t opts)
+                            'org-w3ctr-error))))
+        ($s (string-search "@@d snippet" msg))
+        ($s (string-search "line 2" msg))
+        ($s (string-search "<a>" msg))
+        ($s (string-search "ALT_TITLE" msg))))
+    (let ((html (org-export-string-as
+                 (concat "#+TOC: headlines\n" body props
+                         ":ALT_TITLE: See Home\n:END:\n") 'w3ctr t opts)))
+      ($s (string-search "<a href=\"#sec\">See Home</a>" html))
+      ($s (string-search "<a href=\"/\">Home</a>" html)))
+    ;; A custom formatter may choose not to wrap the title in a link.
+    ($s (string-search
+         "<li>See <span><a href=\"/\">Home</a></span></li>"
+         (org-export-string-as
+          doc 'w3ctr t
+          (list :with-toc t :html-toc-headline-format-function
+                (lambda (h i) (org-export-data (org-element-property :title h) i))))))))
+
+(ert-deftest t--sexp2html-toc-link-context ()
+  "Omitted attributes, template contents and other exports stay independent."
+  (let* ((info (list :back-end t--toc-entry-backend))
+         (other (copy-sequence info))
+         (t--toc-link-context (cons info "ALT_TITLE")))
+    ($l (t--sexp2html '(span ((tabindex nil)) (img ((usemap nil)))
+                             (input ((type HiDdEn))) (video ((controls nil))))
+                      nil info)
+        "<span><img><input type=\"HiDdEn\"><video></video></span>")
+    ($l (t--sexp2html '(template nil (button)) nil info)
+        "<template><button></button></template>")
+    ($e! (t--sexp2html '(i nil (template nil (button)) (button)) nil info)
+         'org-w3ctr-error)
+    ($l (t--sexp2html '(button) nil other) "<button></button>")))
+
+(ert-deftest t--sexp2html-index-links ()
+  "Validate the chosen caption only when the index links to its block."
+  (let ((org-export-use-babel nil)
+        (opts '(:with-toc nil :html-fontify-method nil))
+        (button "@@d:(button () \"Go\")@@"))
+    (pcase-dolist (`(,request ,block)
+                   '(("#+TOC: tables\n" "| a |\n")
+                     ("#+TOC: listings\n" "#+begin_src text\nx\n#+end_src\n")))
+      (let ((caption (concat "#+CAPTION: " button "\n" block)))
+        (dolist (prefix '("#+NAME: test\n" "#+attr_html: :id test\n"))
+          (let ((msg (cadr ($e! (org-export-string-as
+                                 (concat request prefix caption) 'w3ctr t opts)
+                                'org-w3ctr-error))))
+            ($s (string-search "<button>" msg))
+            ($s (string-search "short caption" msg))))
+        (dolist (prefix '("" "#+NAME: test\n#+attr__: (id nil)\n"))
+          ($s (string-search
+               "<li><button>Go</button></li>"
+               (org-export-string-as (concat request prefix caption) 'w3ctr t opts))))
+        (let ((html (org-export-string-as
+                     (concat request "#+NAME: test\n#+CAPTION[Plain]: "
+                             button "\n" block) 'w3ctr t opts)))
+          ($s (string-search "<li><a href=\"#test\">Plain</a></li>" html))
+          ($s (string-search "<button>Go</button>" html)))
+        (let ((msg (cadr ($e! (org-export-string-as
+                               (concat request "#+NAME: test\n"
+                                       "#+CAPTION[@@d:(i ((TABINDEX -1)))@@]: Plain\n"
+                                       block) 'w3ctr t opts)
+                              'org-w3ctr-error))))
+          ($s (string-search "tabindex" msg)))))))
 
 (ert-deftest t--sexp2html-contract ()
   "A form renders to a string or signals only `org-w3ctr-error'.

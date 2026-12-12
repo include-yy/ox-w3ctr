@@ -3395,23 +3395,23 @@ or hyphens.  Signal `org-w3ctr-error' for an invalid tag."
     (downcase name)))
 
 (defun t--sexp2html-attrs (attr-ls &optional handle-id path)
-  "Return the HTML attribute string for ATTR-LS.
+  "Return the normalized HTML attribute alist for ATTR-LS.
 
 ATTR-LS is nil or t for no attributes, or a proper list of attribute
 specifications for `org-w3ctr--parse-attr-sexps'.  Signal
 `org-w3ctr-error' for malformed attributes or an invalid ID.
 If supplied, call HANDLE-ID with the validated ID and the element's
-PATH.  Emit its return value as the ID, omitting it if nil."
-  (declare (ftype (function (t &optional function list) string))
+PATH.  Use its return value as the ID, omitting it if nil."
+  (declare (ftype (function (t &optional function list) list))
            (important-return-value t))
-  (cond ((booleanp attr-ls) "")
+  (cond ((booleanp attr-ls) nil)
         ((proper-list-p attr-ls)
          (let* ((attrs (t--parse-attr-sexps attr-ls))
                 (entry (assoc "id" attrs)))
            (when-let* ((value (cdr entry))
                        (id (t--check-id value "id")))
              (when handle-id (setcdr entry (funcall handle-id id path))))
-           (t--format-attrs attrs)))
+           attrs))
         (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
 
 (defun t--register-sexp-ids (ids source info)
@@ -3437,10 +3437,35 @@ Check the whole form for conflicts before publishing any of its IDs."
                                id info))
              ids)))
 
-(defun t--sexp2html-node (node path handle-id)
+;; https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element
+;; https://html.spec.whatwg.org/multipage/dom.html#interactive-content
+(defun t--check-toc-link-element (tag attrs hint)
+  "Check TAG and normalized ATTRS for use inside a TOC or index link.
+Signal `org-w3ctr-error' with HINT if the element is an anchor, is
+interactive or has a tabindex attribute.  Return nil otherwise."
+  (declare (ftype (function (string list string) null)))
+  (let ((problem
+         (cond
+          ((cdr (assoc "tabindex" attrs)) " with tabindex")
+          ((member tag '("a" "button" "details" "embed" "iframe" "label"
+                         "select" "textarea")) "")
+          ((equal tag "input")
+           (let ((type (cdr (assoc "type" attrs))))
+             (unless (and (stringp type) (string-equal-ignore-case type "hidden"))
+               "")))
+          ((and (member tag '("audio" "video" "img")) (cdr (assoc "controls" attrs)))
+           " with controls")
+          ((and (equal tag "img") (cdr (assoc "usemap" attrs))) " with usemap"))))
+    (when problem
+      (t-error "Invalid <%s>%s inside a TOC link.  Use plain text in %s"
+               tag problem hint))))
+
+(defun t--sexp2html-node (node path handle-id &optional link-hint)
   "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
-PATH lists child positions from NODE back to the root of the form."
-  (declare (ftype (function (t list function) string))
+PATH lists child positions from NODE back to the root of the form.
+When LINK-HINT is non-nil, check descendants of the enclosing link
+and include LINK-HINT in any link content error."
+  (declare (ftype (function (t list function &optional (or null string)) string))
            (important-return-value t))
   (pcase node
     ('nil "")
@@ -3449,26 +3474,35 @@ PATH lists child positions from NODE back to the root of the form."
     ((pred listp)
      (unless (proper-list-p node)
        (t-error "Invalid S-expression form: %S" node))
-     (let ((tag (t--sexp2html-tag (car node)))
-           (attrs (t--sexp2html-attrs (cadr node) handle-id path))
-           (children (cddr node))
-           (index 0))
+     (let* ((tag (t--sexp2html-tag (car node)))
+            (attrs (t--sexp2html-attrs (cadr node) handle-id path))
+            (html-attrs (t--format-attrs attrs))
+            (children (cddr node))
+            (index 0))
+       (when link-hint
+         (t--check-toc-link-element tag attrs link-hint)
+         ;; Template contents live in a separate document fragment.
+         (when (equal tag "template") (setq link-hint nil)))
        (if (string-match-p t--void-element-regexp tag)
            (progn
              (when children
                (t-error "Void element <%s> cannot have children: %S"
                         tag children))
-             (format "<%s%s>" tag attrs))
-         (format "<%s%s>%s</%s>" tag attrs
+             (format "<%s%s>" tag html-attrs))
+         (format "<%s%s>%s</%s>" tag html-attrs
                  (mapconcat (lambda (child)
                               (prog1 (t--sexp2html-node child (cons index path)
-                                                        handle-id)
+                                                        handle-id link-hint)
                                 (setq index (1+ index))))
                             children)
                  tag))))
     (_ (t-error "Unsupported S-expression node: %S" node))))
 
 (defvar t--toc-entry-backend)
+
+(defvar t--toc-link-context nil
+  "Pair (INFO . HINT) while rendering the contents of a TOC or index link.
+Compare INFO by identity so a nested export has its own context.")
 
 (defun t--sexp2html (data &optional source info)
   "Recursively convert Lisp S-expression DATA into an HTML string.
@@ -3485,6 +3519,7 @@ DATA may be:
 
 Register explicit IDs by their position within SOURCE, the Org node,
 when export INFO is supplied.  In TOC and index copies omit IDs.
+Reject interactive elements, anchors and tabindex in linked copies.
 Signal `org-w3ctr-error' for conflicting IDs, an unsupported node,
 an improper list, invalid TAG or ATTRS, or any child of a void element."
   (declare (ftype (function (t &optional t list) string))
@@ -3497,7 +3532,9 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
                   (unless ids (setq ids (make-hash-table :test #'equal)))
                   (when (gethash id ids) (t-error "Duplicate HTML id %S" id))
                   (puthash id path ids)
-                  (unless copy id)))))
+                  (unless copy id))
+                (and copy (eq info (car t--toc-link-context))
+                     (cdr t--toc-link-context)))))
     (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
     html))
 
@@ -3564,7 +3601,16 @@ outside the current buffer."
                       (error-message-string err))))
            (if-let* ((line (t--node-line-number element beg)))
                (t-error "%s at line %d: %s" context line msg)
-             (t-error "%s: %s" context msg))))))))
+             ;; Org parses ALT_TITLE in a separate buffer.
+             (if-let* ((info)
+                       ((eq info (car t--toc-link-context)))
+                       (head (org-element-lineage element '(headline)))
+                       ((org-element-property :ALT_TITLE head))
+                       (pos (org-element-property :begin head))
+                       (line (t--node-line-number head pos)))
+                 (t-error "%s in ALT_TITLE of heading at line %d: %s"
+                          context line msg)
+               (t-error "%s: %s" context msg)))))))))
 
 ;; See (info "(org)Quoting HTML tags")
 ;; The parser upcases `:type' and keeps `:value' as written, list
@@ -8654,7 +8700,8 @@ headlines get no section number."
           (url-hexify-string (t--reference headline info))
           (concat (and (not (t--low-level-headline-p headline info))
                        (t--toc-headline-secno headline info))
-                  (t--build-toc-headline headline info))))
+                  (let ((t--toc-link-context (cons info "ALT_TITLE")))
+                    (t--build-toc-headline headline info)))))
 
 (defun t--get-info-toc-element (info)
   "Return the TOC list tag from INFO as a string.
@@ -8850,6 +8897,7 @@ COLLECT-FN returns no elements."
            (let* ((label (t--element-id entry info t))
                   (caption (or (org-export-get-caption entry t)
                                (org-export-get-caption entry)))
+                  (t--toc-link-context (and label (cons info "a short caption")))
                   (title (t--trim (org-export-data caption info))))
              (format "<li>%s</li>"
                      (if (not label) title

@@ -39,6 +39,45 @@ To supply raw HTML directly, use an =HTML= export block, a =#+H:=
 keyword, or an =@@html:...@@= snippet.  The author manages IDs in
 that markup.
 
+* Keep TOC and index links valid
+
+The default table of contents links each entry to a heading.  A list
+of tables or source blocks links an entry when the block has a target
+for that list.  Inside these links, W3CTR checks the elements produced
+by =@@d:...@@=, including nested forms.  An =a= element, interactive
+content such as a button, or an explicit =tabindex= (even =-1=) raises
+=org-w3ctr-error=.  The check follows the HTML rules for
+[[https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element][links]] and
+[[https://html.spec.whatwg.org/multipage/dom.html#interactive-content][interactive content]].
+
+Use =ALT_TITLE= to give the table of contents its own text.  The heading
+in the body keeps its original link.
+
+#+begin_src org
+,* Visit @@d:(a ((href "https://example.org/")) "the project")@@
+:PROPERTIES:
+:CUSTOM_ID: project
+:ALT_TITLE: Visit the project
+:END:
+#+end_src
+
+For a table or source block, put the short caption in brackets.
+
+#+begin_src org
+,#+TOC: tables
+,#+NAME: versions
+,#+CAPTION[Versions]: Versions from @@d:(a ((href "https://example.org/")) "upstream")@@
+| Version | Status |
+|       1 | Stable |
+#+end_src
+
+The check applies to the text selected for the link, including a supplied
+alternate title or short caption.  Entries without a surrounding link
+can retain interactive elements.  The author is responsible for raw
+HTML snippets, evaluated output, custom formatters and links that
+client-side MathJax creates after export.  A separate text label can
+also keep a TeX equation label from being processed twice.
+
 * Generate content with ELISP
 
 Use =ELISP= (also spelled =EMACS-LISP=) when the value comes from the
