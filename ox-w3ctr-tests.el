@@ -12889,6 +12889,221 @@ or aborted B.  Return A's exported bytes."
               (kill-buffer buf)))
         (delete-file file)))))
 
+;;; Export combinations
+
+;; Keep the independent checker out of the exporter and its load path.
+(require 'w3ctr-html-check
+         (expand-file-name "doc/w3ctr-html-check.el"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+
+(defun t-test-combination-dom (doc options)
+  "Export DOC with OPTIONS and return its independently checked body DOM."
+  (declare (ftype (function (string list) list)) (important-return-value t))
+  (let ((org-export-use-babel nil)
+        (t--fontify-last-state nil))
+    (w3ctr-html-assert (org-export-string-as doc 'w3ctr t options))))
+
+(defun t-test-hrefs (node)
+  "Return all anchor destinations below NODE in document order."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  (mapcar (lambda (a) (dom-attr a 'href)) (dom-by-tag node 'a)))
+
+(ert-deftest t-check-combinations-outline ()
+  "Check visible headings, list boundaries, TOC targets and note ownership."
+  (skip-unless (libxml-available-p))
+  (let ((org-footnote-section "Notes")
+        (notes "* Notes\n[fn:x] Definition.\n"))
+    ;; Org limits the TOC even when the body ignores the depth cutoff.
+    ;; Each row gives the cutoff, whether to honor it, the two body
+    ;; containers and the destinations for an unrestricted TOC.
+    (pcase-dolist (`(,depth ,honor ,top ,child ,targets)
+                   '((0 nil section section nil)
+                     (0 t   li      li      nil)
+                     (1 nil section section ("#a" "#b"))
+                     (1 t   section li      ("#a" "#b"))
+                     (2 nil section section ("#a" "#k" "#b"))
+                     (2 t   section section ("#a" "#k" "#b"))))
+      (dolist (toc '(nil 1 t))
+        (pcase-dolist (`(,position ,notes-p)
+                       '((nil nil) (first t) (middle t) (last t) (middle nil)))
+          (dolist (mixed '(nil t))
+            (ert-info ((format "depth=%d honor=%S toc=%S notes=%S/%S mixed=%S"
+                               depth honor toc position notes-p mixed))
+              (let* ((doc (concat
+                           (and (eq position 'first) notes)
+                           "* Alpha" (and position "[fn:x]") "\n"
+                           ":PROPERTIES:\n:CUSTOM_ID: a\n:END:\n"
+                           "** Child\n:PROPERTIES:\n:CUSTOM_ID: k\n:END:\n"
+                           (and (eq position 'middle) notes)
+                           "* Beta\n:PROPERTIES:\n:CUSTOM_ID: b\n"
+                           (and mixed ":UNNUMBERED: t\n")
+                           ":END:\nBody" (and position "[fn:x]") ".\n"
+                           (and (eq position 'last) notes)))
+                     (opts (list :headline-levels depth :with-toc toc
+                                 :html-honor-ox-headline-levels honor
+                                 :section-numbers t :with-footnotes notes-p
+                                 :html-container "section" :html-toplevel-hlevel 2))
+                     (tree (t-test-combination-dom doc opts))
+                     (main (car (dom-by-tag tree 'main)))
+                     (nav (car (dom-by-id tree "^toc$")))
+                     (a (car (dom-by-id main "^a$")))
+                     (b (car (dom-by-id main "^b$")))
+                     (k (car (dom-by-id a "^k$")))
+                     (expected (and toc targets (if (eq toc 1) '("#a" "#b") targets))))
+                ($q (dom-tag a) top)
+                ($q (dom-tag b) top)
+                ($q (dom-tag k) child)
+                ($q (and nav t) (and expected t))
+                ($l (t-test-hrefs nav) expected)
+                (when (eq top 'li)
+                  ($q (dom-tag (dom-parent main a)) 'ol)
+                  ($q (dom-tag (dom-parent main b)) (if mixed 'ul 'ol))
+                  ($q (eq (dom-parent main a) (dom-parent main b)) (not mixed)))
+                (when (eq child 'li)
+                  ($q (dom-tag (dom-parent main k)) 'ol))
+                ($l (cl-count "#fn-x" (t-test-hrefs main) :test #'equal)
+                    (if notes-p 2 0))
+                ($l (length (dom-by-id tree "^fn-x$")) (if notes-p 1 0))
+                ($l (length (dom-by-id tree "^references$")) (if notes-p 1 0))))))))))
+
+(ert-deftest t-check-combinations-outline-id-conflict ()
+  "Only a referenced note can conflict with a heading's explicit ID."
+  (skip-unless (libxml-available-p))
+  (let ((org-footnote-section "Notes")
+        (head "* Alpha\n:PROPERTIES:\n:CUSTOM_ID: fn-x\n:END:\n")
+        (notes "* Notes\n[fn:x] Definition.\n"))
+    (dolist (depth '(0 1))
+      (dolist (toc '(nil t))
+        (let ((opts (list :with-toc toc :headline-levels depth
+                          :html-honor-ox-headline-levels t :with-footnotes t)))
+          ($e!l (org-export-string-as (concat head "See [fn:x].\n" notes)
+                                      'w3ctr t opts)
+                '(org-w3ctr-error "Duplicate HTML id \"fn-x\""))
+          (let ((tree (t-test-combination-dom (concat head notes) opts)))
+            ($l (length (dom-by-id tree "^fn-x$")) 1)
+            ($n (dom-by-id tree "^references$"))))))))
+
+(defun t-test-source-dom (tree target class caption offset label self)
+  "Check block TREE against TARGET, CLASS, CAPTION, OFFSET, LABEL and SELF.
+TARGET is an explicit ID, nil for automatic IDs or the symbol `omit'."
+  (declare (ftype (function (list t t boolean (or null integer) boolean boolean) t)))
+  (let* ((code (car (dom-by-tag tree 'code)))
+         (block (dom-parent tree (dom-parent tree code)))
+         (id (dom-attr block 'id))
+         (href (and id (concat "#" (url-hexify-string id))))
+         (index (car (dom-by-class tree "^index$")))
+         (ref (car (dom-by-class tree "^coderef$"))))
+    ($q (dom-tag block) 'div)
+    (cond ((stringp target) ($l id target))
+          ((or (eq target 'omit) (not (or caption label))) ($n id))
+          (t ($s (string-match-p "^org[0-9a-f]\\{8\\}$" id))))
+    ($l (dom-attr block 'class)
+        (if (eq class 'default) (and caption "example") class))
+    ($l (dom-inner-text (dom-child-by-tag block 'span)) (if caption "Caption" ""))
+    ($q (and index t) caption)
+    (when caption ($l (string-trim (dom-inner-text index)) "Brief"))
+    ;; The index only links to named or explicit targets.
+    ($l (t-test-hrefs index) (and caption (stringp target) (list href)))
+    ($l (t-test-hrefs block) (and self (list href)))
+    ($l (length (dom-by-class block "^self-link$")) (if self 1 0))
+    ($l (dom-attr ref 'href) (and label href))
+    ($q (and (dom-by-class code "line-numbers") t) (and offset t))
+    ($l (string-trim (dom-inner-text code)) "x\ny")
+    ($l (length (dom-by-class code "^line$")) (if offset 2 0))
+    ($l (dom-attr code 'style)
+        (and offset (format "counter-reset: line %d" offset)))))
+
+(ert-deftest t-check-combinations-source ()
+  "Vary block attributes, captions, numbering, code references and self-links."
+  (skip-unless (libxml-available-p))
+  (let ((org-export-use-babel nil)
+        (org-coderef-label-format "(ref:%s)")
+        (t--fontify-last-state nil)
+        (opts '(:with-toc nil :html-fontify-method plain)))
+    ;; Each row gives the header, ID policy and class policy.
+    (pcase-dolist (`(,header ,target ,class)
+                   '(("" nil default)
+                     ("#+NAME: named\n" "named" default)
+                     ("#+ATTR__: [mine]\n" nil "mine")
+                     ("#+NAME: named\n#+ATTR_HTML: :id x%1 :class mine\n" "x%1" "mine")
+                     ("#+ATTR__: (id own)\n#+ATTR_HTML: :id ignored\n" "own" nil)
+                     ("#+NAME: named\n#+ATTR__: (id nil)\n" omit nil)
+                     ("#+NAME: named\n#+ATTR_HTML: :id nil\n" omit nil)))
+      (pcase-dolist (`(,switch ,offset) '(("" nil) (" -n 8" 7) (" +n" 4)))
+        (dolist (caption '(nil t))
+          (dolist (label '(nil t))
+            (dolist (self '(nil t))
+              (ert-info ((format "%S%s caption=%S label=%S self=%S"
+                                 header switch caption label self))
+                (let* ((prefix (concat "#+TOC: listings\n"
+                                       "#+begin_example -n 4\nprev\n#+end_example\n\n"
+                                       header (and caption "#+CAPTION[Brief]: Caption\n")))
+                       (line (1+ (cl-count ?\n prefix)))
+                       (doc (concat prefix "#+begin_src text" switch
+                                    (and self " :self-link t")
+                                    "\nx" (and label " (ref:step)")
+                                    "\ny\n#+end_src\n\n" (and label "See [[(step)]].")))
+                       (missing (or (eq target 'omit) (not (or target caption label)))))
+                  (cond
+                   ((and missing self)
+                    ($e!l (org-export-string-as doc 'w3ctr t opts)
+                          (list 'org-w3ctr-error
+                                (format ":self-link t requires a block id at line %d"
+                                        line))))
+                   ((and missing label)
+                    ($e!l (org-export-string-as doc 'w3ctr t opts)
+                          (list 'org-w3ctr-error
+                                (format (concat "Code reference step at line %d is in "
+                                                "a block with no id (block at line %d)")
+                                        (+ line 5) line))))
+                   (t (t-test-source-dom (t-test-combination-dom doc opts)
+                                         target class caption offset label self))))))))))))
+
+(ert-deftest t-check-combinations-link-math-live ()
+  "Keep only the outer link while preserving equation targets and glyphs."
+  (skip-unless (libxml-available-p))
+  (t-test-with-jstools "mathjax"
+    (let ((org-export-use-babel nil)
+          (targets (concat "* Head\n:PROPERTIES:\n:CUSTOM_ID: dest\n:END:\n"
+                           "<<spot>>\n\n#+NAME: sample\n#+begin_example\n"
+                           "x (ref:step)\n#+end_example\n\n"))
+          (equation "\\begin{equation}\nx=1\\label{energy}\n\\end{equation}\n\n"))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let ((opts (list :with-toc nil :html-self-link-headlines nil
+                          :with-latex mode)))
+          (pcase-dolist (`(,path ,href)
+                         '(("https://example.org/" "https://example.org/")
+                           ("#dest" "#dest") ("spot" "#spot") ("(step)" "#sample")))
+            (dolist (forward '(nil t))
+              (pcase-dolist (`(,math ,text)
+                             '(("\\eqref{energy}" "(1)")
+                               ("\\(\\eqref{energy}\\)" "(1)")
+                               ("\\(\\href{https://example.net/}{x}\\)" "x")))
+                (ert-info ((format "%s destination=%s forward=%S math=%s"
+                                   mode path forward math))
+                  (let* ((link (format "[[%s][See %s here]]\n\n" path math))
+                         (doc (concat targets
+                                      (if forward (concat link equation)
+                                        (concat equation link))
+                                      "Outside \\eqref{energy}.\n"))
+                         (tree (t-test-combination-dom doc opts))
+                         (outer (car (dom-by-tag tree 'a))))
+                    ($l (t-test-hrefs tree) (list href "#mjx-eqn%3Aenergy"))
+                    ($l (length (dom-by-id tree "^mjx-eqn:energy$")) 1)
+                    (if (and (eq mode 'svg-by-mathjax) (string-prefix-p "\\(" math))
+                        ($s (dom-by-tag outer 'use))
+                      ($l (dom-inner-text outer) (concat "See " text " here")))))))
+            ;; Missing labels still fail inside a link, even though the
+            ;; equation's own navigation link would have been stripped.
+            (dolist (math '("\\eqref{missing}" "\\(\\eqref{missing}\\)"))
+              (let* ((doc (concat "Intro.\n\n" (format "[[%s][%s]]\n\n" path math)
+                                  targets equation))
+                     (msg (cadr ($e! (org-export-string-as doc 'w3ctr t opts)
+                                     'org-w3ctr-error))))
+                ($s (string-search "line 3" msg))
+                ($s (string-search "unresolved equation reference" msg))
+                ($s (string-search "missing" msg))))))))))
+
 ;;; Source structure
 
 (ert-deftest t-check-backend-transcoder-order ()

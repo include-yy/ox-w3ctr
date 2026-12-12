@@ -1,6 +1,6 @@
 # 路线图（Roadmap）
 
-当前重点是 **Tier 1B 的确定性组合扫描与错误契约**。随后做用户文档防漂移检查和 0.4 终版回归。零散问题见文末的待办小项。
+当前重点是 **Tier 1B 的用户文档防漂移检查**。随后做 0.4 发布前通读与语料库回归。零散问题见文末的待办小项。
 
 ## Tier 1：0.4 稳定化
 
@@ -16,25 +16,15 @@
 
 [Element Spec](doc/element-spec.org) · [自举检查](doc/check-element-spec.el) · [独立 HTML 结构检查](doc/w3ctr-html-check.el) · [检查器测试](doc/w3ctr-html-check-tests.el) · [语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md)
 
-#### 1. 确定性组合扫描与错误契约 `test` `html`
-
-用小规模穷举或成对组合覆盖以下交互。成功用例交给独立 HTML 检查器并断言关键输出。对后端负责拒绝的非法输入，断言 `org-w3ctr-error`、出错值和可取得的源行号。
-
-| 组合 | 重点核对 |
-|---|---|
-| 标题 × 目录 × 脚注 × `:headline-levels` | 列表开合、可见标题与目录目标、脚注引用 |
-| 源码块 × caption × 行号 × coderef × self-link × `ATTR__` / `ATTR_HTML` | ID 的生成与抑制、引用落点、行号和自链接 |
-| 链接 × 数学公式 × target | 嵌套交互元素、方程 ID 唯一性、片段引用可达性 |
-
-#### 2. 用户文档与代码防漂移检查 `review` `doc`
+#### 1. 用户文档与代码防漂移检查 `review` `doc`
 
 复用 1A 的选项清单，核对 [README](README.md)、[高亮指南](doc/fontify.org)、[Lisp 导出指南](doc/lisp-export.org) 和 Element Spec 中提到的选项名、默认值、`#+KEYWORD:` 与 `#+OPTIONS:`。用故意改错的示例确认检查能发现差异。
 
-#### 3. 发布前通读与语料库回归 `review`
+#### 2. 发布前通读与语料库回归 `review`
 
 - 通读 `ox-w3ctr.el`，重点复查 0.3.0 以来的确定性引用、严格 `NAME` 校验、全局 ID 注册、CSS 行号和特殊块注册表（`2d6b548..5a693a2`），以及后续的选项校验和 HTML 嵌套边界。检查边界条件与冗余抽象。
 - 处理本地语料中的**已知嵌套错误**。2022-10-19 的《在 emacs 里写 JS —— 对 JS 的简单介绍》第 35 行用 `@@html:` 插入 `<div>`，导出后嵌在 `<p>` 内。临时副本改用 `#+HTML:` 已通过单篇检查。原稿尚待处理，整库检查仍会返回非零退出码。
-- 按回归指南重跑源码和编译版 [ERT](ox-w3ctr-tests.el)（含同进程蜕变测试）、Element Spec 自举、检查器测试与真实文稿导出。核对两轮归一化哈希，并在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。客户端 MathJax 排版后的 DOM 需另行验证。
+- 按回归指南重跑源码和编译版 [ERT](ox-w3ctr-tests.el)（含同进程蜕变测试和确定性组合扫描）、Element Spec 自举、检查器测试与真实文稿导出。核对两轮归一化哈希，并在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。客户端 MathJax 排版后的 DOM 需另行验证。
 
 ## Tier 2：文档
 
