@@ -3,13 +3,13 @@
 ;;; Commentary:
 
 ;; From the repository root, use Emacs arguments
-;;   --batch -L . -l doc/check-user-docs-tests.el -f ert-run-tests-batch-and-exit
+;;   --batch -L . -l tools/doc/check-user-docs-tests.el -f ert-run-tests-batch-and-exit
 ;; Only edit temporary buffers.  Each test starts with the checked documents.
 
 ;;; Code:
 
 (require 'ert)
-(load "doc/check-user-docs.el" nil t)
+(load "tools/doc/check-user-docs.el" nil t)
 (declare-function w3docs--scan "check-user-docs" (file))
 (declare-function w3docs--options-line "check-user-docs" (text))
 

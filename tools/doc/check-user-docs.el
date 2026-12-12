@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; From the repository root, run Emacs with --batch -L . -l doc/check-user-docs.el.
+;; From the repository root, run Emacs with --batch -L . -l tools/doc/check-user-docs.el.
 ;; Use backticks or Org verbatim markup for option names.  Write a
 ;; switch with a trailing colon and a scalar default as NAME (default VALUE),
 ;; marking NAME and VALUE separately.  Read option values as data only.
@@ -15,8 +15,8 @@
 (setq load-prefer-newer t)
 (require 'ox-w3ctr)
 (let ((command-line-args-left '("--check")))
-  (load "doc/gen-info-contract.el" nil t)
-  (load "doc/gen-option-compatibility.el" nil t))
+  (load "tools/doc/gen-info-contract.el" nil t)
+  (load "tools/doc/gen-option-compatibility.el" nil t))
 
 (defconst w3docs--files
   '(("README.md" "html-inline-images:" "html-self-link-headlines:"

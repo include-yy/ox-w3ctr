@@ -1,8 +1,8 @@
 ;;; gen-option-compatibility.el --- Compare Org HTML backends -*- lexical-binding: t; -*-
 
 ;; From the repository root in a fresh batch process:
-;;   emacs --batch -L . -l doc/gen-option-compatibility.el
-;;   emacs --batch -L . -l doc/gen-option-compatibility.el -- --check
+;;   emacs --batch -L . -l tools/doc/gen-option-compatibility.el
+;;   emacs --batch -L . -l tools/doc/gen-option-compatibility.el -- --check
 ;;
 ;; The backends supply the interface data.  Keep the judgments below
 ;; explicit so that a new or removed key requires review.

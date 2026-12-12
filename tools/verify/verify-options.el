@@ -1,9 +1,9 @@
 ;;; verify-options.el --- Compare :options-alist of two files  -*- lexical-binding: t; -*-
 ;;
-;; Usage: emacs --batch -Q -l .agents/skills/ox-w3ctr-verify/scripts/verify-options.el OLD.el NEW.el
+;; Usage: emacs --batch -Q -l tools/verify/verify-options.el OLD.el NEW.el
 ;;
 ;; Same idea as `verify-forms.el', for option lists: materialize the old file
-;; first (`git show <rev>:ox-w3ctr.el > /tmp/old.el').
+;; first (`git show <rev>:ox-w3ctr.el > scratch/old.el').
 ;;
 ;; Reads the org-export-define-backend form in each file, pulls out
 ;; :options-alist, and compares the entries by prin1-to-string after

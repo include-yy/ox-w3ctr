@@ -1,8 +1,8 @@
 ;;; gen-external-dependencies.el --- Audit source references -*- lexical-binding: t; -*-
 
 ;; Run from the repository root in a fresh batch Emacs.
-;;   emacs --batch -L . -l doc/gen-external-dependencies.el
-;;   emacs --batch -L . -l doc/gen-external-dependencies.el -- --check
+;;   emacs --batch -L . -l tools/doc/gen-external-dependencies.el
+;;   emacs --batch -L . -l tools/doc/gen-external-dependencies.el -- --check
 ;;
 ;; Read unexpanded forms so an upstream macro's implementation is not
 ;; counted as a direct dependency.  The walker covers this file's syntax.

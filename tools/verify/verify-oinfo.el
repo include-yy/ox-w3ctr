@@ -1,12 +1,9 @@
 ;;; verify-oinfo.el --- Check the OINFO cache against a document corpus  -*- lexical-binding: t; -*-
 ;;
-;; Usage: from a build directory of ox-w3ctr, with this skill's scripts
-;; directory on the load path (the full recipe is in references/harness.md):
+;; From the repository root (see tools/README.md for separate builds):
 ;;
-;;   OINFO=on  emacs --batch -L . -L .agents/skills/ox-w3ctr-verify/scripts \
-;;                  -l verify-oinfo
-;;   OINFO=off emacs --batch -L . -L .agents/skills/ox-w3ctr-verify/scripts \
-;;                  -l verify-oinfo
+;;   DRAFTS=/path/to/drafts/ OINFO=on \
+;;     emacs --batch -L . -L tools/verify -l verify-oinfo
 ;;
 ;; Overridable: DRAFTS (the corpus root, default the author's drafts folder),
 ;; TARGET (one document under it, default 2026-01-01-gv-history/index.org).
@@ -21,7 +18,7 @@
 ;;
 ;; This is the cache instrumentation only.  The 57-document corpus pass
 ;; (`verify-corpus.el') reports the hashes to compare between builds; running
-;; both scripts is the recipe in references/harness.md.  Documents are only
+;; both scripts is the recipe in tools/README.md.  Documents are only
 ;; read; nothing is written.
 
 (setq enable-local-variables nil

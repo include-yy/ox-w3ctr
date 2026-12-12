@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; Run from the repository root with Emacs arguments
-;;   --batch -Q -L doc -l w3ctr-html-check-tests -f ert-run-tests-batch-and-exit
+;;   --batch -Q -L tools/html -l w3ctr-html-check-tests -f ert-run-tests-batch-and-exit
 
 ;;; Code:
 

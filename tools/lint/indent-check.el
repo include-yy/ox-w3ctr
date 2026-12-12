@@ -4,8 +4,8 @@
 ;;
 ;; Usage, from the repo root:
 ;;
-;;   emacs --batch -L . -l scripts/indent-check.el ox-w3ctr.el
-;;   emacs --batch -L . -l scripts/indent-check.el ox-w3ctr-tests.el
+;;   emacs --batch -L . -l tools/lint/indent-check.el ox-w3ctr.el
+;;   emacs --batch -L . -l tools/lint/indent-check.el ox-w3ctr-tests.el
 ;;
 ;; The file is LOADed before indenting, so the helper macros'
 ;; `(declare (indent ...))' specs are in place.  Without that, the test

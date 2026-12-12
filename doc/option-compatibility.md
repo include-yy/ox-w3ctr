@@ -411,12 +411,12 @@ Run from the repository root with the intended Org version on the load path.
 Refresh the INFO contract first if the source changed.
 
 ```sh
-emacs --batch -L . -l doc/gen-info-contract.el -- --check
-emacs --batch -L . -l doc/gen-option-compatibility.el
-emacs --batch -L . -l doc/gen-option-compatibility.el -- --check
+emacs --batch -L . -l tools/doc/gen-info-contract.el -- --check
+emacs --batch -L . -l tools/doc/gen-option-compatibility.el
+emacs --batch -L . -l tools/doc/gen-option-compatibility.el -- --check
 ```
 
-The [generator](gen-option-compatibility.el) reads the two registered
+The [generator](../tools/doc/gen-option-compatibility.el) reads the two registered
 backends, verifies coverage and uniqueness of the reviewed keys, and
 checks the reader links against the INFO contract. The check compares the
 generated tables, including displayed defaults. Review behavioral notes

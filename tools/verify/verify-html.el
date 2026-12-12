@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; Set DOC for one Org file, or DRAFTS for a corpus.  From the repo root:
-;;   Emacs arguments: --batch -L . -L .agents/skills/ox-w3ctr-verify/scripts -l verify-html
+;;   Emacs arguments: --batch -L . -L tools/verify -l verify-html
 ;; Always check original HTML.  Exit unsuccessfully for any violation.
 
 ;;; Code:

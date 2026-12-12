@@ -11,8 +11,8 @@ non-empty plist in place so transcoders share `info` by identity.
 The tables below are auto-generated from `ox.el` and `ox-w3ctr.el`:
 
 ```bash
-emacs --batch -L . -l doc/gen-info-contract.el            # regenerate
-emacs --batch -L . -l doc/gen-info-contract.el -- --check # drift check
+emacs --batch -L . -l tools/doc/gen-info-contract.el            # regenerate
+emacs --batch -L . -l tools/doc/gen-info-contract.el -- --check # drift check
 ```
 
 <!-- BEGIN GENERATED -->

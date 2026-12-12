@@ -1,8 +1,8 @@
 ;;; gen-info-contract.el --- Generate/check doc/info-contract.md -*- lexical-binding:t -*-
 
 ;; Usage (from repo root):
-;;   emacs --batch -L . -l doc/gen-info-contract.el            # regenerate
-;;   emacs --batch -L . -l doc/gen-info-contract.el -- --check # verify no drift
+;;   emacs --batch -L . -l tools/doc/gen-info-contract.el            # regenerate
+;;   emacs --batch -L . -l tools/doc/gen-info-contract.el -- --check # verify no drift
 
 ;;; Code:
 
@@ -266,7 +266,7 @@ Return (READERS . WRITERS), each an alist of (KEY . (FN ...))."
   (if check-only
       (if (string= current updated)
           (princ "INFO-CONTRACT-OK\n")
-        (princ "INFO-CONTRACT-DRIFT: run `emacs --batch -L . -l doc/gen-info-contract.el`\n")
+        (princ "INFO-CONTRACT-DRIFT: run `emacs --batch -L . -l tools/doc/gen-info-contract.el`\n")
         (kill-emacs 1))
     (let ((coding-system-for-write 'utf-8-unix))
       (with-temp-file doc-file

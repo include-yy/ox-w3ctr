@@ -13326,7 +13326,7 @@ or aborted B.  Return A's exported bytes."
 
 ;; Keep the independent checker out of the exporter and its load path.
 (require 'w3ctr-html-check
-         (expand-file-name "doc/w3ctr-html-check.el"
+         (expand-file-name "tools/html/w3ctr-html-check.el"
                            (file-name-directory (or load-file-name buffer-file-name))))
 
 (defun t-test-combination-dom (doc options)

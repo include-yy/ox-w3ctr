@@ -1,6 +1,6 @@
 ---
 name: ox-w3ctr-verify
-description: Verify changes to ox-w3ctr beyond the ERT suite — build the shipped (`org-w3ctr-oinfo-enabled` on) flavour, run this skill's corpus scripts, compare two revisions of the source, and design checkers that can disagree with the code. Build the nil flavour as well only when the change is to the cache itself. Use when a change touches shared machinery (options/OINFO, references and anchors, head/template/preamble, filters), when a definition-time switch is added or flipped, when definitions or option lists are reordered, or when asked to check exports end to end.
+description: Verify changes to ox-w3ctr beyond the ERT suite — build the shipped (`org-w3ctr-oinfo-enabled` on) flavour, run the corpus scripts in tools/verify, compare two revisions of the source, and design checkers that can disagree with the code. Build the nil flavour as well only when the change is to the cache itself. Use when a change touches shared machinery (options/OINFO, references and anchors, head/template/preamble, filters), when a definition-time switch is added or flipped, when definitions or option lists are reordered, or when asked to check exports end to end.
 ---
 
 # Verifying ox-w3ctr changes
@@ -21,7 +21,7 @@ The ERT suite includes fixed same-process fixtures. Use the corpus scripts to ch
 |---|---|---|---|
 | ERT unit tests | element output, contracts | `ox-w3ctr-tests.el` | yes |
 | Source-scanning tests | drift between lists and code (a cached key never read, a test namespace colliding with production) | same file | yes |
-| Corpus harness | cache transparency, HTML structure, anchor integrity, repeatability, retention and timings | this skill's `scripts/` | scripts only |
+| Corpus harness | cache transparency, HTML structure, anchor integrity, repeatability, retention and timings | [tools/verify/](../../../tools/verify/) | scripts only |
 | Load-time assertions | platform preconditions (`plist-put` writes in place) | head of `ox-w3ctr.el` | yes |
 
 ## Workflow
@@ -35,9 +35,9 @@ The ERT suite includes fixed same-process fixtures. Use the corpus scripts to ch
    `references/harness.md`: `verify-oinfo.el` is the OINFO instrumentation
    (target document, `PIDS`/`STATS`/`ABORT`), `verify-corpus.el` is the bulk
    pass (per-document `hash=`/`norm=`/`refs=`, HTML and anchor checks in the
-   same export).  Compare the `norm=` columns; both scripts export the corpus
-   once each, so run them once, at the end.
-3. **Same-process comparisons** use `scripts/verify-metamorphic.el` for
+   same export). Compare the `norm=` columns across two corpus runs.
+   When changing the tools, also run the [tool tests](../../../tools/README.md#tool-tests).
+3. **Same-process comparisons** use `tools/verify/verify-metamorphic.el` for
    repeatability, cross-document leakage and batch fast-path changes.
    Follow [the recipe](references/harness.md#same-process-comparisons)
    for one DOC, a DOC/OTHER_DOC pair or DRAFTS. Keep generated IDs intact.
@@ -50,15 +50,15 @@ The ERT suite includes fixed same-process fixtures. Use the corpus scripts to ch
 
 ## Source-level checks (refactors, reorders)
 
-`scripts/verify-forms.el OLD.el NEW.el` proves that a move/reorder of
+`tools/verify/verify-forms.el OLD.el NEW.el` proves that a move/reorder of
 `defgroup`/`defcustom`/`defconst`/`defvar`/`defsubst`/`defun` forms changed
 nothing but order (it compares each form's `prin1-to-string`);
-`scripts/verify-options.el` does the same for `:options-alist`.  Materialize
+`tools/verify/verify-options.el` does the same for `:options-alist`.  Materialize
 the old revision first:
 
 ```bash
 mkdir -p scratch/v && git show HEAD:ox-w3ctr.el > scratch/v/old.el
-emacs --batch -Q -l .agents/skills/ox-w3ctr-verify/scripts/verify-forms.el \
+emacs --batch -Q -l tools/verify/verify-forms.el \
       scratch/v/old.el ox-w3ctr.el        # RESULT: identical definitions, order-only change
 ```
 
@@ -78,6 +78,6 @@ emacs --batch -Q -l .agents/skills/ox-w3ctr-verify/scripts/verify-forms.el \
   build; reverse the order for a second round.  A win that disappears when
   the order changes is noise.
 - **Run the recipe; do not improvise around it.**  A wrapper written outside
-  the skill drifts from the recipe, and the next run has to rediscover what it
-  did.  If the recipe is missing a step, add a script to `scripts/` and update
+  the repository drifts from the recipe, and the next run has to rediscover what it
+  did.  If the recipe is missing a step, add a script to `tools/verify/` and update
   `references/harness.md`.

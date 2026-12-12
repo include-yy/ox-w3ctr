@@ -1,9 +1,9 @@
 ;;; verify-forms.el --- Compare def* forms of two Elisp files  -*- lexical-binding: t; -*-
 ;;
-;; Usage: emacs --batch -Q -l .agents/skills/ox-w3ctr-verify/scripts/verify-forms.el OLD.el NEW.el
+;; Usage: emacs --batch -Q -l tools/verify/verify-forms.el OLD.el NEW.el
 ;;
 ;; Use it to check a pure reorder / move of definitions: materialize the old
-;; version (`git show <rev>:ox-w3ctr.el > /tmp/old.el') and compare it with
+;; version (`git show <rev>:ox-w3ctr.el > scratch/old.el') and compare it with
 ;; the new one.
 ;;
 ;; Reports whether every defgroup / defcustom / defconst / defvar /

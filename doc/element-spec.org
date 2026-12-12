@@ -4,7 +4,7 @@
 #+OPTIONS: toc:2 num:t d:t ^:{} tex:mathjax fontify:plain timestamp:nil
 #+OPTIONS: html-inline-images:t html-self-link-headlines:t fixup-js:nil
 
-# Run from the repository root with emacs --batch -L . -l doc/check-element-spec.el
+# Run from the repository root with emacs --batch -L . -l tools/doc/check-element-spec.el
 
 This document specifies the HTML that the W3CTR back-end produces from
 Org's export tree.  The four groups follow the back-end registration

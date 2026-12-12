@@ -1,8 +1,8 @@
 # Corpus harness (shipped build; the nil flavour only for OINFO changes)
 
-The scripts live in `scripts/` next to this file; the build and its
-outputs go to `scratch/build/` (gitignored, like all of `scratch/`).  They check
-whole exports against a corpus of real documents.
+The scripts in [tools/verify/](../../../../tools/verify/) check whole exports
+against a corpus of real documents. Builds and outputs go under the ignored
+`scratch/build/` directory.
 
 | Script | Checks |
 |---|---|
@@ -16,19 +16,19 @@ whole exports against a corpus of real documents.
 
 ## Same-process comparisons
 
-Run [verify-metamorphic.el](../scripts/verify-metamorphic.el) from the
+Run [verify-metamorphic.el](../../../../tools/verify/verify-metamorphic.el) from the
 repository root or a complete build with the assets and optional engines
 needed by the documents. Use a fresh batch Emacs. The following examples
 assume the repository root and use paths relative to it.
 
 ```bash
-SKILLDIR="$PWD/.agents/skills/ox-w3ctr-verify/scripts"
+VERIFY="$PWD/tools/verify"
 DOC=doc/element-spec.org \
-  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+  "$EMACS" --batch -L . -L "$VERIFY" -l verify-metamorphic
 DOC=doc/element-spec.org OTHER_DOC=doc/lisp-export.org \
-  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+  "$EMACS" --batch -L . -L "$VERIFY" -l verify-metamorphic
 DRAFTS=../drafts \
-  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+  "$EMACS" --batch -L . -L "$VERIFY" -l verify-metamorphic
 ```
 
 `DOC` selects A and takes precedence over `DRAFTS`. Set `OTHER_DOC` to
@@ -64,13 +64,13 @@ validation. Equal bytes alone do not establish valid HTML.
 
 ## Independent HTML checks
 
-The [checker](../../../../doc/w3ctr-html-check.el) runs in Emacs with
+The [checker](../../../../tools/html/w3ctr-html-check.el) runs in Emacs with
 libxml support. From the repository root, check a saved UTF-8 document
 or run the standalone tests.
 
 ```sh
-emacs --batch -Q -l doc/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
-emacs --batch -Q -L doc -l w3ctr-html-check-tests -f ert-run-tests-batch-and-exit
+emacs --batch -Q -l tools/html/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
+emacs --batch -Q -L tools/html -l w3ctr-html-check-tests -f ert-run-tests-batch-and-exit
 ```
 
 The HTML parser supplies element attributes, including decoded entities.
@@ -91,9 +91,9 @@ fails on an empty corpus or a missing input file.
 
 ```bash
 cd <repo>
-SKILLDIR="$PWD/.agents/skills/ox-w3ctr-verify/scripts"
+VERIFY="$PWD/tools/verify"
 # NB: this wipes scratch/build, including the previous run's outputs; copy
-# anything you want to compare against (e.g. `cp scratch/build/*.txt /tmp/`).
+# anything you want to compare against (e.g. `cp scratch/build/*.txt scratch/`).
 rm -rf scratch/build && mkdir -p scratch/build/on
 cp ox-w3ctr.el scratch/build/on/; cp -r assets scratch/build/on/
 mkdir -p scratch/build/on/jstools; cp jstools/index.js jstools/package*.json scratch/build/on/jstools/
@@ -105,16 +105,16 @@ mkdir -p scratch/build/on/jstools; cp jstools/index.js jstools/package*.json scr
 
 DRAFTS=/path/to/drafts/ TARGET=2026-01-01-gv-history/index.org
 (cd scratch/build/on && DRAFTS="$DRAFTS" TARGET="$TARGET" OINFO=on \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-oinfo > ../oinfo-on.txt 2>/dev/null)
+   "$EMACS" --batch -L . -L "$VERIFY" -l verify-oinfo > ../oinfo-on.txt 2>/dev/null)
 (cd scratch/build/on && DRAFTS="$DRAFTS" OINFO=on \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-corpus > ../corpus-on.txt 2>/dev/null)
+   "$EMACS" --batch -L . -L "$VERIFY" -l verify-corpus > ../corpus-on.txt 2>/dev/null)
 grep '^RESULT' scratch/build/corpus-on.txt   # expect zero errors, duplicate IDs, unresolved links and nesting violations
 
 # Self-check on the checker: the same build twice must agree on norm=.
 (cd scratch/build/on && DRAFTS="$DRAFTS" OINFO=on \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-corpus > /tmp/corpus-on-2.txt 2>/dev/null)
+   "$EMACS" --batch -L . -L "$VERIFY" -l verify-corpus > ../corpus-on-2.txt 2>/dev/null)
 diff <(grep '^BATCH ' scratch/build/corpus-on.txt | awk '{print $2, $4}' | sort) \
-     <(grep '^BATCH ' /tmp/corpus-on-2.txt     | awk '{print $2, $4}' | sort)
+     <(grep '^BATCH ' scratch/build/corpus-on-2.txt     | awk '{print $2, $4}' | sort)
 
 # Compare norm= for historical corpus baselines. Use verify-metamorphic
 # to detect changes in generated IDs with timestamps disabled.
@@ -122,21 +122,21 @@ diff <(grep '^BATCH ' scratch/build/corpus-on.txt | awk '{print $2, $4}' | sort)
 # the micro benchmark (best of three runs per key; it compares the cache
 # against plist-get inside one build, so the shipped build is enough)
 (cd scratch/build/on && DRAFTS="$DRAFTS" OINFO=on \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l bench-oinfo)   # MICRO-REAL lines
+   "$EMACS" --batch -L . -L "$VERIFY" -l bench-oinfo)   # MICRO-REAL lines
 
 # one document to a file, for diffing the two builds
 (cd scratch/build/on && ORG="$DRAFTS$TARGET" OUT="$PWD/dump.html" \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l dump-export)
+   "$EMACS" --batch -L . -L "$VERIFY" -l dump-export)
 ```
 
-Run the recipe as written.  If something is missing, add it to this skill's
-`scripts/` — a wrapper written elsewhere drifts from the recipe, and the
+Run the recipe as written.  If something is missing, add it to
+`tools/verify/` — a wrapper written elsewhere drifts from the recipe, and the
 next run then has to rediscover what it did (2026-09: five such wrappers,
 three extra corpus passes, and a raw-hash baseline that could not work).
 
-Each script exports the corpus once per run, so the two above cost two passes,
-~10 s each.  Keep your edits together and run this once at the end rather than
-after every edit.
+Each invocation of `verify-corpus.el` exports the corpus once. The recipe
+runs it twice to check repeatability. `verify-oinfo.el` uses only the target
+document. Run the full recipe after the edits are complete.
 
 ```bash
 # Cache transparency — only when the change is to OINFO itself.  Build the
@@ -147,12 +147,12 @@ cp ox-w3ctr.el scratch/build/off/
 (cd scratch/build/off && "$EMACS" --batch -L . \
    --eval '(setq org-w3ctr-oinfo-enabled nil)' --eval '(byte-compile-file "ox-w3ctr.el")')
 (cd scratch/build/off && DRAFTS="$DRAFTS" OINFO=off \
-   "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-corpus > ../corpus-off.txt 2>/dev/null)
+   "$EMACS" --batch -L . -L "$VERIFY" -l verify-corpus > ../corpus-off.txt 2>/dev/null)
 diff <(grep '^BATCH ' scratch/build/corpus-on.txt  | awk '{print $2, $4}' | sort) \
      <(grep '^BATCH ' scratch/build/corpus-off.txt | awk '{print $2, $4}' | sort)   # must be empty
 ```
 
-`-L .` is the flavour build, `-L "$SKILLDIR"` the scripts (a Git Bash
+`-L .` is the flavour build, `-L "$VERIFY"` the scripts (a Git Bash
 path works — the shell converts it for the native Emacs).  Documents
 are only read.
 

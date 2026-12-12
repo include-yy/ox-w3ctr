@@ -8,15 +8,15 @@
 
 | 参考资料 | 生成与防漂移检查 |
 |---|---|
-| [选项兼容性对照表](doc/option-compatibility.md) | [gen-option-compatibility.el](doc/gen-option-compatibility.el) |
-| [外部依赖清单](doc/external-dependencies.md) | [gen-external-dependencies.el](doc/gen-external-dependencies.el) |
-| [INFO 读写契约](doc/info-contract.md) | [gen-info-contract.el](doc/gen-info-contract.el) |
+| [选项兼容性对照表](doc/option-compatibility.md) | [gen-option-compatibility.el](tools/doc/gen-option-compatibility.el) |
+| [外部依赖清单](doc/external-dependencies.md) | [gen-external-dependencies.el](tools/doc/gen-external-dependencies.el) |
+| [INFO 读写契约](doc/info-contract.md) | [gen-info-contract.el](tools/doc/gen-info-contract.el) |
 
 ### 1B：跨切面不变量与终版回归
 
-[Element Spec](doc/element-spec.org) · [自举检查](doc/check-element-spec.el) · [独立 HTML 结构检查](doc/w3ctr-html-check.el) · [检查器测试](doc/w3ctr-html-check-tests.el) · [语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md)
+[工具索引](tools/README.md) · [Element Spec](doc/element-spec.org) · [自举检查](tools/doc/check-element-spec.el) · [独立 HTML 结构检查](tools/html/w3ctr-html-check.el) · [检查器测试](tools/html/w3ctr-html-check-tests.el) · [语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md)
 
-[用户文档防漂移检查](doc/check-user-docs.el) · [检查器回归测试](doc/check-user-docs-tests.el)
+[用户文档防漂移检查](tools/doc/check-user-docs.el) · [文档检查器测试](tools/doc/check-user-docs-tests.el) · [OINFO 基准与 MathJax 工具测试](tools/verify/verify-tests.el)
 
 #### 0.4 冻结前全库审阅 `review`
 
@@ -207,9 +207,8 @@
 
 #### 终版回归 `test` `html`
 
-- [ ] **处理已知语料问题**。2022-10-19 的《在 emacs 里写 JS —— 对 JS 的简单介绍》第 35 行用 `@@html:` 插入 `<div>`，导出后嵌在 `<p>` 内。临时副本改用 `#+HTML:` 已通过单篇检查。原稿尚未修改，整库检查仍会返回非零退出码。
-- [ ] **运行本地检查**。执行 [静态检查](.agents/skills/ox-w3ctr-lint/SKILL.md)、源码与编译版 ERT、Element Spec 自举、用户文档与 HTML 检查器测试，以及 `jstools` 的 `npm test`。记录非预期失败、跳过项和环境警告。
-- [ ] **复核真实文稿**。按[语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md) 比较两轮导出的归一化哈希，在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。另跑[同进程蜕变测试](.agents/skills/ox-w3ctr-verify/scripts/verify-metamorphic.el)，保留原始 ID 逐字节比较。逐项解释差异。
+- [ ] **运行本地检查**。执行 [静态检查](tools/README.md#static-checks)、源码与编译版 ERT、Element Spec 自举、[工具测试](tools/README.md#tool-tests)，以及 `jstools` 的 `npm test`。记录非预期失败、跳过项和环境警告。
+- [ ] **复核真实文稿**。按[语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md) 比较两轮导出的归一化哈希，在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。另跑[同进程蜕变测试](tools/verify/verify-metamorphic.el)，保留原始 ID 逐字节比较。逐项解释差异。
 - [ ] **复核浏览器排版**。用含公式引用和方程标签的标题、短标题及图表或代码清单，检查客户端 MathJax 排版后的 DOM。核对目录链接、方程目标和正文跳转，并验证 `ALT_TITLE` 与短 caption 示例。
 
 ## Tier 2：文档

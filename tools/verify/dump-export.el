@@ -1,17 +1,15 @@
 ;;; dump-export.el --- Export one Org file to an HTML file  -*- lexical-binding: t; -*-
 ;;
-;; Usage: from a build directory of ox-w3ctr, with this skill's scripts
-;; directory on the load path:
+;; From the repository root (see tools/README.md for separate builds):
 ;;
-;;   SKILL=.agents/skills/ox-w3ctr-verify/scripts
-;;   ORG=/path/to/index.org OUT=/tmp/out.html emacs --batch -L . -L $SKILL \
-;;      -l dump-export
+;;   ORG=/path/to/index.org OUT=scratch/out.html \
+;;     emacs --batch -L . -L tools/verify -l dump-export
 ;;
 ;; Reads ORG (never writes it) and writes the exported document to OUT, with
 ;; the export timestamp and Org's random reference ids normalized — handy for
 ;; diffing two builds' output of the same document.  Without the second rule
 ;; three corpus documents differ between builds and between runs (see
-;; harness.md).  The ids are "org" plus four or more hex digits; in prose a
+;; tools/README.md).  The ids are "org" plus four or more hex digits; in prose a
 ;; word like "org-mode" cannot match, and any prose collision only affects a
 ;; diff, not the export.
 (setq enable-local-variables nil system-time-locale "C")

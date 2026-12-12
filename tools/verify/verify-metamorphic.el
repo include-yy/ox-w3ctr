@@ -4,7 +4,7 @@
 
 ;; Run in a fresh batch Emacs with the repository and this directory
 ;; on the load path.  Set DOC for one file, DOC and OTHER_DOC for a
-;; directed pair, or DRAFTS for a complete corpus.  See references/harness.md.
+;; directed pair, or DRAFTS for a complete corpus.  See tools/README.md.
 ;; All exports run in one process.  Compare the UTF-8 bytes as emitted.
 
 ;;; Code:
@@ -14,7 +14,7 @@
 (require 'env-md)
 
 (defconst w3m--output-root
-  (expand-file-name "../../../../scratch/build/metamorphic/"
+  (expand-file-name "../../scratch/build/metamorphic/"
                     (file-name-directory load-file-name))
   "Directory for pairs of differing exports.")
 

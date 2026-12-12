@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; Run with Emacs arguments
-;;   --batch -Q -l doc/w3ctr-html-check.el -f w3ctr-html-check-batch FILE...
+;;   --batch -Q -l tools/html/w3ctr-html-check.el -f w3ctr-html-check-batch FILE...
 ;; No Org, exporter functions, browser or external validator is needed.
 ;; Check W3CTR's explicit end tags and selected content models.  This is
 ;; not a general HTML conformance checker.  It never runs page scripts.

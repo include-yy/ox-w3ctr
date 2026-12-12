@@ -131,30 +131,33 @@ it globally affects other Org backends too.
 
 ## Check an export
 
+See the [tool index](tools/README.md) for documentation generators, static
+checks, corpus comparisons and tests for the tools themselves.
+
 From the repository root, use Emacs with libxml support to check a
 saved HTML file or to export and check the [element specification](doc/element-spec.org).
 
 ```sh
-emacs --batch -Q -l doc/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
-emacs --batch -L . -l doc/check-element-spec.el
+emacs --batch -Q -l tools/html/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
+emacs --batch -L . -l tools/doc/check-element-spec.el
 ```
 
-The [checker](doc/w3ctr-html-check.el) checks duplicate IDs, same-document
+The [checker](tools/html/w3ctr-html-check.el) checks duplicate IDs, same-document
 fragment links, explicit end tags and selected nesting rules. It reads
 the serialized HTML without running scripts. The second command writes
 `scratch/_demos/element-spec.html` after verifying the live examples.
 
 ## Check the user guides
 
-Run the [documentation checker](doc/check-user-docs.el) in a fresh
+Run the [documentation checker](tools/doc/check-user-docs.el) in a fresh
 Emacs process. It checks the INFO contract and option comparison first,
 then the names, option examples and marked defaults in this README,
 the [highlighting guide](doc/fontify.org), the [Lisp export guide](doc/lisp-export.org)
 and the [element specification](doc/element-spec.org).
 
 ```sh
-emacs --batch -L . -l doc/check-user-docs.el
-emacs --batch -L . -l doc/check-user-docs-tests.el -f ert-run-tests-batch-and-exit
+emacs --batch -L . -l tools/doc/check-user-docs.el
+emacs --batch -L . -l tools/doc/check-user-docs-tests.el -f ert-run-tests-batch-and-exit
 ```
 
 Use a trailing colon for switch names. Mark the name and the default

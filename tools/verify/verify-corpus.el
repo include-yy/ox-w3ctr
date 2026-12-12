@@ -2,10 +2,10 @@
 ;;
 ;;; Commentary:
 
-;; Usage: from a build directory of ox-w3ctr, with this skill's scripts
-;; directory on the load path (the full recipe is in references/harness.md):
+;; From the repository root (see tools/README.md for separate builds):
 ;;
-;;   Emacs arguments: --batch -L . -L .agents/skills/ox-w3ctr-verify/scripts -l verify-corpus
+;;   DRAFTS=/path/to/drafts/ \
+;;     emacs --batch -L . -L tools/verify -l verify-corpus
 ;;
 ;; Set DRAFTS to a directory of trusted Org documents.  Export uses the
 ;; same Org settings as verify-oinfo.el.
@@ -22,7 +22,7 @@
 (require 'seq)
 (require 'env-md)
 (require 'w3ctr-html-check
-         (expand-file-name "../../../../doc/w3ctr-html-check.el"
+         (expand-file-name "../html/w3ctr-html-check.el"
                            (file-name-directory load-file-name)))
 
 (defvar vc-html-only nil

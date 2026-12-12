@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; From the repository root, start Emacs with libxml support and pass
-;;   --batch -L . -l doc/check-element-spec.el
+;;   --batch -L . -l tools/doc/check-element-spec.el
 ;; The checked HTML goes to scratch/_demos/element-spec.html.
 ;; This checks coverage and structure.  Run ERT for behavior and errors.
 
@@ -13,7 +13,8 @@
 (require 'dom)
 (require 'seq)
 (require 'w3ctr-html-check
-         (expand-file-name "w3ctr-html-check.el" (file-name-directory load-file-name)))
+         (expand-file-name "../html/w3ctr-html-check.el"
+                           (file-name-directory load-file-name)))
 (require 'ox-w3ctr)
 (load "ox-w3ctr-tests.el" nil t)
 

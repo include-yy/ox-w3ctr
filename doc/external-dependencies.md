@@ -10,11 +10,11 @@ To check a change, start with the [Org interfaces](#org-interfaces) and the
 Run from the repository root in a fresh Emacs process.
 
 ```sh
-emacs --batch -L . -l doc/gen-external-dependencies.el
-emacs --batch -L . -l doc/gen-external-dependencies.el -- --check
+emacs --batch -L . -l tools/doc/gen-external-dependencies.el
+emacs --batch -L . -l tools/doc/gen-external-dependencies.el -- --check
 ```
 
-The [generator](gen-external-dependencies.el) loads the source with
+The [generator](../tools/doc/gen-external-dependencies.el) loads the source with
 `org-export-backends` set to nil. It reads unexpanded forms with the package's
 symbol shorthands, distinguishes function and variable references, and
 checks unclassified Org symbols against a second pass over raw tokens.

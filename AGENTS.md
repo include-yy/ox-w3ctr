@@ -14,6 +14,7 @@ style.  Requires Emacs 31.
 - `assets/`           — CSS / SVG / JS
 - `jstools/`          — Node.js RPC helper: MathJax (math) and Shiki
                         (code highlighting)
+- `tools/`            — project scripts and their tests (see [tool index](tools/README.md))
 - `doc/`              — `design-notes.md` (rationale and measured facts)
                         and `fontify.org` (fontify pipeline)
 - `TODO.md`           — roadmap backlog (`Roadmap` and `Tasks`, in Chinese)

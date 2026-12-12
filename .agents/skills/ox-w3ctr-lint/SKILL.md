@@ -22,17 +22,17 @@ cannot.  Run them on any change, before the heavier corpus verification
 ## Workflow
 
 ```bash
-emacs --batch -L . -l scripts/strict-compile.el
-emacs --batch -L . -l scripts/checkdoc.el
-emacs --batch -Q  -l scripts/section-deps.el -- ox-w3ctr.el
-emacs --batch -L . -l scripts/indent-check.el ox-w3ctr.el
-emacs --batch -L . -l scripts/indent-check.el ox-w3ctr-tests.el
-emacs --batch -Q  -l scripts/pure-scan.el        # no VIOLATION line
-emacs --batch -Q  -l scripts/scan-ftype.el
-emacs --batch -Q  -l scripts/scan-nonascii.el    # NON-ASCII-OK
+emacs --batch -L . -l tools/lint/strict-compile.el
+emacs --batch -L . -l tools/lint/checkdoc.el
+emacs --batch -Q  -l tools/lint/section-deps.el -- ox-w3ctr.el
+emacs --batch -L . -l tools/lint/indent-check.el ox-w3ctr.el
+emacs --batch -L . -l tools/lint/indent-check.el ox-w3ctr-tests.el
+emacs --batch -Q  -l tools/lint/pure-scan.el        # no VIOLATION line
+emacs --batch -Q  -l tools/lint/scan-ftype.el
+emacs --batch -Q  -l tools/lint/scan-nonascii.el    # NON-ASCII-OK
 ```
 
-Paths are relative to this skill directory (`.agents/skills/ox-w3ctr-lint/`).
+Run these commands from the repository root. See the [tool index](../../../tools/README.md).
 
 The section check identifies each `;;;;` section by its enclosing `;;;`
 part and title. A definition directly under a part belongs to that part.
