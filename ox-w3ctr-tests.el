@@ -6469,6 +6469,11 @@ Handle the named, hex and rgba() colours used by the shipped backgrounds."
     ;; `org-w3ctr-fontify-faces'.
     ($l (sort (mapcar #'car palette) #'string<)
         (sort (delete-dups (mapcar #'cdr faces)) #'string<))
+    ;; Numeric literals must stand apart from variables and constants.
+    (dolist (theme '(:light :dark))
+      (let ((number (plist-get (cdr (assoc "n" palette)) theme)))
+        (dolist (slug '("v" "o"))
+          (should-not (equal number (plist-get (cdr (assoc slug palette)) theme))))))
     ;; Contrast: every colour reaches the WCAG AA ratio 4.5 on every
     ;; background code is drawn on in that theme (light: the page, the
     ;; `pre > code' tint and that tint inside an `.example' box;

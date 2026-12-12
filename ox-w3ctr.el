@@ -558,7 +558,7 @@ built-in `js-json-mode'."
     ("pp" :light "#8a4600" :dark "#f0883e")
     ("rc" :light "#116329" :dark "#56d364")
     ("rb" :light "#7d4e00" :dark "#e3b341")
-    ("n" :light "#0550ae" :dark "#79c0ff")
+    ("n" :light "#11663f" :dark "#78dda7")
     ("op" :light "#a0361c" :dark "#ff9b80"))
   "Colours and styles to generate for code highlighting.
 

@@ -1299,7 +1299,7 @@
   --tok-pp: light-dark(#8a4600, #f0883e);
   --tok-rc: light-dark(#116329, #56d364);
   --tok-rb: light-dark(#7d4e00, #e3b341);
-  --tok-n: light-dark(#0550ae, #79c0ff);
+  --tok-n: light-dark(#11663f, #78dda7);
   --tok-op: light-dark(#a0361c, #ff9b80);
 }
 .tok-h { color: var(--tok-h); }
