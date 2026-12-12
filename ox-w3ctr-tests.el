@@ -133,6 +133,142 @@ mismatch, and removes the advice in either case."
         '(org-w3ctr-error "Bad value: foo (42)"))
   ($e!l (signal '(t-error 1)) '(t-error 1)))
 
+;;; User Configuration Variables.
+
+;;;; Special Block
+
+(ert-deftest t--custom-element-name-p ()
+  "Tests for `org-w3ctr--custom-element-name-p'."
+  (dolist (s '("my-card" "x-" "a-b-c" "a1-b.c_d"))
+    ($q (t--custom-element-name-p s) t))
+  (let ((case-fold-search t))
+    (dolist (s '("card" "-card" "1-card" "My-card" "MY-CARD" "my card" ""
+                 "a-b\n" "é-card"
+                 "annotation-xml" "color-profile" "font-face"
+                 "font-face-src" "font-face-uri" "font-face-format"
+                 "font-face-name" "missing-glyph"))
+      ($n (t--custom-element-name-p s)))))
+
+(ert-deftest t-special-block-alist ()
+  "Tests for `:html-special-block-alist'."
+  (t-check-element-values
+   #'t-special-block
+   '(;; listed custom element: the element itself, no class added
+     ("#+begin_my-card\nhello\n#+end_my-card"
+      "<my-card>\n<p>hello</p>\n</my-card>")
+     ("#+begin_my-card\n#+end_my-card" "<my-card></my-card>")
+     ;; attributes as for other elements
+     ("#+name: nm\n#+attr__: [x]\n#+begin_my-card\nhello\n#+end_my-card"
+      "<my-card id=\"nm\" class=\"x\">\n<p>hello</p>\n</my-card>")
+     ;; unlisted types are unaffected
+     ("#+begin_foo-bar\nhello\n#+end_foo-bar"
+      "<div class=\"foo-bar\">\n<p>hello</p>\n</div>"))
+   nil (list :html-special-block-alist '(("my-card"))))
+  ;; :handler: arbitrary name (no hyphen), receives attrs/contents/params/info.
+  (let* ((seen nil)
+         (handler (lambda (attrs contents params _info)
+                    (setq seen (list attrs params))
+                    (format "<details%s><summary>%s</summary>\n%s</details>"
+                            attrs (or params "Spoiler") contents)))
+         (alist `(("spoiler" :handler ,handler)
+                  ("note" :handler ,(lambda (_a c _p _i)
+                                      (concat "<aside>" c "</aside>"))))))
+    ($s (string-search
+         "<details id=\"sp\"><summary>Answer</summary>\n<p>hidden</p>\n</details>"
+         (org-export-string-as
+          "#+name: sp\n#+begin_spoiler Answer\nhidden\n#+end_spoiler"
+          'w3ctr t (list :html-special-block-alist alist))))
+    ($l seen '(" id=\"sp\"" "Answer"))
+    ;; A handler may override a built-in block type.
+    ($s (string-search
+         "<aside><p>hi</p>\n</aside>"
+         (org-export-string-as
+          "#+begin_note\nhi\n#+end_note"
+          'w3ctr t (list :html-special-block-alist alist)))))
+  ;; The handler owns its HTML and receives the original parameters.
+  (let ((opts (list :html-special-block-alist
+                    (list (list "note" :handler
+                                (lambda (_attrs _contents params _info)
+                                  (concat "handler got " params)))))))
+    ($s (string-search "handler got :self-link t"
+                       (org-export-string-as "#+begin_note :self-link t\n#+end_note"
+                                             'w3ctr t opts))))
+  ;; The template precedes the link, and a transform replaces only the body.
+  (let* ((opts (list :html-special-block-alist
+                     (list (list "my-card" :template "<template></template>"
+                                 :transform (lambda (&rest _) "body")))))
+         (out (org-export-string-as
+               "#+name: c\n#+begin_my-card :self-link t\n#+end_my-card"
+               'w3ctr t opts)))
+    ($s (string-search
+         ($c "<my-card id=\"c\">\n<template></template>\n"
+             "<a class=\"self-link\" href=\"#c\" aria-label=\"my-card block\"></a>\n"
+             "body</my-card>") out)))
+  ;; Plist :handler supports non-hyphenated names and on-demand <head> assets.
+  (let* ((alist `(("callout"
+                   :handler ,(lambda (attrs c params _i)
+                               (format "<aside%s data-kind=\"%s\">%s</aside>"
+                                       attrs (or params "info") c))
+                   :css ("base.css" "callout.css")
+                   :src "callout.js")))
+         (out (org-export-string-as
+               "#+begin_callout tip\nhi\n#+end_callout" 'w3ctr nil
+               (list :html-special-block-alist alist))))
+    ($s (< (string-search "href=\"base.css\"" out)
+           (string-search "href=\"callout.css\"" out)
+           (string-search "src=\"callout.js\"" out)
+           (string-search "</head>" out)
+           (string-search "<aside data-kind=\"tip\"><p>hi</p>\n</aside>" out))))
+  ;; Handler returning non-string signals `org-w3ctr-error'.
+  ($e!l (org-export-string-as
+         "#+begin_spoiler\nx\n#+end_spoiler" 'w3ctr t
+         (list :html-special-block-alist
+               `(("spoiler" :handler ,(lambda (_a _c _p _i) 123)))))
+        '(org-w3ctr-error
+          "Special block handler for spoiler must return a string, got 123"))
+  ;; a plist entry that is not a valid custom element name signals
+  ($e!l (org-export-string-as
+         "#+begin_card\nx\n#+end_card" 'w3ctr t
+         (list :html-special-block-alist '(("card"))))
+        '(org-w3ctr-error "Invalid custom element name: card"))
+  ($e!l (org-export-string-as
+         "#+begin_My-Card\nx\n#+end_My-Card" 'w3ctr t
+         (list :html-special-block-alist '(("My-Card"))))
+        '(org-w3ctr-error "Invalid custom element name: My-Card"))
+  ;; Malformed registry entries signal during export (even when no
+  ;; special block is used on a full export, via the <head> scan).
+  ($e!l (org-export-string-as
+         "#+begin_x-old\nhi\n#+end_x-old" 'w3ctr t
+         '(:html-special-block-alist ("x-old")))
+        '(org-w3ctr-error
+          "Malformed special block registry entry: \"x-old\""))
+  ($e!l (org-export-string-as "hello" 'w3ctr nil
+                              '(:html-special-block-alist (42)))
+        '(org-w3ctr-error "Malformed special block registry entry: 42")))
+
+;;;; Headline
+
+(ert-deftest t--headline-container-tag-p ()
+  "Tests for `org-w3ctr--headline-container-tag-p'."
+  (require 'cus-edit)
+  (let ((safe (get 't-container-element 'safe-local-variable))
+        (widget (widget-convert (custom-variable-type 't-container-element))))
+    ;; Nil requests the div fallback and is not itself a tag.
+    ($n (t--headline-container-tag-p nil))
+    ($s (funcall safe nil))
+    ($s (widget-apply widget :match nil))
+    (dolist (case-fold-search '(nil t))
+      (dolist (tag '("section" "article" "aside" "nav" "div" "DIV" "Nav"
+                     "x-card" "a-b.c_d"))
+        ($q (t--headline-container-tag-p tag) t)
+        ($s (funcall safe tag))
+        ($s (widget-apply widget :match tag)))
+      (dolist (tag '("img" "BR" "main" "p" "span" "h3" "script" "table"
+                     "unknown" "font-face" "My-card" "" " div" "1bad" div 42))
+        ($n (t--headline-container-tag-p tag))
+        ($n (funcall safe tag))
+        ($n (widget-apply widget :match tag))))))
+
 ;;; Basic utilities
 
 ;;;; OINFO helpers
@@ -3029,18 +3165,6 @@ int a = 1;</code></p>\n</details>")
      ("#+name: f1\n#+begin_foo\nhello\n#+end_foo"
       "<div id=\"f1\" class=\"foo\">\n<p>hello</p>\n</div>"))))
 
-(ert-deftest t--custom-element-name-p ()
-  "Tests for `org-w3ctr--custom-element-name-p'."
-  (dolist (s '("my-card" "x-" "a-b-c" "a1-b.c_d"))
-    ($q (t--custom-element-name-p s) t))
-  (let ((case-fold-search t))
-    (dolist (s '("card" "-card" "1-card" "My-card" "MY-CARD" "my card" ""
-                 "a-b\n" "é-card"
-                 "annotation-xml" "color-profile" "font-face"
-                 "font-face-src" "font-face-uri" "font-face-format"
-                 "font-face-name" "missing-glyph"))
-      ($n (t--custom-element-name-p s)))))
-
 (ert-deftest t--special-block-validate-entry ()
   "Tests for `org-w3ctr--special-block-validate-entry'."
   ($l (t--special-block-validate-entry '("x-demo" :custom 1)) "x-demo")
@@ -3209,103 +3333,6 @@ int a = 1;</code></p>\n</details>")
            (funcall mk "my-card") "<p>hi</p>\n" info
            `("my-card" :transform ,(lambda (_c _p _i) 42)))
           '(org-w3ctr-error ":transform for my-card must return a string, got 42"))))
-
-(ert-deftest t-special-block-alist ()
-  "Tests for `:html-special-block-alist'."
-  (t-check-element-values
-   #'t-special-block
-   '(;; listed custom element: the element itself, no class added
-     ("#+begin_my-card\nhello\n#+end_my-card"
-      "<my-card>\n<p>hello</p>\n</my-card>")
-     ("#+begin_my-card\n#+end_my-card" "<my-card></my-card>")
-     ;; attributes as for other elements
-     ("#+name: nm\n#+attr__: [x]\n#+begin_my-card\nhello\n#+end_my-card"
-      "<my-card id=\"nm\" class=\"x\">\n<p>hello</p>\n</my-card>")
-     ;; unlisted types are unaffected
-     ("#+begin_foo-bar\nhello\n#+end_foo-bar"
-      "<div class=\"foo-bar\">\n<p>hello</p>\n</div>"))
-   nil (list :html-special-block-alist '(("my-card"))))
-  ;; :handler: arbitrary name (no hyphen), receives attrs/contents/params/info.
-  (let* ((seen nil)
-         (handler (lambda (attrs contents params _info)
-                    (setq seen (list attrs params))
-                    (format "<details%s><summary>%s</summary>\n%s</details>"
-                            attrs (or params "Spoiler") contents)))
-         (alist `(("spoiler" :handler ,handler)
-                  ("note" :handler ,(lambda (_a c _p _i)
-                                      (concat "<aside>" c "</aside>"))))))
-    ($s (string-search
-         "<details id=\"sp\"><summary>Answer</summary>\n<p>hidden</p>\n</details>"
-         (org-export-string-as
-          "#+name: sp\n#+begin_spoiler Answer\nhidden\n#+end_spoiler"
-          'w3ctr t (list :html-special-block-alist alist))))
-    ($l seen '(" id=\"sp\"" "Answer"))
-    ;; A handler may override a built-in block type.
-    ($s (string-search
-         "<aside><p>hi</p>\n</aside>"
-         (org-export-string-as
-          "#+begin_note\nhi\n#+end_note"
-          'w3ctr t (list :html-special-block-alist alist)))))
-  ;; The handler owns its HTML and receives the original parameters.
-  (let ((opts (list :html-special-block-alist
-                    (list (list "note" :handler
-                                (lambda (_attrs _contents params _info)
-                                  (concat "handler got " params)))))))
-    ($s (string-search "handler got :self-link t"
-                       (org-export-string-as "#+begin_note :self-link t\n#+end_note"
-                                             'w3ctr t opts))))
-  ;; The template precedes the link, and a transform replaces only the body.
-  (let* ((opts (list :html-special-block-alist
-                     (list (list "my-card" :template "<template></template>"
-                                 :transform (lambda (&rest _) "body")))))
-         (out (org-export-string-as
-               "#+name: c\n#+begin_my-card :self-link t\n#+end_my-card"
-               'w3ctr t opts)))
-    ($s (string-search
-         ($c "<my-card id=\"c\">\n<template></template>\n"
-             "<a class=\"self-link\" href=\"#c\" aria-label=\"my-card block\"></a>\n"
-             "body</my-card>") out)))
-  ;; Plist :handler supports non-hyphenated names and on-demand <head> assets.
-  (let* ((alist `(("callout"
-                   :handler ,(lambda (attrs c params _i)
-                               (format "<aside%s data-kind=\"%s\">%s</aside>"
-                                       attrs (or params "info") c))
-                   :css ("base.css" "callout.css")
-                   :src "callout.js")))
-         (out (org-export-string-as
-               "#+begin_callout tip\nhi\n#+end_callout" 'w3ctr nil
-               (list :html-special-block-alist alist))))
-    ($s (< (string-search "href=\"base.css\"" out)
-           (string-search "href=\"callout.css\"" out)
-           (string-search "src=\"callout.js\"" out)
-           (string-search "</head>" out)
-           (string-search "<aside data-kind=\"tip\"><p>hi</p>\n</aside>" out))))
-  ;; Handler returning non-string signals `org-w3ctr-error'.
-  ($e!l (org-export-string-as
-         "#+begin_spoiler\nx\n#+end_spoiler" 'w3ctr t
-         (list :html-special-block-alist
-               `(("spoiler" :handler ,(lambda (_a _c _p _i) 123)))))
-        '(org-w3ctr-error
-          "Special block handler for spoiler must return a string, got 123"))
-  ;; a plist entry that is not a valid custom element name signals
-  ($e!l (org-export-string-as
-         "#+begin_card\nx\n#+end_card" 'w3ctr t
-         (list :html-special-block-alist '(("card"))))
-        '(org-w3ctr-error "Invalid custom element name: card"))
-  ($e!l (org-export-string-as
-         "#+begin_My-Card\nx\n#+end_My-Card" 'w3ctr t
-         (list :html-special-block-alist '(("My-Card"))))
-        '(org-w3ctr-error "Invalid custom element name: My-Card"))
-  ;; Malformed registry entries signal during export (even when no
-  ;; special block is used on a full export, via the <head> scan).
-  ($e!l (org-export-string-as
-         "#+begin_x-old\nhi\n#+end_x-old" 'w3ctr t
-         '(:html-special-block-alist ("x-old")))
-        '(org-w3ctr-error
-          "Malformed special block registry entry: \"x-old\""))
-  ($e!l (org-export-string-as "hello" 'w3ctr nil
-                              '(:html-special-block-alist (42)))
-        '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
 (ert-deftest t-special-block ()
   "Tests for `org-w3ctr-special-block'."
@@ -11034,6 +11061,27 @@ using `signal' for WINNER when the dispatcher signals an error."
              'headline)))
     ($e! (t--headline-container hl '(:html-container "section"))
          'org-w3ctr-error)))
+
+(ert-deftest t--headline-container-export ()
+  "Apply the same container rules to options and headline properties."
+  (cl-flet ((render (tag via)
+              (org-export-string-as
+               ($c "Intro.\n\n* Title\n:PROPERTIES:\n:CUSTOM_ID: h\n"
+                   (when (eq via 'property) (format ":HTML_CONTAINER: %s\n" tag))
+                   ":END:\nBody.\n")
+               'w3ctr t (list :with-toc nil :section-numbers nil
+                              :html-container (if (eq via 'option) tag "section")))))
+    (dolist (tag '("section" "article" "aside" "nav" "div" "DIV" "x-card" "a-b.c_d"))
+      (let ((html (render tag 'option)))
+        ($l html (render tag 'property))
+        ($s (string-search (format "<%s id=\"h\">" tag) html))
+        ($s (string-search (format "</%s>" tag) html))))
+    (dolist (bad '("img" "BR" "p" "span" "h3" "main" "script" "table"
+                   "unknown" "font-face" "My-card"))
+      (dolist (via '(property option))
+        (let ((err ($e! (render bad via) 'org-w3ctr-error)))
+          ($s (string-search bad (cadr err)))
+          ($s (string-search "line 3" (cadr err))))))))
 
 (ert-deftest t--headline-self-link ()
   "Tests for `org-w3ctr--headline-self-link'."

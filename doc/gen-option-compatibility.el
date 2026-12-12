@@ -51,7 +51,7 @@
     (:html-headline-format-function hook "Format the bare title, including TODO, priority and tags. See the HTML formatter migration below.")
     (:html-toplevel-hlevel checked "Integer from 2 through 6. Checked by headline and TOC builders.")
     (:html-honor-ox-headline-levels caller "Also apply Org's headline depth cutoff. Levels beyond h6 always become list items.")
-    (:html-container checked "Validate the tag name. Per-heading HTML_CONTAINER properties still work. The file keyword is absent.")
+    (:html-container checked "Accept section, article, aside, nav, div or an ASCII custom element name. Nil selects div. A per-heading HTML_CONTAINER property overrides the option.")
     (:html-self-link-headlines flag "On by default in W3CTR and off by default in HTML. Nil removes heading self-links while preserving IDs and TOC links.")
     (:html-heading-format-function hook "Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO.")
     (:html-viewport checked "Validate the list, entry shape, keys and values before building the viewport meta tag.")

@@ -357,6 +357,39 @@ See `org-w3ctr-checkbox-types' for details."
   :safe (lambda (v) (memq v '(unicode ascii html))))
 
 ;;;; Special Block
+;; See https://html.spec.whatwg.org/#valid-custom-element-name
+(defconst t--custom-element-name-regexp
+  (rx string-start
+      (any "a-z")
+      (* (any "a-z0-9._"))
+      "-"
+      (* (any "a-z0-9._-"))
+      string-end)
+  "Regexp matching the ASCII subset of valid custom element names.
+Match it with `org-w3ctr--custom-element-name-p', which turns off
+case folding and excludes `org-w3ctr--custom-element-reserved-regexp'.")
+
+(defconst t--custom-element-reserved-regexp
+  (rx string-start
+      (or "annotation-xml" "color-profile"
+          "font-face" "font-face-src" "font-face-uri"
+          "font-face-format" "font-face-name"
+          "missing-glyph")
+      string-end)
+  "Regexp matching the eight WHATWG reserved custom element names.
+Match with `case-fold-search' bound to nil.")
+
+(defun t--custom-element-name-p (name)
+  "Return t if string NAME is a valid custom element name.
+Follows the ASCII subset of the WHATWG valid custom element name
+rule and rejects the eight reserved SVG/MathML names."
+  (declare (ftype (function (string) boolean))
+           (pure t) (important-return-value t))
+  (let ((case-fold-search nil))
+    (and (string-match-p t--custom-element-name-regexp name)
+         (not (string-match-p t--custom-element-reserved-regexp name))
+         t)))
+
 (defcustom t-special-block-alist nil
   "Alist of special block handlers and custom element definitions.
 
@@ -1096,18 +1129,33 @@ exported as list items."
   :type 'boolean
   :safe #'booleanp)
 
-(defcustom t-container-element "section"
-  "The HTML tag name for the element that contains a headline.
+;; Sectioning elements and the generic flow container can wrap both
+;; a heading and its body.  The inner template already supplies <main>.
+(defun t--headline-container-tag-p (tag)
+  "Return t if TAG can wrap a normal heading and its contents.
+Match built-in names case-insensitively.  Custom elements follow
+the same naming rules as special blocks."
+  (declare (ftype (function (t) boolean))
+           (side-effect-free t) (important-return-value t))
+  (and (stringp tag)
+       (or (member (downcase tag) '("section" "article" "aside" "nav" "div"))
+           (t--custom-element-name-p tag))
+       t))
 
-Common values are \"section\" or \"div\".  If nil, \"div\" is used.
-Other invalid HTML element names signal `org-w3ctr-error' during
-export."
+(defcustom t-container-element "section"
+  "HTML element enclosing each normal heading and its contents.
+
+Use \"section\" (the default), \"article\", \"aside\", \"nav\" or \"div\" in
+any letter case.  A custom element such as \"x-card\" must follow the
+ASCII naming rules of `org-w3ctr--custom-element-name-p'.  Nil selects
+\"div\".  A headline's HTML_CONTAINER property overrides this option.
+An unsupported tag signals `org-w3ctr-error' on export."
   :group 'org-export-w3ctr
-  :type '(choice string (const nil))
-  :safe (lambda (v)
-          (or (null v)
-              (and (stringp v)
-                   (string-match-p "\\`[a-zA-Z][a-zA-Z0-9-]*\\'" v)))))
+  :type '(choice (const :tag "Use div" nil)
+                 (restricted-sexp
+                  :tag "Container tag" :value "section"
+                  :match-alternatives (t--headline-container-tag-p)))
+  :safe (lambda (v) (or (null v) (t--headline-container-tag-p v))))
 
 (defcustom t-self-link-headlines t
   "Whether to include a self-link anchor in each normal heading.
@@ -3276,39 +3324,6 @@ A `:self-link t' parameter prepends a link to the block."
     (format "<%s%s>%s</%s>" tag
             (t--format-ir-attrs attrs special-block info t)
             (t--prepend-newline (concat link contents)) tag)))
-
-;; See https://html.spec.whatwg.org/#valid-custom-element-name
-(defconst t--custom-element-name-regexp
-  (rx string-start
-      (any "a-z")
-      (* (any "a-z0-9._"))
-      "-"
-      (* (any "a-z0-9._-"))
-      string-end)
-  "Regexp matching the ASCII subset of valid custom element names.
-Match it with `org-w3ctr--custom-element-name-p', which turns off
-case folding and excludes `org-w3ctr--custom-element-reserved-regexp'.")
-
-(defconst t--custom-element-reserved-regexp
-  (rx string-start
-      (or "annotation-xml" "color-profile"
-          "font-face" "font-face-src" "font-face-uri"
-          "font-face-format" "font-face-name"
-          "missing-glyph")
-      string-end)
-  "Regexp matching the eight WHATWG reserved custom element names.
-Match with `case-fold-search' bound to nil.")
-
-(defun t--custom-element-name-p (name)
-  "Return t if string NAME is a valid custom element name.
-Follows the ASCII subset of the WHATWG valid custom element name
-rule and rejects the eight reserved SVG/MathML names."
-  (declare (ftype (function (string) boolean))
-           (pure t) (important-return-value t))
-  (let ((case-fold-search nil))
-    (and (string-match-p t--custom-element-name-regexp name)
-         (not (string-match-p t--custom-element-reserved-regexp name))
-         t)))
 
 (defun t--special-block-validate-entry (entry)
   "Validate special block ENTRY and return its name.
@@ -8258,16 +8273,18 @@ the headline text is wrapped in a `<span>' with that class."
 HEADLINE is the headline element, INFO the export plist.  Return
 HEADLINE's `:HTML_CONTAINER:' property when set, else the
 `:html-container' option from INFO, else \"div\".  Signal
-`org-w3ctr-error' when the tag name is not a valid HTML element
-name."
+`org-w3ctr-error' for a tag that `org-w3ctr-container-element'
+does not support."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let ((tag (or (org-element-property :HTML_CONTAINER headline)
                  (t--pget info :html-container)
                  "div")))
-    (unless (and (stringp tag)
-                 (string-match-p "\\`[a-zA-Z][a-zA-Z0-9-]*\\'" tag))
-      (t-error "Invalid HTML container tag: %S" tag))
+    (unless (t--headline-container-tag-p tag)
+      (let ((line (t--node-line-number
+                   headline (org-element-property :begin headline))))
+        (t-error "Invalid HTML container tag: %S%s" tag
+                 (if line (format " at line %d" line) ""))))
     tag))
 
 (defun t--headline-self-link (id info)

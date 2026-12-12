@@ -19,7 +19,7 @@ questions at the end do not change the interface.
 | `#+OPTIONS: html-inline-images:nil` | Keep the switch to export matching images as ordinary links. Standalone images no longer produce figures. |
 | `#+OPTIONS: html-self-link-headlines:nil` | Use this to match HTML's default. W3CTR enables heading self-links by default. Section IDs and TOC links remain intact. |
 | `#+OPTIONS: html-indent:t` | This switch has no W3CTR binding. Set `:html-indent t` in the export plist or configure `org-w3ctr-indent`. |
-| `#+HTML_CONTAINER: main` | Set `org-w3ctr-container-element` or `:html-container`. A heading's `HTML_CONTAINER` property still overrides it. |
+| `#+HTML_CONTAINER: main` | W3CTR already wraps the body in `main`. Omit the file keyword. Set `org-w3ctr-container-element` or `:html-container` for normal headings, or use the `HTML_CONTAINER` property on one heading. |
 | `#+OPTIONS: html-preamble:t html-postamble:auto` | Keep `html-preamble:t`. Replace `auto` with `t` to allow the configured postamble or `nil` to hide it. |
 | `#+HTML_PREAMBLE:` or `#+HTML_POSTAMBLE:` | Neither keyword is registered. Supply an INFO function in Lisp. The default preamble contains metadata and the postamble contains the back-to-top link. |
 | `#+AUTHOR: *Alice*` | The author is plain text. Repeated AUTHOR lines join with spaces. HTML inherits Org's secondary-string parser. |
@@ -195,7 +195,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-headline-format-function`](info-contract.md#L61) | — | `org-w3ctr-headline-format-function` → `org-w3ctr-headline-default-format-function` | required hook | Format the bare title, including TODO, priority and tags. See the HTML formatter migration below. |
 | [`:html-toplevel-hlevel`](info-contract.md#L62) | — | `org-w3ctr-toplevel-hlevel` → `2` | checked | Integer from 2 through 6. Checked by headline and TOC builders. |
 | [`:html-honor-ox-headline-levels`](info-contract.md#L63) | — | `org-w3ctr-honor-ox-headline-levels` → `nil` | caller | Also apply Org's headline depth cutoff. Levels beyond h6 always become list items. |
-| [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Validate the tag name. Per-heading HTML_CONTAINER properties still work. The file keyword is absent. |
+| [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Accept section, article, aside, nav, div or an ASCII custom element name. Nil selects div. A per-heading HTML_CONTAINER property overrides the option. |
 | [`:html-self-link-headlines`](info-contract.md#L65) | `html-self-link-headlines:` | `org-w3ctr-self-link-headlines` → `t` | flag | On by default in W3CTR and off by default in HTML. Nil removes heading self-links while preserving IDs and TOC links. |
 | [`:html-heading-format-function`](info-contract.md#L66) | — | `org-w3ctr-heading-format-function` → `org-w3ctr-heading-default-format-function` | required hook | Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO. |
 | [`:html-viewport`](info-contract.md#L67) | — | `org-w3ctr-viewport` | checked | Validate the list, entry shape, keys and values before building the viewport meta tag. |

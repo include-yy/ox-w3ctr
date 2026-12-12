@@ -701,7 +701,11 @@ A date without a clock is [2026-12-13 Sun].
   =NAME=, then the Org ID prefixed with =ID-=.  Otherwise generate a target.
 - Output :: Omit footnote section headings.  A normal heading goes
   inside the container selected by =HTML_CONTAINER= or =:html-container=
-  (default =section=).  The container owns the ID.  Put its heading
+  (default =section=).  The property takes precedence.  A nil option
+  selects =div=.  Accept =section=, =article=, =aside=, =nav= and =div=
+  case-insensitively, plus the same ASCII custom element names as
+  [[#el-special-block][special blocks]] without a handler.  The inner template already supplies
+  =main=.  The container owns the ID.  Put its heading
   before its contents.  =HTML_CONTAINER_CLASS= and =HTML_HEADLINE_CLASS=
   style the two elements independently.  The default heading includes
   its number when numbered and a self-link when
