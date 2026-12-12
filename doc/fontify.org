@@ -93,8 +93,13 @@ The method is chosen, from the most specific:
 2. per file, with =fontify:= on the =#+OPTIONS:= line;
 3. globally, with =org-w3ctr-fontify-method= (default =font-lock=).
 
-An unknown engine name is an error, reported with the block's line
-when it comes from the block.
+Engine names must be distinct, registered symbols.  Booleans and
+keywords cannot name engines.  A bare =nil= disables highlighting.
+An unknown or repeated name is an error, reported with the block's
+line when it comes from the block.
+
+A numbered block (=-n= or =+n=) signals =org-w3ctr-error= if dispatch
+reaches =client=.  An earlier engine can still handle the block.
 
 * Languages
 

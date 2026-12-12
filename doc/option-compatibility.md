@@ -17,6 +17,11 @@ Remove any setting of `org-w3ctr-coding-system`. The W3CTR commands
 now use UTF-8 with LF line endings for both HTML files and export
 buffers. The source buffer keeps its own coding system.
 
+For extensionless HTML, set `org-w3ctr-extension` to `""` or pass
+`:html-extension ""`. A nil override uses the configured extension for
+both the output file and links to other Org files. The file export
+command stops if the final output path names the source file.
+
 The W3CTR commands no longer override Org's Babel setting. Remove
 `org-w3ctr-use-babel` from your configuration. To keep the former
 behavior for a synchronous export, use
@@ -185,7 +190,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-fontify-run-mode-hooks`](info-contract.md#L38) | — | `org-w3ctr-fontify-run-mode-hooks` → `nil` | caller | Boolean for major-mode initialization. |
 | [`:html-fontify-reuse-buffer`](info-contract.md#L39) | — | `org-w3ctr-fontify-reuse-buffer` → `nil` | caller | Boolean for reuse of highlighting buffers. |
 | [`:html-fontify-shiki-timeout`](info-contract.md#L40) | — | `org-w3ctr-fontify-shiki-timeout` → `10` | checked | Positive number of seconds or `nil` for the RPC default. |
-| [`:html-fontify-method`](info-contract.md#L41) | `fontify:` | `org-w3ctr-fontify-method` → `font-lock` | checked | Registered engine, ordered list or `nil`. The block parameter `:fontify` overrides the file setting. |
+| [`:html-fontify-method`](info-contract.md#L41) | `fontify:` | `org-w3ctr-fontify-method` → `font-lock` | checked | Registered engine, ordered list of distinct engines or `nil`. Engine names exclude booleans and keywords. The block parameter `:fontify` overrides the file setting. |
 | [`:html-fontify-on-error`](info-contract.md#L42) | — | `org-w3ctr-fontify-on-error` → `warn` | checked | On engine failure choose `error`, `warn` or `silent`. |
 | [`:html-fontify-unknown-language`](info-contract.md#L43) | — | `org-w3ctr-fontify-unknown-language` → `warn` | checked | For unknown languages choose `error`, `warn` or `plain`. |
 | [`:html-fontify-client-config`](info-contract.md#L44) | — | `org-w3ctr-fontify-client-config` → `""` | checked | String or `nil`. Blank selects the bundled client fragment. Nil suppresses it. |
@@ -198,7 +203,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-link-org-files-as-html`](info-contract.md#L51) | — | `org-w3ctr-link-org-files-as-html` → `t` | caller | Rewrite the .org extension in file links. No document switch. |
 | [`:html-inline-images`](info-contract.md#L52) | `html-inline-images:` | `org-w3ctr-inline-images` → `t` | flag | On by default. Nil renders body images as links and suppresses figures. The header logo is independent. |
 | [`:html-inline-image-rules`](info-contract.md#L53) | — | `org-w3ctr-inline-image-rules` | checked | Validate each link type and regexp pair before passing the rules to Org. Different default extensions. Nil selects Org's default rule. |
-| [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | caller | File extension without a leading dot. Also used for rewritten .org links. |
+| [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | checked | File extension without a leading dot. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links. |
 | [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | required hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
 | [`:html-todo-kwd-class-prefix`](info-contract.md#L56) | — | `org-w3ctr-todo-kwd-class-prefix` → `""` | caller | Class prefix for TODO keywords. No document switch. |
 | [`:html-todo-format-function`](info-contract.md#L57) | — | `org-w3ctr-todo-format-function` → `org-w3ctr-todo-default-format-function` | required hook | Format a TODO keyword separately from the rest of the headline. |
@@ -224,7 +229,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-link-home`](info-contract.md#L77) | `#+HTML_LINK_HOME:` | `org-w3ctr-link-home` → `""` | raw | Legacy navigation URL. Does not rewrite file links. |
 | [`:html-link-up`](info-contract.md#L78) | `#+HTML_LINK_UP:` | `org-w3ctr-link-up` → `""` | raw | Legacy navigation URL. If only one URL is supplied, the legacy bar uses it twice. |
 | [`:html-home/up-format`](info-contract.md#L79) | `#+HTML_HOME/UP_FORMAT:` `newline` | `org-w3ctr-home/up-format` | checked | Format string with UP then HOME. Format errors become package errors. Only used on the legacy path. |
-| [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `newline` | `org-w3ctr-link-navbar` → `nil` | checked | Org text, parsed Org objects, a vector of URL/name string pairs or nil. Empty output selects legacy navigation. |
+| [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `newline` | `org-w3ctr-link-navbar` → `nil` | checked | Org text, parsed Org objects, a vector of URL/name string pairs or nil. Use a vector for pairs. Body-only exports and disabled navbars skip list preparation. |
 | [`:html-navbar-objects`](info-contract.md#L81) | `#+HTML_LINK_NAVBAR:` `parse` | `nil` | internal | Org parses the same keyword here for macro expansion and export settings. Supply :html-link-navbar from Lisp. |
 | [`:html-navbar-format-function`](info-contract.md#L82) | — | `org-w3ctr-navbar-format-function` → `org-w3ctr-navbar-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the entire navigation bar. |
 | [`:html-use-cc-badges`](info-contract.md#L83) | `cc-badges:` | `org-w3ctr-use-cc-badges` → `t` | flag | Whether the default license formatter includes badges for applicable licenses. |

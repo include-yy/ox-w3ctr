@@ -691,16 +691,16 @@ process and loads Shiki."
 (defcustom t-fontify-method 'font-lock
   "Method used to fontify source code.
 
-The value is an engine name from `org-w3ctr-fontify-engines', a
-list of them tried in order until one takes the block, or nil for
-no highlighting.  Append `plain' if the chain does not already contain
-it.  The shipped engines are:
+Use a name from `org-w3ctr-fontify-engines', a list of distinct names
+tried in order until one takes the block, or nil for no highlighting.
+The exporter appends `plain' if the chain omits it.  The engines are:
 - `font-lock': colour the code with Emacs font-lock, through the
   language's major mode (see `org-w3ctr--font-lock-tokens').
 - `shiki': colour it with Shiki in the jstools Node helper (see
   `org-w3ctr--shiki-tokens').
 - `client': leave highlighting to the browser (see
-  `org-w3ctr--client-tokens' and `org-w3ctr-fontify-client-config').
+  `org-w3ctr-fontify-client-config').  A numbered block signals
+  `org-w3ctr-error' if dispatch reaches this engine.
 - `plain': no colour.
 
 An unknown name signals `org-w3ctr-error' during export.  Set it
@@ -731,7 +731,8 @@ parameter, for example `#+begin_src python :fontify nil'."
     (plain :fontify t--plain-tokens :available always))
   "Alist of (NAME . PLIST): the highlighting engines.
 
-NAME is the symbol used in `org-w3ctr-fontify-method'.  PLIST holds:
+NAME is a non-boolean, non-keyword symbol used in
+`org-w3ctr-fontify-method'.  PLIST holds:
 - `:fontify', a function called with CODE, LANG and INFO that
   returns a list of (CLASS . TEXT) tokens covering CODE (see
   `org-w3ctr--fontify-check-tokens'), or `:decline' when it does
@@ -744,7 +745,10 @@ NAME is the symbol used in `org-w3ctr-fontify-method'.  PLIST holds:
   to the message about an unavailable engine.
 The `plain' engine is the last resort and must stay registered."
   :group 'org-export-w3ctr
-  :type '(alist :key-type symbol :value-type plist))
+  :type '(alist :key-type (restricted-sexp
+                           :tag "Engine" :value plain
+                           :match-alternatives (t--fontify-engine-name-p))
+                :value-type plist))
 
 (defcustom t-fontify-on-error 'warn
   "What to do when a highlighting engine is unavailable or fails.
@@ -1015,9 +1019,10 @@ marker)."
 
 (defcustom t-extension "html"
   "File extension for exported HTML, without the leading dot.
-Use the empty string for extensionless output.  This extension also
-applies to Org file links when `org-w3ctr-link-org-files-as-html' is
-non-nil."
+Use the empty string for extensionless output.  A nil
+`:html-extension' override keeps this setting.  The same extension
+applies to Org file links when `org-w3ctr-link-org-files-as-html'
+is non-nil."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -1191,6 +1196,16 @@ number and self-link from `org-w3ctr--headline-secno' and
   :type 'function)
 
 ;;;; <meta>
+(defun t--viewport-key (key)
+  "Return the viewport name for KEY, or nil for an invalid key.
+Use a non-nil symbol's name or trim a string.  Reject empty names,
+whitespace, commas and equal signs."
+  (declare (ftype (function (t) (or null string)))
+           (pure t) (important-return-value t))
+  (let ((name (cond ((and key (symbolp key)) (symbol-name key))
+                    ((stringp key) (string-trim key)))))
+    (and name (string-match-p "\\`[^ \t\n\f\r,=]+\\'" name) name)))
+
 (defcustom t-viewport '((width "device-width")
                         (initial-scale "1"))
   "Options for the viewport meta tag, in output order.
@@ -1208,7 +1223,8 @@ See https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/na
   :type '(repeat
           (list :match (lambda (widget entry)
                          (and (proper-list-p entry) (length= entry 2)
-                              (car entry) (widget-group-match widget entry)))
+                              (t--viewport-key (car entry))
+                              (widget-group-match widget entry)))
                 (choice (symbol :value width) string)
                 (choice string (const :tag "Omit" nil)))))
 
@@ -1382,10 +1398,10 @@ normalizes the result to end in a newline."
 (defcustom t-link-navbar nil
   "Navigation bar links.
 
-Use an Org string such as \"[[../index.html][Up]]\", a list of parsed
-Org objects, a vector of (URL . NAME) string pairs such as
-[(\"../index.html\" . \"Up\")], or nil.  The default formatter inserts
-both strings in a vector entry verbatim, without HTML escaping.
+Use an Org string such as \"[[../index.html][Up]]\", a list of text
+strings and parsed Org objects, or nil for the legacy Home/Up bar.
+For (URL . NAME) pairs use a vector such as [(\"../index.html\" . \"Up\")].
+The default formatter inserts both strings verbatim without escaping.
 
 The export option `:html-link-navbar' accepts the same values.
 Set #+HTML_LINK_NAVBAR: to Org text to override them in a document.
@@ -6131,7 +6147,8 @@ or a non-blank string."
            (important-return-value t))
   (unless (proper-list-p t-fontify-engines)
     (t-error "Fontify engines must be a list: %S" t-fontify-engines))
-  (when-let* ((entry (and (symbolp name) (assq name t-fontify-engines))))
+  (when-let* (((t--fontify-engine-name-p name))
+              (entry (assq name t-fontify-engines)))
     (let ((plist (cdr entry)))
       (unless (and (t--fontify-plist-p plist '(:fontify :available :hint))
                    (functionp (plist-get plist :fontify))
@@ -6152,12 +6169,12 @@ has no `plain' engine."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (let ((names (cond ((null method) nil)
-                     ((and (symbolp method) (not (eq method t))) (list method))
+                     ((symbolp method) (list method))
                      ((and (consp method) (proper-list-p method)) method)
                      (t (t-error "Unknown fontify method: %S" method))))
         seen)
     (dolist (name names)
-      (unless (and name (t--fontify-engine name))
+      (unless (t--fontify-engine name)
         (t-error "Unknown fontify method: %S" name))
       (when (memq name seen)
         (t-error "Duplicate fontify engine: %s" name))
@@ -7558,6 +7575,17 @@ follows `src'.  Both `src' and attribute values are attribute-escaped."
                  (if (assoc "alt" attrs) attrs
                    (cons '("alt" . "") attrs))))))
 
+(defun t--html-file-suffix (extension)
+  "Return the file name suffix for the HTML EXTENSION override.
+Nil uses `org-w3ctr-extension', defaulting to \"html\".  Add a leading
+dot only for a non-empty extension.  Signal `org-w3ctr-error' if the
+resolved extension is not a string."
+  (declare (ftype (function (t) string)) (important-return-value t))
+  (let ((ext (or extension t-extension "html")))
+    (unless (stringp ext)
+      (t-error "Invalid :html-extension: %S" ext))
+    (if (string-empty-p ext) "" (concat "." ext))))
+
 (defun t--link-org-files-as-html (raw-path info)
   "Rewrite a \".org\" extension in RAW-PATH to INFO's `:html-extension'.
 
@@ -7569,9 +7597,8 @@ Return RAW-PATH otherwise."
   (if (and (t--pget info :html-link-org-files-as-html)
            (string-suffix-p ".org" raw-path t)
            (file-name-extension raw-path))
-      (let* ((ext (or (t--pget info :html-extension) ""))
-             (dot (if (string-empty-p ext) "" ".")))
-        (concat (file-name-sans-extension raw-path) dot ext))
+      (concat (file-name-sans-extension raw-path)
+              (t--html-file-suffix (t--pget info :html-extension)))
     raw-path))
 
 (defun t-external-link-default-function (type raw-path path option _info)
@@ -8400,9 +8427,8 @@ malformed options."
         (t-error "Invalid :html-viewport entry: %S" entry))
       (let* ((k (car entry))
              (v (cadr entry))
-             (key (cond ((and k (symbolp k)) (symbol-name k))
-                        ((stringp k) (t--nw-trim k)))))
-        (unless (and key (not (string-match-p "[ \t\n\f\r,=]" key)))
+             (key (t--viewport-key k)))
+        (unless key
           (t-error "Invalid :html-viewport key: %S" k))
         (unless (string-or-null-p v)
           (t-error "Invalid :html-viewport value for %s: %S" key v))
@@ -9443,23 +9469,47 @@ Signal `org-w3ctr-error' unless VALUE is t or nil."
   (unless (booleanp value)
     (t-error "Invalid #+OPTIONS: %s:%S (expected t or nil)" name value)))
 
+(defun t--copy-navbar-objects (value)
+  "Copy the list of parsed navbar objects in VALUE for one export.
+Signal `org-w3ctr-error' for invalid input, including URL/name pairs
+supplied as a list instead of a vector."
+  (declare (ftype (function (cons) list)) (important-return-value t))
+  (unless (and (proper-list-p value)
+               (seq-every-p
+                (lambda (obj)
+                  (or (stringp obj)
+                      (and (org-element-type-p obj org-element-all-objects)
+                           (proper-list-p obj) (consp (cdr obj))
+                           (plistp (cadr obj)))))
+                value))
+    (t-error (concat "Invalid :html-link-navbar list: %S.  "
+                     "Use a vector for (URL . NAME) pairs")
+             value))
+  (condition-case err
+      (org-element-copy value t)
+    (error (t-error "Cannot copy :html-link-navbar %S: %s"
+                    value (error-message-string err)))))
+
 (defun t--prepare-navbar (info)
   "Resolve the navigation bar in INFO before the document math scan.
 Use Org's parsed objects for the document keyword.  Apply the same
 interpretation settings to Org text and objects supplied by Lisp.
-Leave vectors and nil alone.  Return nil."
+Skip body-only exports and disabled navbars.  Leave vectors and nil
+alone.  Return nil."
   (declare (ftype (function (list) null)))
   (let ((value (t--pget info :html-link-navbar))
         (parsed (t--pget info :html-navbar-objects)))
     (cond
+     ((or (null (t--pget info :html-navbar-format-function))
+          (memq 'body-only (t--pget info :export-options))) nil)
      (parsed (t--pput info :html-link-navbar parsed))
-     ((or (stringp value) (and (consp value) (proper-list-p value)))
+     ((or (stringp value) (consp value))
       ;; Org already processed parsed keywords before the options filter.
       ;; This pass mutates the nodes, so never give it the caller's list.
       (let ((objects (if (stringp value)
                          (org-element-parse-secondary-string
                           value (org-element-restriction 'keyword))
-                       (org-element-copy value t))))
+                       (t--copy-navbar-objects value))))
         (org-export--remove-uninterpreted-data objects info)
         ;; Pruning and rendering must see the very same objects.
         (t--pput info :html-navbar-objects objects)
@@ -9573,10 +9623,7 @@ Return the empty string (no dot) when the resolved extension is
 empty."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (let ((ext (or (plist-get plist :html-extension)
-                 t-extension
-                 "html")))
-    (if (string-empty-p ext) "" (concat "." ext))))
+  (t--html-file-suffix (plist-get plist :html-extension)))
 
 ;;;###autoload
 (defun t-export-to-html
@@ -9585,11 +9632,24 @@ empty."
 
 Use the extension from `org-w3ctr--file-extension'.  Pass ASYNC,
 SUBTREEP, VISIBLE-ONLY, BODY-ONLY and EXT-PLIST to `org-export-to-file'.
-Org controls Babel processing through `org-export-use-babel'."
+For asynchronous export, include the resolved extension in EXT-PLIST
+so links use the same suffix as the output file.
+Org controls Babel processing through `org-export-use-babel'.
+Signal `org-w3ctr-error' if the output would overwrite the source."
   (interactive)
   (let* ((extension (t--file-extension ext-plist))
          (file (org-export-output-file-name extension subtreep))
+         (source (buffer-file-name (buffer-base-buffer)))
          (org-export-coding-system 'utf-8-unix))
+    ;; Org appends the extension again on collision.  For an empty
+    ;; extension this still names the source, even on async export.
+    (when (and source (or (equal (expand-file-name file) source)
+                          (file-equal-p file source)))
+      (t-error "Refusing to overwrite the Org source: %s" source))
+    (when async
+      (setq ext-plist
+            (org-combine-plists
+             ext-plist (list :html-extension (string-remove-prefix "." extension)))))
     (org-export-to-file 'w3ctr file
       async subtreep visible-only body-only ext-plist)))
 

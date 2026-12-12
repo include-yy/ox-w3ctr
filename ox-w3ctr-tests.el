@@ -282,7 +282,9 @@ mismatch, and removes the advice in either case."
                      ((width "device-width") (initial-scale "1")
                       (minimum-scale "") (maximum-scale "") (user-scalable ""))))
       (should (widget-apply widget :match value)))
-    (dolist (bad '(((width)) ((width . "1")) ((nil "1"))
+    (dolist (bad `(((width)) ((width . "1")) ((nil "1"))
+                   ((,(intern "") "1")) (("" "1")) (("   " "1"))
+                   (("a,b" "1")) (("a=b" "1")) (("a b" "1"))
                    ((width "1" "2")) ((initial-scale 1))))
       (should-not (widget-apply widget :match bad)))))
 
@@ -7748,6 +7750,17 @@ COUNTER, a cons cell, has its car incremented on every call."
   ;; Duplicate `:fontify' engines fail loudly.
   ($e!l (t--fontify-chain '(font-lock font-lock))
         '(org-w3ctr-error "Duplicate fontify engine: font-lock"))
+  ;; Registering a reserved name must not make it a valid method.
+  (let ((t-fontify-engines
+         '((:x :available always :fontify ignore)
+           (t :available always :fontify ignore)
+           (nil :available always :fontify ignore)
+           (my-engine :available always :fontify ignore)
+           (plain :available always :fontify ignore))))
+    ($l (t--fontify-chain nil) '(plain))
+    ($l (t--fontify-chain 'my-engine) '(my-engine plain))
+    (dolist (method '(:x (:x) t (t) (nil) (my-engine :x)))
+      ($e! (t--fontify-chain method) 'org-w3ctr-error)))
   ;; Without a `plain' engine the registry is blamed, not the method.
   (let ((t-fontify-engines '((font-lock :fontify ignore :available always))))
     (dolist (method '(nil font-lock (font-lock)))
@@ -10132,6 +10145,14 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (t--format-image "a.png" '(("alt" . nil)))
       "<img src=\"a.png\">"))
 
+(ert-deftest t--html-file-suffix ()
+  "Tests for `org-w3ctr--html-file-suffix'."
+  (let ((t-extension "htm"))
+    ($l (t--html-file-suffix nil) ".htm")
+    ($l (t--html-file-suffix "") "")
+    ($l (t--html-file-suffix "xhtml") ".xhtml")
+    ($e!l (t--html-file-suffix 42) '(org-w3ctr-error "Invalid :html-extension: 42"))))
+
 (ert-deftest t--link-org-files-as-html ()
   "Tests for `org-w3ctr--link-org-files-as-html'."
   (let ((info '(:html-link-org-files-as-html t :html-extension "html")))
@@ -10148,9 +10169,10 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (t--link-org-files-as-html
        "foo.org" '(:html-link-org-files-as-html t :html-extension ""))
       "foo")
-  ($l (t--link-org-files-as-html
-       "foo.org" '(:html-link-org-files-as-html t :html-extension nil))
-      "foo")
+  (let ((t-extension "htm"))
+    ($l (t--link-org-files-as-html
+         "foo.org" '(:html-link-org-files-as-html t :html-extension nil))
+        "foo.htm"))
   ($l (t--link-org-files-as-html
        "foo.org" '(:html-link-org-files-as-html nil :html-extension "html"))
       "foo.org"))
@@ -11445,11 +11467,13 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (f '((initial-scale "1") (width nil) ("viewport-fit" "cover")))
         "<meta name=\"viewport\" content=\"initial-scale=1, viewport-fit=cover\">\n")
     ;; Malformed option, entry, key, or non-string value signals org-w3ctr-error.
-    (dolist (bad '("bad"
+    (dolist (bad `("bad"
                    ((width . "1"))
                    ((width))
                    ((width "1" "extra"))
                    ((nil "1"))
+                   ((,(intern "") "1"))
+                   ((,(make-symbol "") nil))
                    (("  " "1"))
                    (("a=b" "1"))
                    (("a,b" "1"))
@@ -12727,6 +12751,23 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error
           "Invalid #+OPTIONS: html-inline-images:\"nil\" (expected t or nil)")))
 
+(ert-deftest t--prepare-navbar ()
+  "Tests for `org-w3ctr--prepare-navbar'."
+  (let ((org-export-use-babel nil)
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (dolist (bad '((("url" . "label")) (42) (foo) ("text" nil) ((unknown nil))))
+      (let* ((t-link-navbar bad)
+             (err ($e! (org-export-string-as "Body." 'w3ctr) 'org-w3ctr-error)))
+        ($s (string-search ":html-link-navbar" (cadr err)))
+        ($s (string-search (format "%S" bad) (cadr err)))
+        ($s (string-search "Body." (org-export-string-as "Body." 'w3ctr t)))
+        ($s (string-search "Body." (org-export-string-as
+                                    "Body." 'w3ctr nil '(:html-navbar-format-function nil))))))
+    ;; Errors raised by a custom renderer keep their own identity.
+    (let ((t-navbar-format-function (lambda (_info) (error "Handler failed"))))
+      ($e!l (org-export-string-as "Body." 'w3ctr) '(error "Handler failed")))))
+
 (ert-deftest t-options-filter ()
   "Tests for `org-w3ctr-options-filter'."
   (dolist (value '(nil t))
@@ -12979,6 +13020,48 @@ using `signal' for WINNER when the dispatcher signals an error."
           ($q org-export-coding-system 'utf-8-dos)
           ($q buffer-file-coding-system 'utf-8-mac))
       (delete-directory dir t))))
+
+(ert-deftest t-export-to-html-protect-source ()
+  "Stop before writing a target that names the visited file."
+  (let* ((dir (make-temp-file "w3ctr-self-" t))
+         (default-directory (file-name-as-directory dir))
+         (t-extension ""))
+    (unwind-protect
+        (cl-letf (((symbol-function 'org-export-to-file)
+                   (lambda (&rest _) (ert-fail "Would write the source"))))
+          (dolist (name '("notes" "notes.org"))
+            (with-temp-buffer
+              (org-mode)
+              (setq buffer-file-name (expand-file-name name))
+              (when (equal name "notes.org")
+                (insert "#+EXPORT_FILE_NAME: notes.org.html\n"))
+              (insert "* H\n")
+              (write-region nil nil buffer-file-name nil 'silent)
+              (dolist (async '(nil t))
+                (let ((err ($e! (t-export-to-html async) 'org-w3ctr-error)))
+                  ($s (string-search name (cadr err))))))))
+      (delete-directory dir t))))
+
+(ert-deftest t-export-to-html-extension-consistency ()
+  "Use the same suffix for exported files and links to other Org files."
+  (let ((t-extension "htm")
+        (org-export-use-babel nil))
+    (with-temp-buffer
+      (org-mode)
+      (setq buffer-file-name (expand-file-name "source.org"))
+      (insert "[[file:other.org][Other]]")
+      (cl-letf (((symbol-function 'org-export-to-file)
+                 (lambda (backend file async _subtree _visible body opts)
+                   ;; A child Emacs has its own default extension.
+                   (let ((t-extension (if async "html" t-extension)))
+                     (cons file (org-export-as backend nil nil body opts))))))
+        (pcase-dolist (`(,opts ,suffix)
+                       '((nil ".htm") ((:html-extension nil) ".htm")
+                         ((:html-extension "") "") ((:html-extension "xhtml") ".xhtml")))
+          (dolist (async '(nil t))
+            (pcase-let ((`(,file . ,html) (t-export-to-html async nil nil t opts)))
+              ($l (file-name-nondirectory file) ($c "source" suffix))
+              (should (string-search (format "href=\"other%s\"" suffix) html)))))))))
 
 ;;; Export invariants
 
@@ -13579,8 +13662,13 @@ Static check; see the comments for what it does not catch."
   (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
     (dolist (value '(nil plain my-engine (shiki my-engine plain)))
       ($s (widget-apply widget :match value)))
-    (dolist (value '(t (font-lock nil) (t) (shiki . plain) "shiki" (42)))
-      ($n (widget-apply widget :match value)))))
+    (dolist (value '(t :x (:x) (font-lock nil) (t) (shiki . plain) "shiki" (42)))
+      ($n (widget-apply widget :match value))))
+  (let ((widget (widget-convert (custom-variable-type 't-fontify-engines))))
+    (dolist (name '(nil t :x "x" my-engine))
+      (let ((entry (list name :available 'always :fontify 'ignore)))
+        ($q (and (widget-apply widget :match (list entry)) t)
+            (eq name 'my-engine))))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("t-" . "org-w3ctr-") ("$" . "org-w3ctr:test-"))

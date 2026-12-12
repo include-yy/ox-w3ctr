@@ -79,7 +79,7 @@ Dead options (0 readers): **0**.
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
 | `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
-| `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr-template-1` |
+| `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
 | `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |
 | `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | yes | `org-w3ctr-format-public-license` |
@@ -142,7 +142,7 @@ Dead options (0 readers): **0**.
 |---|---|---|---|
 | `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--get-inline-image-rules`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
 | `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
-| `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-inner-template` | — |
+| `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-inner-template` | — |
 | `:exported-data` | — | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` |
 | `:id-alist` | — | `org-w3ctr--resolve-id-link` | — |
 | `:input-file` | — | `org-w3ctr--get-info-mtime` | — |
