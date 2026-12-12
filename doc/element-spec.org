@@ -729,6 +729,7 @@ A date without a clock is [2026-12-13 Sun].
 - Input :: The introduction, outline, rendered body and referenced
   footnotes.  =toc:= selects the automatic table of contents and its
   depth.  =:html-toc-element= (default =ul=) selects =ul= or =ol=.
+  Escape =:html-toc-title= as plain text in the automatic TOC heading.
 - Output :: In reading order, emit the introduction, optional TOC,
   =main= and optional references section.  This order also holds for
   body-only export.  The default TOC links to the heading ID using
@@ -761,6 +762,10 @@ A date without a clock is [2026-12-13 Sun].
   functions.  A nil function stays disabled.  The default preamble
   respects =date:= and =creator:=.  W3CTR uses functions for these
   regions.  The =ox-html= back-end also accepts string templates.
+- Logo :: The default formatter renders an explicit =#+HTML_LOGO:=
+  image even with =html-inline-images:nil=.  Org image links still
+  follow the configured image rules.  A nil logo formatter or a nil
+  return value omits the logo.
 - Reject :: Invalid values or return types for the selected hooks,
   malformed logo input, invalid navigation settings, unsupported
   licenses and duplicate registered targets.  A disabled region does

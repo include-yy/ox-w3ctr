@@ -29,7 +29,7 @@ behavior for a synchronous export, use
 | If your HTML document uses… | In W3CTR |
 |---|---|
 | `#+OPTIONS: html-style:nil` | Keep this switch. An export plist must use `:html-head-include-style` instead of `:html-head-include-default-style`. |
-| `#+OPTIONS: html-inline-images:nil` | Keep the switch to export matching images as ordinary links. Standalone images no longer produce figures. |
+| `#+OPTIONS: html-inline-images:nil` | Keep the switch to export body images as links. The default header logo formatter still renders images. |
 | `#+OPTIONS: html-self-link-headlines:nil` | Use this to match HTML's default. W3CTR enables heading self-links by default. Section IDs and TOC links remain intact. |
 | `#+OPTIONS: html-indent:t` | This switch has no W3CTR binding. Set `:html-indent t` in the export plist or configure `org-w3ctr-indent`. |
 | `#+HTML_CONTAINER: main` | W3CTR already wraps the body in `main`. Omit the file keyword. Set `org-w3ctr-container-element` or `:html-container` for normal headings, or use the `HTML_CONTAINER` property on one heading. |
@@ -196,7 +196,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-timestamp-formats`](info-contract.md#L49) | — | `org-w3ctr-timestamp-formats` → `raw` | checked | Raw Org text, nil, or a pair of date and date-time formats. |
 | [`:html-timestamp-format-function`](info-contract.md#L50) | — | `org-w3ctr-timestamp-format-function` → `org-w3ctr-timestamp-default-format-function` | required hook | A required formatter receives TIMESTAMP and INFO and returns a string. |
 | [`:html-link-org-files-as-html`](info-contract.md#L51) | — | `org-w3ctr-link-org-files-as-html` → `t` | caller | Rewrite the .org extension in file links. No document switch. |
-| [`:html-inline-images`](info-contract.md#L52) | `html-inline-images:` | `org-w3ctr-inline-images` → `t` | flag | On by default. Nil renders image links as ordinary links and suppresses standalone figures. |
+| [`:html-inline-images`](info-contract.md#L52) | `html-inline-images:` | `org-w3ctr-inline-images` → `t` | flag | On by default. Nil renders body images as links and suppresses figures. The header logo is independent. |
 | [`:html-inline-image-rules`](info-contract.md#L53) | — | `org-w3ctr-inline-image-rules` | checked | Validate each link type and regexp pair before passing the rules to Org. Different default extensions. Nil selects Org's default rule. |
 | [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | caller | File extension without a leading dot. Also used for rewritten .org links. |
 | [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | required hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
@@ -237,10 +237,10 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-postamble`](info-contract.md#L90) | — | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_POSTAMBLE keyword, auto mode or language template. |
 | [`:creator`](info-contract.md#L91) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
 | [`:html-toc-element`](info-contract.md#L92) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
-| [`:html-toc-title`](info-contract.md#L93) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
+| [`:html-toc-title`](info-contract.md#L93) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | checked | Plain text for the automatic TOC heading. HTML markup is escaped. |
 | [`:html-toc-headline-format-function`](info-contract.md#L94) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
-| [`:html-logo`](info-contract.md#L95) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
-| [`:html-logo-format-function`](info-contract.md#L96) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
+| [`:html-logo`](info-contract.md#L95) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | A source string or an Org image link, including a linked image. The default renderer ignores the body image switch. |
+| [`:html-logo-format-function`](info-contract.md#L96) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the logo. |
 | [`:html-include-fixup-js`](info-contract.md#L97) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
 | [`:html-fixup-js`](info-contract.md#L98) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
 | [`:subtitle`](info-contract.md#L99) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |

@@ -24,7 +24,7 @@
 
 每节对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。
 
-- [ ] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
+- [x] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
 - [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定与属性分配、默认 CSS 缓存和导航栏。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
   - [ ] **`jstools` 分包可用性** `js`。`org-w3ctr--jstools-available-p` 在进程存活时直接返回真，同名 ERT 也锁定了此行为。隔离复现 MathJax 先启动、缺少 Shiki 时 `org-w3ctr--shiki-available-p` 的误报，再交换两者。对照冷启动、运行中和重启后的检测结果与首次 RPC 结果，比较逐次检查 `node_modules/<package>` 和向 helper 查询能力两种方案。若调整契约，同步更新 ERT 和受影响的 Node 测试。
 - [ ] **3. Greater elements**。复查脚注收集与重复引用、列表项和表格的内容结构，以及特殊块注册表、处理函数、属性覆盖和资源注入之间的关系。
@@ -76,9 +76,9 @@
 | `Navbar` | ☑ | ☑ | ☑ | 已统一 Lisp 变量和导出参数的输入类型，核对了文档与子树覆盖、公式引用、空值回退和回调返回 nil 的行为。 |
 | `CC badges` | ☑ | ☑ | ☑ | 验证了 17 个许可设置及徽章开关。已说明徽章回调返回 nil 时保留许可文字并省略图标。 |
 | `Pre/Postamble` | ☑ | ☑ | ☑ | 验证了前后言、创建工具和标题开关的组合，关闭标题后仍保留回到顶部的目标。 |
-| `Table of Contents` | ☐ | ☐ | ☐ | |
-| `Template` | ☐ | ☐ | ☐ | |
-| `Misc` | ☐ | ☐ | ☐ | |
+| `Table of Contents` | ☑ | ☑ | ☑ | 自动目录标题与脚注节标题统一按纯文本转义，保留目录条目回调生成的 HTML。 |
+| `Template` | ☑ | ☑ | ☑ | 默认 Logo 独立于正文图片开关。已验证可点击图片、缓存隔离及出错后的状态恢复，并说明回调可返回 nil。 |
+| `Misc` | ☑ | ☑ | ☑ | 核对了 `org-w3ctr-indent` 的默认值和启用后对最终 HTML 的缩进。 |
 
 </details>
 

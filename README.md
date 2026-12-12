@@ -48,7 +48,12 @@ and omit heading self-links, use
 ```
 
 You can set either switch independently. Heading IDs and table of
-contents links still work when heading self-links are off.
+contents links still work when heading self-links are off. The default
+logo formatter still displays an explicit `#+HTML_LOGO:` image when
+inline images are off.
+
+`org-w3ctr-toc-title` now takes plain text, like the footnote section
+title. Use a literal `&` in place of `&amp;`. HTML tags appear as text.
 
 `html-preamble:` (default `t`) and `html-postamble:` (default `t`) on a
 `#+OPTIONS:` line now accept only `t` and `nil`. Omit a switch or use `t`

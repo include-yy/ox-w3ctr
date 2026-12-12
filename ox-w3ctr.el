@@ -963,7 +963,8 @@ extension."
 
 Set `html-inline-images' to t or nil on the #+OPTIONS line.
 When nil, export image links as ordinary links.  An image description
-such as file:a.png in `[[URL][file:a.png]]' then remains text."
+such as file:a.png in `[[URL][file:a.png]]' then remains text.
+The default header logo formatter ignores this switch."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
@@ -1519,10 +1520,8 @@ wherever a stylesheet is guaranteed."
 (defcustom t-toc-title "Table of Contents"
   "Heading text of the table of contents.
 
-W3C technical reports use \"Table of Contents\".  Unlike ox-html,
-which derives its heading from the translation machinery
-\(`org-export-translate'), this is a plain string to set per
-installation."
+The exporter escapes this string as plain text.  It does not
+translate it according to the document language."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -1550,16 +1549,18 @@ image source such as `./logo.svg', an Org image link such as
 `[[https://example.com][file:./logo.svg]]'.  Lisp callers may also
 supply an already parsed list of Org objects.
 
-Formatted by `org-w3ctr-logo-format-function'."
+The default `org-w3ctr-logo-format-function' renders the logo even
+when `org-w3ctr-inline-images' is nil.  Org links must still match
+the configured image rules."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "None" nil) string sexp))
 
 (defcustom t-logo-format-function #'t-logo-default-format-function
   "Function used to generate the header logo HTML, or nil.
 
-When nil, no header logo is emitted.  Otherwise, the function is
-called with one argument, the INFO plist, and returns a string
-inserted at the top of `<div class=\"head\">' (or \"\" when absent).
+Set this option to nil to disable the logo.  Otherwise, the function
+receives the export INFO plist and returns HTML to insert at the top
+of `<div class=\"head\">'.  Return nil or an empty string to omit the logo.
 
 The HTML_LOGO keyword supplies its text in `:html-logo'.  See
 `org-w3ctr-logo-default-format-function' for the default renderer."
@@ -4413,15 +4414,16 @@ table at all, distinct from the unlimited depth
            (important-return-value t))
   (when-let* ((depth (t--pget info :with-toc))
               (toc (t--build-toc (and (wholenump depth) depth) info)))
-    (let ((top-level (t--pget info :html-toplevel-hlevel)))
+    (let ((top-level (t--pget info :html-toplevel-hlevel))
+          (title (or (t--pget info :html-toc-title) t-toc-title)))
       (unless (and (integerp top-level) (<= 2 top-level 6))
         (t-error "Invalid HTML top level: %S" top-level))
+      (unless (stringp title)
+        (t-error "Invalid :html-toc-title: %S" title))
       (concat
        (format "<nav id=\"%s\">\n"
                (t--register-id 'toc "toc" info))
-       (format "<h%d>%s</h%d>"
-               top-level (or (t--pget info :html-toc-title) t-toc-title)
-               top-level)
+       (format "<h%d>%s</h%d>" top-level (t--encode-plain-text title) top-level)
        toc
        "</nav>\n"))))
 
@@ -9258,6 +9260,21 @@ image file names.  A path with spaces can use Org bracket link syntax."
                   (or (string-match-p (rx string-start (* (any alnum "._~-")) "/") src)
                       (string-match-p t-inline-image-path-regexp src)))))))
 
+(defun t--render-logo-link (link info)
+  "Render the validated logo LINK as an image using export INFO.
+The same link may already be cached as an ordinary link in the body.
+Use a fresh cache for the logo and restore both settings on exit."
+  (declare (ftype (function (t list) string)) (important-return-value t))
+  (let ((images (t--pget info :html-inline-images))
+        (cache (t--pget info :exported-data)))
+    (unwind-protect
+        (progn
+          (t--pput info :html-inline-images t)
+          (t--pput info :exported-data (make-hash-table :test 'eq))
+          (t--trim (org-export-data link info)))
+      (t--pput info :exported-data cache)
+      (t--pput info :html-inline-images images))))
+
 (defun t-logo-default-format-function (info)
   "Return the header logo HTML for export INFO, or \"\".
 
@@ -9280,7 +9297,7 @@ Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
                                (org-element-parse-secondary-string
                                 logo (org-element-restriction 'keyword))
                              logo)))
-              (t--trim (org-export-data (t--logo-image-link objects info) info))))
+              (t--render-logo-link (t--logo-image-link objects info) info)))
            (t (t-error "Invalid :html-logo value: %S" logo)))))
     (if (string-empty-p body) ""
       (format "<div class=\"logo\">\n%s\n</div>\n" body))))

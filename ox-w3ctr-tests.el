@@ -4926,6 +4926,19 @@ plist, so the cache hits and the oclosure's pid does not flip."
          '( :with-toc nil :html-toplevel-hlevel 3
             :html-toc-title "Table of Contents")))))
 
+(ert-deftest t--build-table-of-contents-title ()
+  "Treat the TOC title as plain text without escaping entry HTML."
+  (let ((doc "* Heading\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n")
+        (t-toc-title "A & B <code>"))
+    (dolist (options '(nil (:html-toc-title "A & B <code>")))
+      (let* ((t-toc-title (if options "Overridden" t-toc-title))
+             (out (org-export-string-as
+                   doc 'w3ctr t (append options '(:with-toc t :section-numbers nil)))))
+        ($s (string-search "<h2>A &amp; B &lt;code&gt;</h2>" out))
+        ($s (string-search "<a href=\"#h\">Heading</a>" out))))
+    ($e!l (org-export-string-as doc 'w3ctr t '(:with-toc t :html-toc-title 42))
+          '(org-w3ctr-error "Invalid :html-toc-title: 42"))))
+
 (ert-deftest t--list-of-elements ()
   "Tests for `org-w3ctr--list-of-elements'."
   (cl-letf (((symbol-function 'org-export-get-caption)
@@ -12390,6 +12403,26 @@ using `signal' for WINNER when the dispatcher signals an error."
                  "file:./a.svg" "./a.svg ./b.svg" "$x/y$" "\\(x/y\\)"))
     ($n (t--logo-source-p src))))
 
+(ert-deftest t--render-logo-link ()
+  "Tests for `org-w3ctr--render-logo-link'."
+  (let* ((link (t-get-element "[[file:brand.svg]]" 'link))
+         (cache (make-hash-table :test 'eq))
+         (info (list :html-inline-images nil :exported-data cache
+                     :html-inline-image-rules t-inline-image-rules
+                     :back-end (org-export-get-backend 'w3ctr)
+                     :translate-alist (org-export-get-all-transcoders 'w3ctr))))
+    ;; Reusing a body node must not reuse or replace its cached output.
+    (puthash link "body" cache)
+    ($l (t--render-logo-link link info) "<img src=\"brand.svg\" alt=\"\">")
+    ($q (t--pget info :exported-data) cache)
+    ($l (org-export-data link info) "body")
+    ($n (t--pget info :html-inline-images))
+    (cl-letf (((symbol-function 'org-export-data)
+               (lambda (_link _info) (t-error "Logo failed"))))
+      ($e!l (t--render-logo-link link info) '(org-w3ctr-error "Logo failed")))
+    ($q (t--pget info :exported-data) cache)
+    ($n (t--pget info :html-inline-images))))
+
 (ert-deftest t-logo-default-format-function ()
   "Tests for `org-w3ctr-logo-default-format-function'."
   ($l (t-logo-default-format-function nil) "")
@@ -12450,6 +12483,35 @@ using `signal' for WINNER when the dispatcher signals an error."
                 "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
                 'w3ctr nil (cons :html-logo-format-function (cons nil opts)))))
       ($n (string-match-p "class=\"logo\"" out)))))
+
+(ert-deftest t-logo-default-format-function-inline-images ()
+  "The explicit logo remains an image when body images become links."
+  (let ((logo "[[https://example.org][file:brand.svg]]")
+        (img "<img src=\"brand.svg\" alt=\"\">")
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (dolist (images '(nil t))
+      (dolist (source '(file lisp plist objects))
+        (let* ((t-logo (and (eq source 'lisp) logo))
+               (doc ($c (format "#+OPTIONS: html-inline-images:%s\n" images)
+                        (when (eq source 'file) ($c "#+HTML_LOGO: " logo "\n"))
+                        "[[file:body.svg]]"))
+               (opts (pcase source
+                       ('plist (list :html-logo logo))
+                       ('objects (list :html-logo (list (t-get-element logo 'link))))))
+               (out (org-export-string-as doc 'w3ctr nil opts)))
+          (should (string-search ($c "<a href=\"https://example.org\">" img "</a>") out))
+          (should (string-search (if images "<img src=\"body.svg\""
+                                   "<a href=\"body.svg\">body.svg</a>")
+                                 out)))))
+    (let ((t-inline-images nil))
+      (dolist (value '("brand.svg" "[[file:brand.svg]]"))
+        ($s (string-search img (org-export-string-as
+                                "Body." 'w3ctr nil (list :html-logo value)))))
+      ($n (string-search "class=\"logo\""
+                         (org-export-string-as
+                          "Body." 'w3ctr nil
+                          (list :html-logo logo :html-logo-format-function #'ignore)))))))
 
 (ert-deftest t--build-title ()
   "Tests for `org-w3ctr--build-title'."

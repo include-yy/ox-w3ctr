@@ -49,7 +49,7 @@ Dead options (0 readers): **0**.
 | `:html-timestamp-formats` | — | — | `org-w3ctr-timestamp-formats` | — | yes | `org-w3ctr--checked-timestamp-formats` |
 | `:html-timestamp-format-function` | — | — | `org-w3ctr-timestamp-format-function` | — | yes | `org-w3ctr-timestamp` |
 | `:html-link-org-files-as-html` | — | — | `org-w3ctr-link-org-files-as-html` | — | yes | `org-w3ctr--link-org-files-as-html` |
-| `:html-inline-images` | — | `html-inline-images` | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr-image-link-filter`, `org-w3ctr-options-filter`, `org-w3ctr-standalone-image-p` |
+| `:html-inline-images` | — | `html-inline-images` | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr--render-logo-link`, `org-w3ctr-image-link-filter`, `org-w3ctr-options-filter`, `org-w3ctr-standalone-image-p` |
 | `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--get-inline-image-rules` |
 | `:html-extension` | — | — | `org-w3ctr-extension` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-external-link-function` | — | — | `org-w3ctr-external-link-function` | — | yes | `org-w3ctr--resolve-external-link` |
@@ -143,7 +143,7 @@ Dead options (0 readers): **0**.
 | `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--get-inline-image-rules`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
 | `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
 | `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-inner-template` | — |
-| `:exported-data` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
+| `:exported-data` | — | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` |
 | `:id-alist` | — | `org-w3ctr--resolve-id-link` | — |
 | `:input-file` | — | `org-w3ctr--get-info-mtime` | — |
 | `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
@@ -185,6 +185,9 @@ Dead options (0 readers): **0**.
 - **Image rules.** The export stores the validated list in
   `:html-inline-image-rules-checked`. Replace the list to change rules
   during export. In-place edits retain its identity and bypass revalidation.
+  While rendering a logo link, the default formatter temporarily enables
+  `:html-inline-images` and uses a fresh `:exported-data` cache. Both
+  original values are restored even if rendering fails.
 - **Mutated framework slots**: `:back-end`, `:translate-alist`, and
   `:exported-data` are temporarily swapped during sub-exports (e.g., TOC
   entry rendering) and restored afterward.
