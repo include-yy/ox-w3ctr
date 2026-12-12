@@ -4878,14 +4878,11 @@ TOKENS is a list of (CLASS . TEXT) pairs."
 
 ;;;; Fontify report
 
-;; Per-export fontify state (`:html-fontify-state' in INFO), an `equal'
-;; hash table created lazily on the first fontified block and saved to
-;; `org-w3ctr--fontify-last-state' (as body-only exports and
-;; `org-w3ctr-fontify-code' bypass `template').
-
-;; Kept out of `org-w3ctr--oinfo-cache-props': OINFO's single-slot
-;; `org-w3ctr--pput' does not write back to INFO, so nested or
-;; interleaved exports would evict the outer state
+;; Each export owns an `equal' hash table in `:html-fontify-state'.
+;; `org-w3ctr--pput' writes through to INFO, so clearing OINFO preserves
+;; the counts.  Each call to `org-w3ctr--fontify-state' selects that
+;; table for the report, including during body-only exports and direct
+;; calls to `org-w3ctr-fontify-code'.
 
 ;; Key shapes:
 ;; - (KIND . KEY)              -> count; KIND in
@@ -4898,11 +4895,11 @@ TOKENS is a list of (CLASS . TEXT) pairs."
 ;; - (cache . shiki-languages) -> list of language names from the helper
 
 (defvar t--fontify-last-state nil
-  "The fontify state of the most recent fontifying run, or nil.
+  "State most recently returned by `org-w3ctr--fontify-state', or nil.
 
-A run is an export, or a call to `org-w3ctr-fontify-code' outside
-one, that fontified some code; a run with no non-empty code in a
-language leaves this alone.  See `org-w3ctr--fontify-state'.")
+A nested export can select its own state even if it later fails.
+The outer export selects its state again when it resumes highlighting.
+Empty code and code without a language leave this variable unchanged.")
 
 (defconst t--fontify-report-sections
   '((engine . "Blocks fontified, by engine")
@@ -4983,14 +4980,17 @@ IGNORE-AUTO and NOCONFIRM are ignored (see `revert-buffer-function')."
   nil)
 
 (defun t-show-fontify-report ()
-  "Show highlighting counts for the most recent run.
+  "Show counts for the most recently active highlighting run.
 
 \\<special-mode-map>\
-A run is an export or a call to `org-w3ctr-fontify-code' that
-processed code.  For each engine, show how many blocks it highlighted
-or declined.  Other sections count engine failures, unavailable
-engines, unknown languages, unmapped faces, and unrecognized token
-slugs.  Each section lists the highest counts first.  Press
+An export or a call to `org-w3ctr-fontify-code' selects its own report
+when it processes code.  A nested export can leave its report active
+even if it fails.  Highlighting more code in the outer export selects
+the outer report again.
+
+Show each engine's counts of highlighted and declined blocks, failures
+and unavailability.  List unknown languages, unmapped faces and unknown
+token slugs.  Each section lists the highest counts first.  Press
 \\[revert-buffer] in the report buffer to refresh it."
   (interactive)
   (unless t--fontify-last-state

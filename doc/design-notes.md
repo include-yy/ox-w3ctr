@@ -199,7 +199,11 @@ returns tokens.  The contract:
   and broken for the rest of the export; `plain` takes what is left, and a
   language every engine declined goes through
   `:html-fontify-unknown-language`.  Everything is counted in INFO's
-  `:html-fontify-state` and shown by `M-x org-w3ctr-show-fontify-report`.
+  `:html-fontify-state`. Each call to `org-w3ctr--fontify-state` points
+  `org-w3ctr--fontify-last-state` at that table.
+  `M-x org-w3ctr-show-fontify-report` follows the most recently active
+  run, even if the export later fails. See the nested export example
+  in [the highlighting guide](fontify.org).
 - Measured facts: Emacs 31 *asks* to install a missing tree-sitter
   grammar, which hangs a batch export, so `t--font-lock-tokens` binds
   `treesit-auto-install-grammar` to `never` (declared with `defvar`, or

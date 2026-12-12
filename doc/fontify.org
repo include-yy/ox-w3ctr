@@ -251,7 +251,18 @@ not used again in that export, so a dead helper costs one timeout,
 not one per block.  A block without a language never counts as
 unknown.
 
-=M-x org-w3ctr-show-fontify-report= shows what the last export did:
+=M-x org-w3ctr-show-fontify-report= shows counts for the most recently
+active highlighting run.  Each export keeps its own counts.  A body-only
+export or a direct call to =org-w3ctr-fontify-code= can also update the
+report.  Empty code and code without a language leave it unchanged.
+
+Suppose an export highlights two blocks.  A paragraph filter then
+exports a second document with one block.  The report shows one block,
+even if the nested export fails after highlighting it.  If the outer
+export highlights another block, the report switches back to the outer
+counts and shows three.  Press =g= to refresh an open report.
+
+Here is a sample report.
 
 #+begin_example
 Blocks fontified, by engine
@@ -332,8 +343,8 @@ character, or names an unknown slug, is a failure of the engine.
 
 - Engines never produce HTML.  Escaping happens once, in the renderer,
   so an engine (or the Node helper) cannot inject markup.
-- Every step is counted in INFO's =:html-fontify-state=, which the
-  report command reads.
+- Each INFO stores its counts in =:html-fontify-state=.  The report
+  command reads the table selected by =org-w3ctr--fontify-last-state=.
 - Called outside an export, =org-w3ctr-fontify-code= builds INFO from
   the current option values.
 
