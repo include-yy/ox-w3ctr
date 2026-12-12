@@ -1188,91 +1188,66 @@ number and self-link from `org-w3ctr--headline-secno' and
 
 ;;;; <meta>
 (defcustom t-viewport '((width "device-width")
-                        (initial-scale "1")
-                        (minimum-scale "")
-                        (maximum-scale "")
-                        (user-scalable ""))
-  "Viewport options for mobile-optimized sites.
+                        (initial-scale "1"))
+  "Options for the viewport meta tag, in output order.
 
-The following values are recognized:
+Each entry is a (KEY VALUE) pair.  KEY is a non-nil symbol or a
+non-blank string.  After trimming, keys must contain no whitespace,
+commas or equal signs.  VALUE is a string or nil.
 
-width          Size of the viewport.
-initial-scale  Zoom level when the page is first loaded.
-minimum-scale  Minimum allowed zoom level.
-maximum-scale  Maximum allowed zoom level.
-user-scalable  Whether zoom can be changed.
+Omit entries with nil or blank values.  If no entries remain, omit
+the viewport meta tag.
 
-The viewport meta tag is inserted when this variable has at least one
-non-blank entry.
-
-See the following site for a reference:
-https://developer.mozilla.org/en-US/docs/Mozilla/Mobile/Viewport_meta_tag"
+See https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/name/viewport"
   :group 'org-export-w3ctr
-  :type
-  '(choice
-    (const :tag "Disable" nil)
-    (list :tag "Enable"
-          (list :tag "Width of viewport"
-                (const :format "             " width)
-                (choice (const :tag "unset" "")
-                        (string)))
-          (list :tag "Initial scale"
-                (const :format "             " initial-scale)
-                (choice (const :tag "unset" "")
-                        (string)))
-          (list :tag "Minimum scale/zoom"
-                (const :format "             " minimum-scale)
-                (choice (const :tag "unset" "")
-                        (string)))
-          (list :tag "Maximum scale/zoom"
-                (const :format "             " maximum-scale)
-                (choice (const :tag "unset" "")
-                        (string)))
-          (list :tag "User scalable/zoomable"
-                (const :format "             " user-scalable)
-                (choice (const :tag "unset" "")
-                        (const "true")
-                        (const "false"))))))
+  ;; The list widget otherwise treats a missing value as an explicit nil.
+  :type '(repeat
+          (list :match (lambda (widget entry)
+                         (and (proper-list-p entry) (length= entry 2)
+                              (car entry) (widget-group-match widget entry)))
+                (choice (symbol :value width) string)
+                (choice string (const :tag "Omit" nil)))))
 
 (defcustom t-meta-tags #'t-meta-tags-default
-  "Form that is used to produce <meta> tags in the HTML head.
+  "Additional <meta> tags for the HTML head.
 
-This can be either:
-- A list where each item has the form (LABEL IDENTITY &optional CONTENT)
-  to be passed to `org-w3ctr--build-meta-entry' (CONTENT may be nil or
-  omitted).  Any nil items are ignored.
-- A function that takes the INFO plist as single argument and returns
-  such a list of items."
+Supply a list of entries or a function that takes the export INFO
+plist and returns such a list.  Each non-nil entry has the form
+\(LABEL IDENTITY &optional CONTENT).  Use strings for all three fields.
+For example, (\"name\" \"author\" \"Alice\") produces
+<meta name=\"author\" content=\"Alice\">.
+
+Omitting CONTENT or setting it to nil omits the content attribute.
+A nil entry skips the entire tag.  The default function
+`org-w3ctr-meta-tags-default' uses nil entries for missing metadata."
   :group 'org-export-w3ctr
   :type '(choice
-          (repeat (list (string :tag "Meta label")
-                        (string :tag "Label value")
-                        (choice (const :tag "None" nil)
-                                (string :tag "Content value"))))
+          (repeat
+           (choice (list (string :tag "Meta label")
+                         (string :tag "Label value")
+                         (choice (const :tag "Omit content attribute" nil)
+                                 (string :tag "Content value")))
+                   (const :tag "Skip tag" nil)))
           function))
 
 ;;;; Math
-(defcustom t-mathjax-config "\
+(defcustom t-mathjax-config
+  "\
 <script>
-  window.MathJax = {
-    tex: {
-      tags: 'ams'
-    }
-  };
+  window.MathJax = { tex: { tags: 'ams' } };
 </script>
 <script id=\"MathJax-script\" async
   src=\"https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js\">
-</script>
-"
-  "Configuration for MathJax rendering in HTML export.
+</script>"
+  "HTML setup for client-side MathJax rendering.
 
-Used for MathJax rendering (`:with-latex' is set to `mathjax', or
-its legacy alias t).
+The default math head function inserts this HTML into <head> when
+the page contains math and `:with-latex' is `mathjax' or t.
+The default setup loads MathJax 4 with AMS equation numbering.
 
-For detailed configuration options, see:
-https://docs.mathjax.org/en/latest/options/index.html"
+See https://docs.mathjax.org/en/latest/options/index.html"
   :group 'org-export-w3ctr
-  :type 'string)
+  :type 'text)
 
 (defcustom t-math-head-function #'t-math-head-default-function
   "Function returning the math setup to insert into <head>.
@@ -1283,29 +1258,25 @@ Called with the INFO plist; return a string (or nil)."
 
 ;;;; <head>
 (defcustom t-head ""
-  "Raw HTML content to insert into the <head> section.
+  "Raw HTML to insert in <head> before `org-w3ctr-head-extra'.
 
-This variable can contain the full HTML structure to provide a style,
-including the surrounding HTML tags.  It can be a string, or a function
-that accepts the INFO plist and returns a string.  As the value of this
-option simply gets inserted into the HTML <head> header, you can use it
-to add any arbitrary text to the header.
+Supply a string or a function that takes the export INFO plist and
+returns an HTML string or nil to insert nothing.
 
-You can set this on a per-file basis using #+HTML_HEAD:,
-or for publication projects using the `:html-head' property."
+Use #+HTML_HEAD: in a document or `:html-head' in a publishing project."
   :group 'org-export-w3ctr
-  :type '(choice string function))
+  :type '(choice text function))
 
 (defcustom t-head-extra ""
-  "More head information to add in the <head> section.
+  "Raw HTML to insert in <head> after `org-w3ctr-head'.
 
-It can be a string, or a function that accepts the INFO plist and
-returns a string.
+Supply a string or a function that takes the export INFO plist and
+returns an HTML string or nil to insert nothing.
 
-You can set this on a per-file basis using #+HTML_HEAD_EXTRA:,
-or for publication projects using the `:html-head-extra' property."
+Use #+HTML_HEAD_EXTRA: in a document or `:html-head-extra' in a
+publishing project."
   :group 'org-export-w3ctr
-  :type '(choice string function))
+  :type '(choice text function))
 
 (defcustom t-head-include-style t
   "Whether to include CSS styles in the exported HTML.
@@ -1336,7 +1307,7 @@ and not whitespace-only, it takes precedence over
   :type '(choice string (const nil)))
 
 (defcustom t-style-file (file-name-concat t--dir "assets" "style.css")
-  "Absolute file name of a CSS file to load styles from, or nil.
+  "Absolute path to a readable regular CSS file, or nil.
 
 This option is used as a fallback when `org-w3ctr-style' is empty or
 blank; when nil as well, no default style is loaded.  Setting a new
@@ -1350,8 +1321,9 @@ directory."
   :set (lambda (symbol value)
          (unless (or (null value)
                      (and (stringp value)
-                          (file-exists-p value)
-                          (file-name-absolute-p value)))
+                          (file-name-absolute-p value)
+                          (file-regular-p value)
+                          (file-readable-p value)))
            (error "Invalid style file: %S" value))
          (set-default symbol value)
          ;; Refresh the cached CSS.
@@ -8498,11 +8470,11 @@ blank.  Signal `org-w3ctr-error' if the supplied name is not a string."
       (t--nw-trim name))))
 
 (defun t-meta-tags-default (info)
-  "Return the default value for `org-w3ctr-meta-tags'.
+  "Return the default meta tag entries for export INFO.
 
-INFO is the info plist.  Return a list of items, each a list of
-arguments suitable for `org-w3ctr--build-meta-entry', describing the
-author, description, keywords, and generator meta tags."
+The first three entries describe the author, description and keywords.
+Each is nil when omitted.  The last entry names the generator.
+See `org-w3ctr-meta-tags' for the entry format."
   (declare (ftype (function (list) list))
            (important-return-value t))
   (list

@@ -70,9 +70,9 @@
 | `Priority` | ☑ | ☑ | ☑ | 确认回调收到的字母优先级为字符码，数字优先级为数值。 |
 | `Tags` | ☑ | ☑ | ☑ | 核对了标签原文、类名处理和仅在正文显示标签的行为。 |
 | `Headline` | ☑ | ☑ | ☑ | `HTML_CONTAINER` 属性和 `:html-container` 选项统一接受 `section`、`article`、`aside`、`nav`、`div` 及符合特殊块命名规则的自定义元素。 |
-| `<meta>` | ☐ | ☐ | ☐ | |
-| `Math` | ☐ | ☐ | ☐ | |
-| `<head>` | ☐ | ☐ | ☐ | |
+| `<meta>` | ☑ | ☑ | ☑ | 已简化 `viewport`，新旧默认值导出一致。Customize 支持 `org-w3ctr-meta-tags` 中的 `nil` 占位项。 |
+| `Math` | ☑ | ☑ | ☑ | 已精简 MathJax 默认脚本。验证了数学头部回调的调用条件、参数和返回值。 |
+| `<head>` | ☑ | ☑ | ☑ | 样式文件设置失败时保留原值和缓存。两个头部选项支持多行编辑，已说明回调返回 `nil` 的含义。 |
 | `Navbar` | ☐ | ☐ | ☐ | |
 | `CC badges` | ☐ | ☐ | ☐ | |
 | `Pre/Postamble` | ☐ | ☐ | ☐ | |

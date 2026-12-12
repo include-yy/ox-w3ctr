@@ -269,6 +269,40 @@ mismatch, and removes the advice in either case."
         ($n (funcall safe tag))
         ($n (widget-apply widget :match tag))))))
 
+;;;; <meta>
+
+(ert-deftest t-viewport ()
+  "Customize accepts viewport entries in any order, including the old default."
+  (require 'cus-edit)
+  (let ((widget (widget-convert (custom-variable-type 't-viewport))))
+    (dolist (value '(nil
+                     ((width "device-width"))
+                     ((initial-scale "1") (width "device-width"))
+                     (("viewport-fit" "cover") (width nil))
+                     ((width "device-width") (initial-scale "1")
+                      (minimum-scale "") (maximum-scale "") (user-scalable ""))))
+      (should (widget-apply widget :match value)))
+    (dolist (bad '(((width)) ((width . "1")) ((nil "1"))
+                   ((width "1" "2")) ((initial-scale 1))))
+      (should-not (widget-apply widget :match bad)))))
+
+(ert-deftest t-meta-tags ()
+  "Customize preserves nil entries in both generated and literal tag lists."
+  (require 'cus-edit)
+  (let ((type (custom-variable-type 't-meta-tags)))
+    (dolist (value (list (t-meta-tags-default nil)
+                         '(("name" "author" "Alice") nil ("name" "example" nil))))
+      (with-temp-buffer
+        (let ((widget (widget-create type :value value)))
+          (widget-setup)
+          (should (widget-apply widget :match value))
+          (should-not (widget-apply widget :validate))
+          ($l (widget-value widget) value))))
+    (let ((widget (widget-convert type)))
+      ($s (widget-apply widget :match '(("name" "example"))))
+      ($s (widget-apply widget :match #'t-meta-tags-default))
+      ($n (widget-apply widget :match '(("name" 42)))))))
+
 ;;; Basic utilities
 
 ;;;; OINFO helpers
@@ -1967,7 +2001,16 @@ must be classified here so the exclusion list cannot drift silently."
           (funcall setter 't-style-file orig)
           ($l t-style-file orig)
           ($n t--style-cache)
-          ($e! (funcall setter 't-style-file "relative/style.css")))
+          ;; Reject bad paths before changing the option or its cache.
+          (let ((cached (cons orig "<style>cached</style>")))
+            (setq t--style-cache cached)
+            (dolist (path (list "relative/style.css" t--dir))
+              ($e! (funcall setter 't-style-file path)))
+            (cl-letf (((symbol-function 'file-readable-p) #'ignore))
+              ($e! (funcall setter 't-style-file
+                            (file-name-concat t--dir "assets" "style.css"))))
+            ($l t-style-file orig)
+            ($q t--style-cache cached)))
       (setq t-style-file orig
             t--style-cache orig-cache))))
 
@@ -11351,6 +11394,8 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($n (f '(("a" nil) ("b" nil) ("c" "  "))))
     ($l (f '((width "  device-width  ")))
         "<meta name=\"viewport\" content=\"width=device-width\">\n")
+    ($l (f '((initial-scale "1") (width nil) ("viewport-fit" "cover")))
+        "<meta name=\"viewport\" content=\"initial-scale=1, viewport-fit=cover\">\n")
     ;; Malformed option, entry, key, or non-string value signals org-w3ctr-error.
     (dolist (bad '("bad"
                    ((width . "1"))
@@ -11362,15 +11407,17 @@ using `signal' for WINNER when the dispatcher signals an error."
                    (("a,b" "1"))
                    ((initial-scale 1))))
       ($e! (f bad) 'org-w3ctr-error)))
-  (t-check-element-values
-   #'t--build-viewport-options
-   `(("" ,($c "<meta name=\"viewport\" content=\"width=device-width,"
-              " initial-scale=1\">\n")))
-   nil '(:html-viewport ((width "device-width")
-                         (initial-scale "1")
-                         (minimum-scale "")
-                         (maximum-scale "")
-                         (user-scalable "")))))
+  ;; The compact default and the original five entries emit the same tag.
+  (dolist (options '(nil (:html-viewport ((width "device-width")
+                                          (initial-scale "1")
+                                          (minimum-scale "")
+                                          (maximum-scale "")
+                                          (user-scalable "")))))
+    (t-check-element-values
+     #'t--build-viewport-options
+     `(("" ,($c "<meta name=\"viewport\" content=\"width=device-width,"
+                " initial-scale=1\">\n")))
+     nil options)))
 
 (ert-deftest t--get-info-title-raw ()
   "Tests for `org-w3ctr--get-info-title-raw'."
@@ -11708,7 +11755,13 @@ using `signal' for WINNER when the dispatcher signals an error."
             ((symbol-function 't--has-math-p)
              (lambda (_info) nil)))
     ($l (t--build-head '(:html-head (lambda (_info) "FN\n")))
-        ($c "<head>\n" "META\n" "FN\n" "</head>\n")))
+        ($c "<head>\n" "META\n" "FN\n" "</head>\n"))
+    (let* (calls
+           (info (list :html-head (lambda (i) (push (cons 'head i) calls) nil)
+                       :html-head-extra (lambda (i) (push (cons 'extra i) calls) nil))))
+      ($l (t--build-head info) "<head>\nMETA\n</head>\n")
+      ($l (mapcar #'car (reverse calls)) '(head extra))
+      (dolist (call calls) ($q (cdr call) info))))
   ;; Style, math, and client highlighting heads without trailing newlines are normalized.
   (cl-letf (((symbol-function 't--build-meta-info) (lambda (_info) "META\n"))
             ((symbol-function 't--use-default-style-p) (lambda (_info) t))
