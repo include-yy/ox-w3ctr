@@ -8,30 +8,7 @@
 
 ### 1A：锁定边界与契约（当前重点）
 
-#### 选项兼容性对照表与校验边界收敛 `options`
-
-`:options-alist` 的顺序、`:type` 与 `:safe` 谓词已整理完毕并由测试锁定。[选项兼容性对照表](doc/option-compatibility.md)已覆盖两个后端的声明、迁移方式及当前校验行为，附[生成与防漂移检查脚本](doc/gen-option-compatibility.el)。
-
-**首轮七处校验缺口已修复**。三个文档布尔开关在导出开始时检查，两个函数选项、行内标记的包裹字符串对和图片规则在使用时检查。见[校验行为及示例](doc/option-compatibility.md#validation-findings)。
-
-**函数型选项的配置契约已统一**。声明为 `:type 'function` 的选项由 Org 将配置值写入 INFO，在使用时拒绝缺失值或 `nil`。四个可禁用的钩子以及回调返回值的约定保持不变，见[函数选项说明](doc/option-compatibility.md#function-options)。
-
-**默认前言已遵守 `date:` 和 `creator:`**。两个开关分别控制发布日期和创建工具行，详见[前言元数据](doc/option-compatibility.md#preamble-metadata)。
-
-**行内标记已改用字符串对**。`org-w3ctr-text-markup-alist` 与脚注包装器统一使用 `(PREFIX . SUFFIX)`，见[迁移示例](doc/option-compatibility.md#inline-markup)。下一步复核文档选项入口。校验边界如下：
-
-- **由本包校验**（不合法时显式报 `org-w3ctr-error`）：面向文档的输入（`#+KEYWORD:`、`#+OPTIONS:`、`#+ATTR__:`、`#+NAME:`、`CUSTOM_ID` 等）、拼写错误会静默落入错误分支的枚举/范围开关，以及结构化选项（alist、plist、vector、cons 对）。
-- **由调用方负责**（不做样板式 `stringp` 检查）：纯 Elisp 布尔开关，以及透传的原始 HTML / 纯字符串选项（如 `org-w3ctr-footnote-separator`、`org-w3ctr-footnote-section-title`、`org-w3ctr-toc-title`、`org-w3ctr-extension`）。
-
-已记入对照表的刻意差异：
-
-- `org-w3ctr-footnote-wrapper` 接受原始 HTML 字符串组成的 `(PREFIX . SUFFIX)` cons 对，而非 `ox-html` 的 `format` 字符串（`org-html-footnote-format`）；`org-w3ctr-footnote-section-title` 是用于 `<section id="references">` 的纯标题字符串，而非 `ox-html` 的 `org-html-footnotes-section` 模板。
-- `org-w3ctr--link-path` 刻意省略了 `:html-link-use-abs-url`（以及文件链接上的 `:html-link-home`）。
-- 传统 home/up 导航栏输出本包自己的 `<nav id="navbar">` 标记，刻意不用 `ox-html` 的 `<div id="org-div-home-and-up">`。
-- `:html-home/up-format` 保留与 `ox-html` 关键字的兼容（`HTML_HOME/UP_FORMAT`、`newline`）；`org-w3ctr-home/up-format` 是裸 `format` 字符串，是改为 `*-function` 的自然候选。
-- `org-w3ctr-preamble` 和 `org-w3ctr-postamble` 接受“以导出选项 plist 为参数的函数”或 `nil`。将旧字符串模板迁移为返回目标 HTML 的函数。
-- 特殊块（special block）：存在用户属性时，`org-w3ctr--special-block-builtin` 直接替换类型 class，而非像 `ox-html` 那样拼接（`class="user TYPE"`）——刻意设计（显式优于隐式）。
-- 示例块与代码块遵循最大灵活性原则：`#+attr__:` / `#+attr_html:` 会替换整个属性列表，因此省略 `example` 也会同时去掉 W3C 外框及其 `"Example N"` 计数器；写 `[example foo]` 可同时保留两者。带标题（caption）的代码块仅在作者未提供属性时自动附带 `class="example"`（该 class 用于定位 self-link 并承载标题框）。
+参考资料：[选项兼容性对照表](doc/option-compatibility.md)（[生成与检查](doc/gen-option-compatibility.el)） · [外部依赖清单](doc/external-dependencies.md)（[生成与检查](doc/gen-external-dependencies.el)）
 
 #### `:html-latex-preamble` 命名与客户端 MathJax 复用 `options` `math`
 
@@ -39,20 +16,6 @@
 
 - **客户端复用**：考察客户端 MathJax（`mathjax` 模式）是否也应消费这份 preamble（例如在页面中注入或接入 MathJax 配置），使客户端与服务端在自定义宏与 `\require{...}` 上行为一致。
 - **关键字命名**：评估是否将 `#+LATEX:` 改为更明确的 `#+HTML_LATEX_PREAMBLE:` 或 `#+LATEX_HEADER:` 等，避免与 `ox-latex` 语义混淆。
-
-#### 依赖分析与内部单向分层 `arch`
-
-**已完成外部依赖清点**。见[外部依赖清单与隔离测试](doc/external-dependencies.md)和[生成及防漂移检查脚本](doc/gen-external-dependencies.el)。隔离测试确认，在未加载 `ox-html` 和 `ox-latex` 时，除显式对照 HTML5 元素表的测试外，其余测试仍可通过。
-
-**已完成小节分层**。保留 `;;;` 大章的 Org 语法分类和转码器顺序，按大章名与 `;;;;` 小节名识别依赖单元。[小节依赖检查](.agents/skills/ox-w3ctr-lint/scripts/section-deps.el)已纳入 lint，检查跨小节的函数和变量引用是否成环。允许大章之间双向引用及小节内递归。
-
-#### 外部函数兼容性审计 `compat`
-
-在依赖/调用图梳理确定外部接口面后，对照声明的版本要求（目前为 `Package-Requires: ((emacs "32.0.50"))`，并评估是否需要回退兼容 Emacs 31 及对应内置 Org），审计 `ox-w3ctr.el` 使用的全部非 `org-w3ctr-*` 函数、宏、变量与 `declare` 形式：
-
-- 标出依赖较新 Emacs 或 Org 版本的符号、参数与 `declare` 属性（决定是保留版本要求、避开它们，还是显式声明 `org` 最低版本）。
-- 列出私有的外部符号（如 `org-export--*`、`org-element--*`）与已废弃符号，为未文档化契约（如加载期 `plist-put` 探针）补充文档或防护。
-- 核查 `require` 完整性，确保没有任何外部调用依赖偶然的 autoload 或传递性 require。
 
 ### 1B：跨切面不变量与终版回归
 
@@ -79,9 +42,9 @@
 - **目录与图表/代码列表**：审计从 `org-w3ctr--toc-entry-backend` 可达的全部对象与 transcoder（链接、脚注、target、radio target、定界/裸数学公式中的 MathML `href` 与 SVG `<a>`、原始 HTML/导出片段、行内 Lisp/sexp、行内代码块），检查嵌套交互元素、重复 ID 以及块级元素嵌套在行内元素中的问题。
 - **Org 链接描述与短语容器**：审计 `<a>` 内的嵌套交互内容（包括链接描述中的公式引用、可点击图片、链接内脚注），以及 `<p>` / `<span>` / 标题内部的块级 HTML。
 
-#### 文档与代码防漂移检查 `review` `doc`
+#### 用户文档与代码防漂移检查 `review` `doc`
 
-利用“AI 是维护者”的优势，为关键用户文档与选项对照表补充轻量交叉检查脚本（核对选项名、默认值、`#+KEYWORD:` / `#+OPTIONS:` 清单是否与源码一致），避免代码演进后文档静默过时。
+为关键用户文档补充轻量检查，核对文档中的选项名、默认值、`#+KEYWORD:` 与 `#+OPTIONS:` 是否与源码一致。
 
 #### 测试体系升级：独立裁判、组合扫描与蜕变测试 `test`
 

@@ -16,9 +16,11 @@ questions at the end do not change the interface.
 | If your HTML document uses… | In W3CTR |
 |---|---|
 | `#+OPTIONS: html-style:nil` | Keep this switch. An export plist must use `:html-head-include-style` instead of `:html-head-include-default-style`. |
-| `#+OPTIONS: html-inline-images:nil html-indent:t` | These switches have no W3CTR binding. Use `:html-inline-images nil :html-indent t` in the export plist, or set the corresponding W3CTR variables. |
+| `#+OPTIONS: html-inline-images:nil` | Keep the switch to export matching images as ordinary links. Standalone images no longer produce figures. |
+| `#+OPTIONS: html-self-link-headlines:nil` | Use this to match HTML's default. W3CTR enables heading self-links by default. Section IDs and TOC links remain intact. |
+| `#+OPTIONS: html-indent:t` | This switch has no W3CTR binding. Set `:html-indent t` in the export plist or configure `org-w3ctr-indent`. |
 | `#+HTML_CONTAINER: main` | Set `org-w3ctr-container-element` or `:html-container`. A heading's `HTML_CONTAINER` property still overrides it. |
-| `#+OPTIONS: html-preamble:t html-postamble:auto` | Omit both to use the shipped functions. A switch value of `nil` disables the corresponding output. The values `t` and `auto` cause errors here. |
+| `#+OPTIONS: html-preamble:t html-postamble:auto` | Keep `html-preamble:t`. Replace `auto` with `t` to allow the configured postamble or `nil` to hide it. |
 | `#+HTML_PREAMBLE:` or `#+HTML_POSTAMBLE:` | Neither keyword is registered. Supply an INFO function in Lisp. The default preamble contains metadata and the postamble contains the back-to-top link. |
 | `#+AUTHOR: *Alice*` | The author is plain text. Repeated AUTHOR lines join with spaces. HTML inherits Org's secondary-string parser. |
 | `#+OPTIONS: date:nil creator:nil` | Hide both the publication date and creation tools rows in the default preamble. The switches work independently. |
@@ -77,14 +79,31 @@ The callback's **return value** has its own contract. For example, a
 TODO formatter may return nil to omit a keyword, while an external link
 resolver must return a string. Errors raised by a valid callback propagate.
 
+### Preamble and postamble switches
+
+The document controls visibility independently of the Lisp functions.
+For example, `#+OPTIONS: html-preamble:nil html-postamble:t` hides the
+preamble and allows the configured postamble to run. A subtree can
+override those switches with its `EXPORT_OPTIONS` property.
+
+| Document switch | Boolean INFO key | Lisp function key |
+|---|---|---|
+| `html-preamble:` | `:html-include-preamble` | `:html-preamble` |
+| `html-postamble:` | `:html-include-postamble` | `:html-postamble` |
+
+Both switches default to `t`. A switch set to `t` cannot re-enable a
+function that Lisp set to nil. A switch set to `nil` skips the call
+without overwriting the function in INFO. Existing Lisp callers can
+keep using the function keys to supply an INFO function or nil.
+
 <!-- BEGIN GENERATED -->
 ## Backend declarations
 
-W3CTR declares **73** keys and HTML declares **69**. **26** keys share a name, **47** occur only in W3CTR's list and **43** only in HTML's list.
+W3CTR declares **75** keys and HTML declares **69**. **26** keys share a name, **49** occur only in W3CTR's list and **43** only in HTML's list.
 
-Of the shared keys, **12** have different document inputs or parsing rules.
+Of the shared keys, **10** have different document inputs or parsing rules.
 
-W3CTR declares 16 file keywords and 8 switches. 49 keys have neither.
+W3CTR declares 16 file keywords and 10 switches. 49 keys have neither.
 
 The following Custom settings have no backend option entry.
 
@@ -109,14 +128,14 @@ Compare the document inputs before reusing an HTML file. See the W3CTR inventory
 | `:with-latex` | `tex:` | `tex:` | `org-html-with-latex` → `t` | `org-w3ctr-with-latex` → `mathjax` |
 | `:html-text-markup-alist` | — | — | `org-html-text-markup-alist` | `org-w3ctr-text-markup-alist` |
 | `:html-link-org-files-as-html` | `html-link-org-files-as-html:` | — | `org-html-link-org-files-as-html` → `t` | `org-w3ctr-link-org-files-as-html` → `t` |
-| `:html-inline-images` | `html-inline-images:` | — | `org-html-inline-images` → `t` | `org-w3ctr-inline-images` → `t` |
+| `:html-inline-images` | `html-inline-images:` | `html-inline-images:` | `org-html-inline-images` → `t` | `org-w3ctr-inline-images` → `t` |
 | `:html-inline-image-rules` | — | — | `org-html-inline-image-rules` | `org-w3ctr-inline-image-rules` |
 | `:html-extension` | — | — | `org-html-extension` → `"html"` | `org-w3ctr-extension` → `"html"` |
 | `:html-todo-kwd-class-prefix` | `html-todo-kwd-class-prefix:` | — | `org-html-todo-kwd-class-prefix` → `""` | `org-w3ctr-todo-kwd-class-prefix` → `""` |
 | `:html-tag-class-prefix` | `html-tag-class-prefix:` | — | `org-html-tag-class-prefix` → `""` | `org-w3ctr-tag-class-prefix` → `""` |
 | `:html-toplevel-hlevel` | `html-toplevel-hlevel:` | — | `org-html-toplevel-hlevel` → `2` | `org-w3ctr-toplevel-hlevel` → `2` |
 | `:html-container` | `#+HTML_CONTAINER:` | — | `org-html-container-element` → `"div"` | `org-w3ctr-container-element` → `"section"` |
-| `:html-self-link-headlines` | `html-self-link-headlines:` | — | `org-html-self-link-headlines` → `nil` | `org-w3ctr-self-link-headlines` → `t` |
+| `:html-self-link-headlines` | `html-self-link-headlines:` | `html-self-link-headlines:` | `org-html-self-link-headlines` → `nil` | `org-w3ctr-self-link-headlines` → `t` |
 | `:html-viewport` | — | — | `org-html-viewport` | `org-w3ctr-viewport` |
 | `:description` | `#+DESCRIPTION:` `newline` | `#+DESCRIPTION:` `newline` | `nil` | `nil` |
 | `:keywords` | `#+KEYWORDS:` `space` | `#+KEYWORDS:` `space` | `nil` | `nil` |
@@ -125,8 +144,8 @@ Compare the document inputs before reusing an HTML file. See the W3CTR inventory
 | `:html-link-home` | `#+HTML_LINK_HOME:` | `#+HTML_LINK_HOME:` | `org-html-link-home` → `""` | `org-w3ctr-link-home` → `""` |
 | `:html-link-up` | `#+HTML_LINK_UP:` | `#+HTML_LINK_UP:` | `org-html-link-up` → `""` | `org-w3ctr-link-up` → `""` |
 | `:html-home/up-format` | `#+HTML_HOME/UP_FORMAT:` `newline` | `#+HTML_HOME/UP_FORMAT:` `newline` | `org-html-home/up-format` | `org-w3ctr-home/up-format` |
-| `:html-preamble` | `#+HTML_PREAMBLE:` `html-preamble:` `newline` | `html-preamble:` | `org-html-preamble` → `t` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` |
-| `:html-postamble` | `#+HTML_POSTAMBLE:` `html-postamble:` `newline` | `html-postamble:` | `org-html-postamble` → `auto` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` |
+| `:html-preamble` | `#+HTML_PREAMBLE:` `html-preamble:` `newline` | — | `org-html-preamble` → `t` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` |
+| `:html-postamble` | `#+HTML_POSTAMBLE:` `html-postamble:` `newline` | — | `org-html-postamble` → `auto` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` |
 | `:creator` | `#+CREATOR:` | `#+CREATOR:` | `org-html-creator-string` | `org-w3ctr-creator-string` |
 | `:subtitle` | `#+SUBTITLE:` `parse` | `#+SUBTITLE:` `parse` | `nil` | `nil` |
 | `:html-indent` | `html-indent:` | — | `org-html-indent` → `nil` | `org-w3ctr-indent` → `nil` |
@@ -164,7 +183,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-timestamp-formats`](info-contract.md#L49) | — | `org-w3ctr-timestamp-formats` → `raw` | checked | Raw Org text, nil, or a pair of date and date-time formats. |
 | [`:html-timestamp-format-function`](info-contract.md#L50) | — | `org-w3ctr-timestamp-format-function` → `org-w3ctr-timestamp-default-format-function` | required hook | A required formatter receives TIMESTAMP and INFO and returns a string. |
 | [`:html-link-org-files-as-html`](info-contract.md#L51) | — | `org-w3ctr-link-org-files-as-html` → `t` | caller | Rewrite the .org extension in file links. No document switch. |
-| [`:html-inline-images`](info-contract.md#L52) | — | `org-w3ctr-inline-images` → `t` | caller | Enable inline images and standalone figures. No document switch. |
+| [`:html-inline-images`](info-contract.md#L52) | `html-inline-images:` | `org-w3ctr-inline-images` → `t` | flag | On by default. Nil renders image links as ordinary links and suppresses standalone figures. |
 | [`:html-inline-image-rules`](info-contract.md#L53) | — | `org-w3ctr-inline-image-rules` | checked | Validate each link type and regexp pair before passing the rules to Org. Different default extensions. Nil selects Org's default rule. |
 | [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | caller | File extension without a leading dot. Also used for rewritten .org links. |
 | [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | required hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
@@ -177,7 +196,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-toplevel-hlevel`](info-contract.md#L62) | — | `org-w3ctr-toplevel-hlevel` → `2` | checked | Integer from 2 through 6. Checked by headline and TOC builders. |
 | [`:html-honor-ox-headline-levels`](info-contract.md#L63) | — | `org-w3ctr-honor-ox-headline-levels` → `nil` | caller | Also apply Org's headline depth cutoff. Levels beyond h6 always become list items. |
 | [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Validate the tag name. Per-heading HTML_CONTAINER properties still work. The file keyword is absent. |
-| [`:html-self-link-headlines`](info-contract.md#L65) | — | `org-w3ctr-self-link-headlines` → `t` | caller | Self-links are on by default. No document switch. |
+| [`:html-self-link-headlines`](info-contract.md#L65) | `html-self-link-headlines:` | `org-w3ctr-self-link-headlines` → `t` | flag | On by default in W3CTR and off by default in HTML. Nil removes heading self-links while preserving IDs and TOC links. |
 | [`:html-heading-format-function`](info-contract.md#L66) | — | `org-w3ctr-heading-format-function` → `org-w3ctr-heading-default-format-function` | required hook | Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO. |
 | [`:html-viewport`](info-contract.md#L67) | — | `org-w3ctr-viewport` | checked | Validate the list, entry shape, keys and values before building the viewport meta tag. |
 | [`:html-meta-tags`](info-contract.md#L68) | — | `org-w3ctr-meta-tags` → `org-w3ctr-meta-tags-default` | checked | Accept a list or an INFO function producing meta entries. Check entries when building the head. |
@@ -198,18 +217,20 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-license`](info-contract.md#L83) | `license:` | `org-w3ctr-public-license` → `nil` | checked | The default license formatter looks up the symbol in the license table. Nil is a registered choice. |
 | [`:html-license-format-function`](info-contract.md#L84) | — | `org-w3ctr-license-format-function` → `org-w3ctr-license-default-format-function` | required hook | Render the license row in the default preamble. |
 | [`:html-cc-badges-format-function`](info-contract.md#L85) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | required hook | Render badges for LICENSE and INFO. |
-| [`:html-preamble`](info-contract.md#L86) | `html-preamble:` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil. No HTML_PREAMBLE keyword, boolean enable value or language template. |
-| [`:html-postamble`](info-contract.md#L87) | `html-postamble:` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil. No HTML_POSTAMBLE keyword, auto mode or language template. |
-| [`:creator`](info-contract.md#L88) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
-| [`:html-toc-element`](info-contract.md#L89) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
-| [`:html-toc-title`](info-contract.md#L90) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
-| [`:html-toc-headline-format-function`](info-contract.md#L91) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
-| [`:html-logo`](info-contract.md#L92) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
-| [`:html-logo-format-function`](info-contract.md#L93) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
-| [`:html-include-fixup-js`](info-contract.md#L94) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
-| [`:html-fixup-js`](info-contract.md#L95) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
-| [`:subtitle`](info-contract.md#L96) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
-| [`:html-indent`](info-contract.md#L97) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
+| [`:html-include-preamble`](info-contract.md#L86) | `html-preamble:` | `t` | flag | Allow the configured preamble function to run. Nil suppresses the preamble. |
+| [`:html-preamble`](info-contract.md#L87) | — | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_PREAMBLE keyword or language template. |
+| [`:html-include-postamble`](info-contract.md#L88) | `html-postamble:` | `t` | flag | Allow the configured postamble function to run. Nil suppresses the postamble. |
+| [`:html-postamble`](info-contract.md#L89) | — | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_POSTAMBLE keyword, auto mode or language template. |
+| [`:creator`](info-contract.md#L90) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
+| [`:html-toc-element`](info-contract.md#L91) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
+| [`:html-toc-title`](info-contract.md#L92) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
+| [`:html-toc-headline-format-function`](info-contract.md#L93) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
+| [`:html-logo`](info-contract.md#L94) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
+| [`:html-logo-format-function`](info-contract.md#L95) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
+| [`:html-include-fixup-js`](info-contract.md#L96) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
+| [`:html-fixup-js`](info-contract.md#L97) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
+| [`:subtitle`](info-contract.md#L98) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
+| [`:html-indent`](info-contract.md#L99) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
 
 ## HTML-only declarations
 
@@ -319,9 +340,12 @@ signals `org-w3ctr-error` when the corresponding markup is used.
 
 ## Validation findings
 
-The options filter checks `html-style`, `cc-badges` and `fixup-js` on every
-export, including body-only output and documents without a license.
-This also applies to Lisp overrides of these three document switches.
+The options filter checks `html-inline-images`, `html-self-link-headlines`,
+`html-style`, `cc-badges`, `html-preamble`, `html-postamble` and `fixup-js`
+on every export, including body-only output and documents without a
+license. Only `t` and `nil` are valid, including for Lisp overrides of
+these boolean keys. A subtree's `EXPORT_OPTIONS` property can override
+the document's switches.
 Other checks run when the relevant consumer needs the option. For example,
 an unknown math mode may go unnoticed in a document without math.
 
@@ -332,6 +356,7 @@ an unknown math mode may go unnoticed in a document without math.
 | `:html-toplevel-hlevel 9` with a normal heading | `org-w3ctr-error` for the level. |
 | `#+HTML_HOME/UP_FORMAT: %s%s%s` with an up link | The legacy formatter wraps the bad format in `org-w3ctr-error`. |
 | `html-style:typo`, `cc-badges:typo` or `fixup-js:typo` | `org-w3ctr-error` identifies the switch and value before the template runs. |
+| `html-preamble:ignore` or `html-postamble:auto` | `org-w3ctr-error` rejects non-boolean values even when exporting the body alone. |
 | Non-callable custom math formatter or special-block head function, with that path active | `org-w3ctr-error` identifies the option and value. Errors from a valid callback propagate unchanged. |
 | Legacy bold value `"<b>%s</b>"` or a pair with a non-string part | `org-w3ctr-error` identifies the option, markup type and invalid wrapper. |
 | Image rule with regexp `"["` and a file image | `org-w3ctr-error` identifies the offending rule and regexp error. |

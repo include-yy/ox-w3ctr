@@ -16,7 +16,7 @@ emacs --batch -L . -l doc/gen-info-contract.el -- --check # drift check
 ```
 
 <!-- BEGIN GENERATED -->
-## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 73 keys)
+## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 75 keys)
 
 Dead options (0 readers): **0**.
 
@@ -49,7 +49,7 @@ Dead options (0 readers): **0**.
 | `:html-timestamp-formats` | — | — | `org-w3ctr-timestamp-formats` | — | yes | `org-w3ctr--checked-timestamp-formats` |
 | `:html-timestamp-format-function` | — | — | `org-w3ctr-timestamp-format-function` | — | yes | `org-w3ctr-timestamp` |
 | `:html-link-org-files-as-html` | — | — | `org-w3ctr-link-org-files-as-html` | — | yes | `org-w3ctr--link-org-files-as-html` |
-| `:html-inline-images` | — | — | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr-image-link-filter`, `org-w3ctr-standalone-image-p` |
+| `:html-inline-images` | — | `html-inline-images` | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr-image-link-filter`, `org-w3ctr-options-filter`, `org-w3ctr-standalone-image-p` |
 | `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--get-inline-image-rules` |
 | `:html-extension` | — | — | `org-w3ctr-extension` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-external-link-function` | — | — | `org-w3ctr-external-link-function` | — | yes | `org-w3ctr--resolve-external-link` |
@@ -62,7 +62,7 @@ Dead options (0 readers): **0**.
 | `:html-toplevel-hlevel` | — | — | `org-w3ctr-toplevel-hlevel` | — | yes | `org-w3ctr--build-table-of-contents`, `org-w3ctr--get-headline-hlevel` |
 | `:html-honor-ox-headline-levels` | — | — | `org-w3ctr-honor-ox-headline-levels` | — | yes | `org-w3ctr--low-level-headline-p` |
 | `:html-container` | — | — | `org-w3ctr-container-element` | — | — | `org-w3ctr--headline-container` |
-| `:html-self-link-headlines` | — | — | `org-w3ctr-self-link-headlines` | — | — | `org-w3ctr--headline-self-link` |
+| `:html-self-link-headlines` | — | `html-self-link-headlines` | `org-w3ctr-self-link-headlines` | — | — | `org-w3ctr--headline-self-link`, `org-w3ctr-options-filter` |
 | `:html-heading-format-function` | — | — | `org-w3ctr-heading-format-function` | — | yes | `org-w3ctr--build-normal-headline` |
 | `:html-viewport` | — | — | `org-w3ctr-viewport` | — | yes | `org-w3ctr--build-viewport-options` |
 | `:html-meta-tags` | — | — | `org-w3ctr-meta-tags` | — | yes | `org-w3ctr--build-meta-tags` |
@@ -83,8 +83,10 @@ Dead options (0 readers): **0**.
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |
 | `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | yes | `org-w3ctr-format-public-license` |
 | `:html-cc-badges-format-function` | — | — | `org-w3ctr-cc-badges-format-function` | — | — | `org-w3ctr-license-default-format-function` |
-| `:html-preamble` | — | `html-preamble` | `org-w3ctr-preamble` | — | — | `org-w3ctr--build-pre/postamble` |
-| `:html-postamble` | — | `html-postamble` | `org-w3ctr-postamble` | — | — | `org-w3ctr--build-pre/postamble` |
+| `:html-include-preamble` | — | `html-preamble` | `t` | — | — | `org-w3ctr--build-pre/postamble`, `org-w3ctr-options-filter` |
+| `:html-preamble` | — | — | `org-w3ctr-preamble` | — | — | `org-w3ctr--build-pre/postamble` |
+| `:html-include-postamble` | — | `html-postamble` | `t` | — | — | `org-w3ctr--build-pre/postamble`, `org-w3ctr-options-filter` |
+| `:html-postamble` | — | — | `org-w3ctr-postamble` | — | — | `org-w3ctr--build-pre/postamble` |
 | `:creator` | `CREATOR` | — | `org-w3ctr-creator-string` | — | — | `org-w3ctr-preamble-default-function` |
 | `:html-toc-element` | — | — | `org-w3ctr-toc-element` | — | — | `org-w3ctr--get-info-toc-element` |
 | `:html-toc-title` | — | — | `org-w3ctr-toc-title` | — | — | `org-w3ctr--build-table-of-contents` |

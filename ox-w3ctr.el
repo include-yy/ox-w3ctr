@@ -237,7 +237,7 @@
     (:html-timestamp-format-function nil nil t-timestamp-format-function)
     ;; Link and Images
     (:html-link-org-files-as-html nil nil t-link-org-files-as-html)
-    (:html-inline-images nil nil t-inline-images)
+    (:html-inline-images nil "html-inline-images" t-inline-images)
     (:html-inline-image-rules nil nil t-inline-image-rules)
     (:html-extension nil nil t-extension)
     (:html-external-link-function nil nil t-external-link-function)
@@ -254,7 +254,7 @@
     (:html-toplevel-hlevel nil nil t-toplevel-hlevel)
     (:html-honor-ox-headline-levels nil nil t-honor-ox-headline-levels)
     (:html-container nil nil t-container-element)
-    (:html-self-link-headlines nil nil t-self-link-headlines)
+    (:html-self-link-headlines nil "html-self-link-headlines" t-self-link-headlines)
     (:html-heading-format-function nil nil t-heading-format-function)
     ;; <meta>
     (:html-viewport nil nil t-viewport)
@@ -281,8 +281,10 @@
     (:html-license-format-function nil nil t-license-format-function)
     (:html-cc-badges-format-function nil nil t-cc-badges-format-function)
     ;; Pre/Postamble
-    (:html-preamble nil "html-preamble" t-preamble)
-    (:html-postamble nil "html-postamble" t-postamble)
+    (:html-include-preamble nil "html-preamble" t)
+    (:html-preamble nil nil t-preamble)
+    (:html-include-postamble nil "html-postamble" t)
+    (:html-postamble nil nil t-postamble)
     (:creator "CREATOR" nil t-creator-string)
     ;; Table of Contents
     (:html-toc-element nil nil t-toc-element)
@@ -909,7 +911,9 @@ extension."
   :safe #'booleanp)
 
 (defcustom t-inline-images t
-  "Non-nil means render matching image links as <img> elements.
+  "Whether to render matching image links as <img> elements.
+
+Set `html-inline-images' to t or nil on the #+OPTIONS line.
 When nil, export image links as ordinary links.  An image description
 such as file:a.png in `[[URL][file:a.png]]' then remains text."
   :group 'org-export-w3ctr
@@ -1084,7 +1088,10 @@ export."
                    (string-match-p "\\`[a-zA-Z][a-zA-Z0-9-]*\\'" v)))))
 
 (defcustom t-self-link-headlines t
-  "Non-nil means headlines include a self-link anchor."
+  "Whether to include a self-link anchor in each normal heading.
+
+Set `html-self-link-headlines' to t or nil on the #+OPTIONS line.
+Turning off self-links preserves section IDs and links from the TOC."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
@@ -1417,6 +1424,8 @@ shared SVG sprite or inline <svg>."
 
 The function receives the export options plist INFO.  Return an HTML
 string, or nil to omit the preamble.  Blank strings are also omitted.
+Set #+OPTIONS: html-preamble:nil to skip the function for a document.
+The default switch value t leaves the Lisp setting in control.
 Server-side math can reuse Org nodes in the document math scan."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "None" nil) function))
@@ -1425,6 +1434,8 @@ Server-side math can reuse Org nodes in the document math scan."
   "Function that returns the HTML postamble, or nil to omit it.
 
 The function follows the same contract as `org-w3ctr-preamble'.
+Set #+OPTIONS: html-postamble:nil to skip the function for a document.
+The default switch value t leaves the Lisp setting in control.
 The default returns a link back to the document title."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "None" nil) function))
@@ -8468,7 +8479,9 @@ and which receives INFO.  Return its result as a string.  Signal
 ;;;; Preamble and Postamble
 
 ;; Options:
+;; - :html-include-preamble (html-preamble)
 ;; - :html-preamble (`org-w3ctr-preamble')
+;; - :html-include-postamble (html-postamble)
 ;; - :html-postamble (`org-w3ctr-postamble')
 ;; - :with-date (`org-export-with-date')
 ;; - :date #+DATE:
@@ -8478,15 +8491,18 @@ and which receives INFO.  Return its result as a string.  Signal
 
 (defun t--build-pre/postamble (type info)
   "Return the preamble or postamble of TYPE for export INFO.
-TYPE is `preamble' or `postamble'.  Call its configured function with
-INFO and normalize the returned HTML to end in a newline.  Return the
-empty string for a disabled function or a nil or blank result.
+TYPE is `preamble' or `postamble'.  When its document switch is on,
+call the configured function with INFO and normalize its HTML to end
+in a newline.  Return the empty string when the switch is off, the
+function is nil, or the result is nil or blank.
 Signal `org-w3ctr-error' for an invalid TYPE, option, or result."
   (declare (ftype (function (symbol list) string))
            (important-return-value t))
   (let ((fun (pcase type
-               ('preamble (t--pget info :html-preamble))
-               ('postamble (t--pget info :html-postamble))
+               ('preamble (and (t--pget info :html-include-preamble)
+                               (t--pget info :html-preamble)))
+               ('postamble (and (t--pget info :html-include-postamble)
+                                (t--pget info :html-postamble)))
                (_ (t-error "Invalid pre/postamble type: %S" type)))))
     (when (and fun (not (functionp fun)))
       (t-error "Invalid %s: %S" type fun))
@@ -9238,21 +9254,27 @@ and INFO the export options plist."
 
 ;;;; Filter Functions
 
+(defun t--check-boolean-option (name value)
+  "Check VALUE for the #+OPTIONS switch NAME.
+Signal `org-w3ctr-error' unless VALUE is t or nil."
+  (declare (ftype (function (string t) null)))
+  (unless (booleanp value)
+    (t-error "Invalid #+OPTIONS: %s:%S (expected t or nil)" name value)))
+
 (defun t-options-filter (info _backend)
   "Check the document switches in INFO before parsing the export tree.
 BACKEND is unused.  Return INFO unchanged.  Signal `org-w3ctr-error'
 for non-boolean values even when the export omits the corresponding
 part of the template."
   (declare (ftype (function (list symbol) list)))
-  (let ((style (t--pget info :html-head-include-style))
-        (badges (t--pget info :html-use-cc-badges))
-        (fixup (t--pget info :html-include-fixup-js)))
-    (unless (booleanp style)
-      (t-error "Invalid #+OPTIONS: html-style:%S (expected t or nil)" style))
-    (unless (booleanp badges)
-      (t-error "Invalid #+OPTIONS: cc-badges:%S (expected t or nil)" badges))
-    (unless (booleanp fixup)
-      (t-error "Invalid #+OPTIONS: fixup-js:%S (expected t or nil)" fixup)))
+  (t--check-boolean-option "html-inline-images" (t--pget info :html-inline-images))
+  (t--check-boolean-option "html-self-link-headlines"
+                           (t--pget info :html-self-link-headlines))
+  (t--check-boolean-option "html-style" (t--pget info :html-head-include-style))
+  (t--check-boolean-option "cc-badges" (t--pget info :html-use-cc-badges))
+  (t--check-boolean-option "html-preamble" (t--pget info :html-include-preamble))
+  (t--check-boolean-option "html-postamble" (t--pget info :html-include-postamble))
+  (t--check-boolean-option "fixup-js" (t--pget info :html-include-fixup-js))
   info)
 
 (defun t-image-link-filter (data _backend info)

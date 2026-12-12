@@ -21,6 +21,21 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+W3CTR now reads two more `ox-html` switches. Both are on by default.
+To export images as links and omit heading self-links, use
+
+```org
+#+OPTIONS: html-inline-images:nil html-self-link-headlines:nil
+```
+
+You can set either switch independently. Heading IDs and table of
+contents links still work when heading self-links are off.
+
+`html-preamble:` and `html-postamble:` on a `#+OPTIONS:` line now accept
+only `t` and `nil`. Omit a switch or use `t` to keep the Lisp configuration.
+Use `nil` to suppress that part of the page. Set the rendering functions
+in Lisp through `org-w3ctr-preamble` and `org-w3ctr-postamble`.
+
 `org-w3ctr-text-markup-alist` now uses literal HTML prefix and suffix
 pairs, like `org-w3ctr-footnote-wrapper`. Change `(bold . "<strong>%s</strong>")`
 to `(bold . ("<strong>" . "</strong>"))`. Write a literal percent sign

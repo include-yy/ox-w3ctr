@@ -11141,12 +11141,18 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--build-pre/postamble ()
   "Tests for `org-w3ctr--build-pre/postamble'."
   (dolist (section '(preamble postamble))
-    (let ((key (if (eq section 'preamble) :html-preamble :html-postamble)))
-      ($l (t--build-pre/postamble section (list key nil)) "")
+    (let ((key (if (eq section 'preamble) :html-preamble :html-postamble))
+          (flag (if (eq section 'preamble)
+                    :html-include-preamble :html-include-postamble)))
+      ($l (t--build-pre/postamble section (list flag t key nil)) "")
+      ($l (t--build-pre/postamble
+           section (list flag nil key (lambda (_i) (ert-fail "Disabled hook"))))
+          "")
       (dolist (blank '(nil "" "  \n"))
-        ($l (t--build-pre/postamble section (list key (lambda (_i) blank))) ""))
+        ($l (t--build-pre/postamble section (list flag t key (lambda (_i) blank)))
+            ""))
       ;; A named function receives the original INFO.  Its HTML is literal.
-      (let ((info (list key 't-test-section)))
+      (let ((info (list flag t key 't-test-section)))
         (cl-letf (((symbol-function 't-test-section)
                    (lambda (received) ($q info received) "<p>%d 100%</p>")))
           ($l (t--build-pre/postamble section info) "<p>%d 100%</p>\n")))
@@ -11154,10 +11160,46 @@ using `signal' for WINNER when the dispatcher signals an error."
         (dolist (bad '("%d" old-template []))
           ($e!l (org-export-string-as "Body." 'w3ctr nil (list key bad))
                 (list 'org-w3ctr-error (format "Invalid %s: %S" section bad)))))
-      ($e!l (t--build-pre/postamble section (list key (lambda (_i) 42)))
+      ($e!l (t--build-pre/postamble section (list flag t key (lambda (_i) 42)))
             (list 'org-w3ctr-error (format "Invalid %s result: 42" section)))))
   ($e!l (t--build-pre/postamble 'other nil)
         '(org-w3ctr-error "Invalid pre/postamble type: other")))
+
+(ert-deftest t--build-pre/postamble-switches ()
+  "Document switches control output without replacing the Lisp functions."
+  (let* ((pre (lambda (_info) "<p>Custom pre</p>"))
+         (post (lambda (_info) "<p>Custom post</p>"))
+         (t-preamble pre)
+         (opts (list :html-postamble post :html-head-include-style nil
+                     :html-include-fixup-js nil)))
+    (dolist (show-pre '(t nil))
+      (dolist (show-post '(t nil))
+        (let* ((doc (format "#+OPTIONS: html-preamble:%s html-postamble:%s\nBody"
+                            show-pre show-post))
+               (html (org-export-string-as doc 'w3ctr nil opts)))
+          ($q (and (string-search "<p>Custom pre</p>" html) t) show-pre)
+          ($q (and (string-search "<p>Custom post</p>" html) t) show-post))))
+    ;; Neither switch can restore a function disabled in Lisp.
+    (let ((html (org-export-string-as
+                 "#+OPTIONS: html-preamble:t html-postamble:t\nBody" 'w3ctr nil
+                 '(:html-preamble nil :html-postamble nil))))
+      ($n (string-search "<p>Custom pre</p>" html))
+      ($n (string-search "<details open>" html))
+      ($n (string-search "id=\"back-to-top\"" html)))
+    ;; The subtree can override the file without losing either function.
+    (with-temp-buffer
+      (org-mode)
+      (insert "#+OPTIONS: html-preamble:nil html-postamble:t\n"
+              "* Part\n:PROPERTIES:\n"
+              ":EXPORT_OPTIONS: html-preamble:t html-postamble:nil\n"
+              ":END:\nBody\n")
+      (let ((info (org-export-get-environment 'w3ctr t opts)))
+        ($q (t--pget info :html-preamble) pre)
+        ($q (t--pget info :html-postamble) post)
+        ($q (t--pget info :html-include-preamble) t)
+        ($n (t--pget info :html-include-postamble))
+        ($l (t--build-pre/postamble 'preamble info) "<p>Custom pre</p>\n")
+        ($l (t--build-pre/postamble 'postamble info) "")))))
 
 (ert-deftest t--get-info-date ()
   "Tests for `org-w3ctr--get-info-date'."
@@ -12079,16 +12121,31 @@ plist, so the cache hits and the oclosure's pid does not flip."
 
 ;;;; Filter Functions
 
+(ert-deftest t--check-boolean-option ()
+  "Tests for `org-w3ctr--check-boolean-option'."
+  ($n (t--check-boolean-option "html-inline-images" nil))
+  ($n (t--check-boolean-option "html-inline-images" t))
+  ($e!l (t--check-boolean-option "html-inline-images" "nil")
+        '(org-w3ctr-error
+          "Invalid #+OPTIONS: html-inline-images:\"nil\" (expected t or nil)")))
+
 (ert-deftest t-options-filter ()
   "Tests for `org-w3ctr-options-filter'."
   (dolist (value '(nil t))
-    (let ((info (list :html-head-include-style value
+    (let ((info (list :html-inline-images value
+                      :html-self-link-headlines value
+                      :html-head-include-style value
                       :html-use-cc-badges value
+                      :html-include-preamble value
+                      :html-include-postamble value
                       :html-include-fixup-js value)))
       ($q (t-options-filter info 'w3ctr) info)))
   ;; Even body-only export must reject invalid switches before parsing.
-  (dolist (key '("html-style" "cc-badges" "fixup-js"))
-    (dolist (value '("typo" "0" "1"))
+  (dolist (key '("html-inline-images" "html-self-link-headlines"
+                 "html-style" "cc-badges" "fixup-js"
+                 "html-preamble" "html-postamble"))
+    ;; Even a callable symbol is not a boolean.
+    (dolist (value '("typo" "0" "1" "auto" "ignore"))
       (let* ((doc (format "#+OPTIONS: %s:%s\nText\n" key value))
              (err ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error)))
         ($s (string-search key (cadr err)))
@@ -12100,6 +12157,37 @@ plist, so the cache hits and the oclosure's pid does not flip."
   ($l (org-export-string-as
        "#+OPTIONS: html-style:nil cc-badges:t fixup-js:nil\nText" 'w3ctr t)
       (org-export-string-as "Text" 'w3ctr t)))
+
+(ert-deftest t-options-filter-images-and-self-links ()
+  "Image and headline switches override Lisp settings independently."
+  (dolist (images '(nil t))
+    (dolist (links '(nil t))
+      (let* ((t-inline-images (not images))
+             (t-self-link-headlines (not links))
+             (doc ($c (format "#+OPTIONS: html-inline-images:%s " images)
+                      (format "html-self-link-headlines:%s toc:t\n" links)
+                      "* Topic\n:PROPERTIES:\n:CUSTOM_ID: topic\n:END:\n"
+                      "[[file:sample.png]]\n"))
+             (html (org-export-string-as
+                    doc 'w3ctr nil
+                    '(:html-head-include-style nil :html-include-fixup-js nil))))
+        ($q (and (string-search "<figure" html) t) images)
+        ($q (and (string-search "<img src=\"sample.png\"" html) t) images)
+        ($q (and (string-search "<a href=\"sample.png\"" html) t) (not images))
+        ($q (and (string-search "class=\"self-link\" href=\"#topic\"" html) t)
+            links)
+        ;; The heading remains a target for the TOC in all four cases.
+        ($s (string-search "id=\"topic\"" html))
+        ($s (string-search "<a href=\"#topic\">" html)))))
+  (with-temp-buffer
+    (org-mode)
+    (insert "#+OPTIONS: html-inline-images:t html-self-link-headlines:nil\n"
+            "* Part\n:PROPERTIES:\n"
+            ":EXPORT_OPTIONS: html-inline-images:nil html-self-link-headlines:t\n"
+            ":END:\nBody\n")
+    (let ((info (org-export-get-environment 'w3ctr t)))
+      ($n (t--pget info :html-inline-images))
+      ($q (t--pget info :html-self-link-headlines) t))))
 
 (ert-deftest t-image-link-filter ()
   "Tests for `org-w3ctr-image-link-filter'."
