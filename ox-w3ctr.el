@@ -2051,33 +2051,6 @@ space, or \"\" when nothing is emitted."
            (t (format " %s=\"%s\"" name (t--encode-plain-text* val)))))
    attrs))
 
-;;;; Element attributes
-
-(defun t--format-ir-attrs (attrs element info &optional named-only)
-  "Format parsed attribute alist ATTRS for ELEMENT as an HTML string.
-
-Validate and register an explicit `id' in ATTRS, or prepend one from
-`org-w3ctr--reference' using INFO and NAMED-ONLY.  Return a string
-with a leading space, or \"\" when empty."
-  (declare (ftype (function (list t list &optional boolean) string))
-           (important-return-value t))
-  (if-let* ((explicit (assoc "id" attrs)))
-      (progn
-        (t--explicit-id explicit element info)
-        (t--format-attrs attrs))
-    (let ((ref (t--reference element info named-only)))
-      (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs)))))
-
-(defun t--element-attrs (element info &optional named-only)
-  "Return the formatted HTML attributes string for ELEMENT.
-
-Parse ELEMENT's attributes and format them via
-`org-w3ctr--format-ir-attrs' with INFO and NAMED-ONLY."
-  (declare (ftype (function (t list &optional boolean) string))
-           (important-return-value t))
-  (t--format-ir-attrs
-   (t--parse-element-attrs element) element info named-only))
-
 ;;;; Files and source positions
 
 (defun t--load-file (file)
@@ -2366,6 +2339,373 @@ for an invalid value or a requested link without a target."
             (format
              "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
              (url-hexify-string id) (t--encode-plain-text* label))))))))
+
+;;;; Element attributes
+
+(defun t--format-ir-attrs (attrs element info &optional named-only)
+  "Format parsed attribute alist ATTRS for ELEMENT as an HTML string.
+
+Validate and register an explicit `id' in ATTRS, or prepend one from
+`org-w3ctr--reference' using INFO and NAMED-ONLY.  Return a string
+with a leading space, or \"\" when empty."
+  (declare (ftype (function (list t list &optional boolean) string))
+           (important-return-value t))
+  (if-let* ((explicit (assoc "id" attrs)))
+      (progn
+        (t--explicit-id explicit element info)
+        (t--format-attrs attrs))
+    (let ((ref (t--reference element info named-only)))
+      (t--format-attrs (if ref (cons (cons "id" ref) attrs) attrs)))))
+
+(defun t--element-attrs (element info &optional named-only)
+  "Return the formatted HTML attributes string for ELEMENT.
+
+Parse ELEMENT's attributes and format them via
+`org-w3ctr--format-ir-attrs' with INFO and NAMED-ONLY."
+  (declare (ftype (function (t list &optional boolean) string))
+           (important-return-value t))
+  (t--format-ir-attrs
+   (t--parse-element-attrs element) element info named-only))
+
+;;;; Image recognition
+
+;; Math collection and paragraph rendering must agree with the link
+;; transcoder on which paragraphs contain just one image.
+
+(defun t--get-inline-image-rules (info)
+  "Return the validated inline image rules in INFO.
+Nil selects Org's default rules.  Each explicit rule must pair a
+link type string with a valid regexp.  Signal `org-w3ctr-error' on
+invalid input.  Remember the checked list for the current export."
+  (declare (ftype (function (list) list))
+           (important-return-value t))
+  (let ((rules (t--pget info :html-inline-image-rules)))
+    (when (and rules
+               (not (eq rules (t--pget info :html-inline-image-rules-checked))))
+      (unless (proper-list-p rules)
+        (t-error "Invalid :html-inline-image-rules (expected a list): %S" rules))
+      (dolist (rule rules)
+        (unless (and (consp rule) (stringp (car rule)) (stringp (cdr rule)))
+          (t-error "Invalid :html-inline-image-rules entry: %S" rule))
+        (condition-case err
+            (ignore (string-match-p (cdr rule) ""))
+          (invalid-regexp
+           (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
+                    rule (error-message-string err)))))
+      ;; Org runs the image filter before installing the parse tree.
+      (when (t--pget info :back-end)
+        (t--pput info :html-inline-image-rules-checked rules)))
+    rules))
+
+;; The "exactly one link" rule below fixes an upstream Org bug found
+;; while refactoring `ox-html.el'; see
+;; https://lists.gnu.org/archive/html/emacs-orgmode/2026-09/msg00073.html
+(defun t--sole-image-link-p (objects link-image-p)
+  "Return t if OBJECTS contain a single image link apart from white space.
+
+OBJECTS is a list of elements or objects, such as the contents of a
+paragraph or a link description.  LINK-IMAGE-P must return non-nil
+for the sole top-level link.  Stop at the first disqualifying object."
+  (declare (ftype (function (list function) boolean))
+           (important-return-value t))
+  (let (found)
+    (catch 'invalid
+      (dolist (obj objects found)
+        (cond
+         ((stringp obj) (when (t--nw-p obj) (throw 'invalid nil)))
+         ((and (not found) (org-element-type-p obj 'link)
+               (funcall link-image-p obj))
+          (setq found t))
+         (t (throw 'invalid nil)))))))
+
+(defun t--expand-image-links (data info)
+  "Expand image descriptions in DATA using the inline image rules in INFO.
+
+Replace each matching description with its parsed link.
+Modify DATA in place and return it."
+  (declare (ftype (function (t list) t)))
+  (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
+                         org-link-plain-re org-link-angle-re))
+        (rules (t--get-inline-image-rules info))
+        (case-fold-search t))
+    (org-element-map data 'link
+      (lambda (outer)
+        ;; Parse first so a ::search suffix cannot supply the image extension.
+        (when-let* ((desc (org-element-contents outer))
+                    (text (org-element-interpret-data desc))
+                    ((string-match-p link-re text))
+                    (inner (with-temp-buffer
+                             (insert text)
+                             (goto-char (point-min))
+                             (org-element-link-parser)))
+                    ((org-export-inline-image-p inner rules)))
+          (org-element-adopt (org-element-set-contents outer) inner)))
+      info nil 'link t))
+  data)
+
+(defun t--link-description-image-p (link rules)
+  "Return non-nil when LINK's description is a single image link.
+
+The description may hold only white space and one link, and that link
+must match RULES (see `org-w3ctr-inline-image-rules').
+
+Use `org-w3ctr--expand-image-links' to expand a plain-text image
+description into a link object before calling this function."
+  (declare (ftype (function (t list) boolean))
+           (important-return-value t))
+  (t--sole-image-link-p
+   (org-element-contents link)
+   (lambda (obj) (org-export-inline-image-p obj rules))))
+
+(defun t-inline-image-p (link info)
+  "Return non-nil if LINK satisfies the inline image rules.
+
+Use `:html-inline-image-rules' from INFO.  Either LINK has no
+description and its path matches a rule for its type, or its
+description consists of a single matching link apart from white space.
+
+For a clickable image such as `[[URL][file:img.png]]', first expand
+the description with `org-w3ctr-image-link-filter'.  A bare file name
+such as `img.png' stays plain text."
+  (declare (ftype (function (t list) t))
+           (important-return-value t))
+  (let ((rules (t--get-inline-image-rules info)))
+    (if (not (org-element-contents link))
+        (org-export-inline-image-p link rules)
+      (t--link-description-image-p link rules))))
+
+(defun t-standalone-image-p (element info &optional predicate)
+  "Return t if ELEMENT is a standalone image.
+
+INFO is the info plist and must enable `:html-inline-images'.
+ELEMENT must be a paragraph or a link whose direct parent is a
+paragraph.  Apart from white space, the paragraph must contain
+exactly one link that satisfies the inline image rules.
+
+If PREDICATE is non-nil, call it with the paragraph before checking
+its contents.  A nil result rejects ELEMENT."
+  (declare (ftype (function (t list &optional (or null function)) boolean))
+           (important-return-value t))
+  (let ((paragraph (pcase (org-element-type element)
+                     (`paragraph element)
+                     (`link (org-element-parent element)))))
+    (and (t--pget info :html-inline-images)
+         (eq (org-element-type paragraph) 'paragraph)
+         (or (not predicate) (funcall predicate paragraph))
+         (t--sole-image-link-p
+          (org-element-contents paragraph)
+          (lambda (obj) (t-inline-image-p obj info))))))
+
+;;;; Image attributes
+
+(defconst t--img-attr-names
+  '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
+    "width" "height" "referrerpolicy" "decoding" "loading" "fetchpriority"
+    "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
+    "datasrc" "datafld")
+  "HTML attribute names routed from a standalone image to its <img>.
+
+The first thirteen are the current WHATWG `img' attributes, except
+`src' (the link sets the URL).  The last nine are the historical,
+obsolete or non-conforming `img' attributes; they are kept because old
+documents still use them, and an author who writes one gets it on the
+<img> it describes.  Every other attribute stays on the <figure>.
+Checked against the WHATWG HTML Living Standard (img and obsolete
+sections) as of 2026-11-29.")
+
+(defun t--split-img-attrs (attrs)
+  "Split IR alist ATTRS into the <img> half and the <figure> half.
+
+Return a cons (IMG . FIGURE).  An entry whose name is in
+`org-w3ctr--img-attr-names' goes to IMG, every other entry to FIGURE,
+and each half keeps its input order.  Does not validate; see
+`org-w3ctr--check-img-attrs'."
+  (declare (ftype (function (list) (cons list list)))
+           (side-effect-free t) (important-return-value t))
+  (let (img figure)
+    (dolist (entry attrs)
+      (if (member (car entry) t--img-attr-names)
+          (push entry img)
+        (push entry figure)))
+    (cons (nreverse img) (nreverse figure))))
+
+(defun t--check-img-attrs (attrs element)
+  "Return IR alist ATTRS unchanged, after rejecting an image `:src'.
+
+ELEMENT is the paragraph that carries ATTRS; its line is named in the
+error when it has a valid position.  Signal `org-w3ctr-error' when ATTRS
+has a `src' entry: the URL is set by the link, so an attribute must not
+override it, and another link is the way to show a different image.
+Every other name passes, including the historical ones."
+  (declare (ftype (function (list t) list))
+           (important-return-value t))
+  (when-let* ((entry (assoc "src" attrs)))
+    (let* ((beg (org-element-property :begin element))
+           (line (t--node-line-number element beg)))
+      (t-error
+       (concat "Image attribute :src (%S) is not allowed%s; "
+               "the link sets the image URL, so write another link instead")
+       (cdr entry)
+       (if line (format " at line %d" line) ""))))
+  attrs)
+
+(defun t--standalone-img-attrs (paragraph)
+  "Parse, validate, and split attributes of standalone image PARAGRAPH.
+
+Return a cons (IMG . FIGURE) of IR alists from
+`org-w3ctr--split-img-attrs', after rejecting a forbidden `:src' with
+`org-w3ctr--check-img-attrs'."
+  (declare (ftype (function (t) (cons list list)))
+           (important-return-value t))
+  (t--split-img-attrs
+   (t--check-img-attrs (t--parse-element-attrs paragraph) paragraph)))
+
+;;;; Default CSS export.
+
+;; Options:
+;; - `org-w3ctr-style'
+;; - `org-w3ctr-style-file'
+
+(defun t--load-css (_info)
+  "Return the CSS for HTML export.
+
+INFO is unused.  Return `org-w3ctr-style' when it is a non-whitespace
+string.  Otherwise, when `org-w3ctr-style-file' is non-nil, return the
+cached CSS in `org-w3ctr--style-cache' when it matches that file, else
+load the file, wrap its contents in a <style> element, store the result
+in `org-w3ctr--style-cache', and return it.  Return nil when neither is
+set."
+  (declare (ftype (function (t) (or null string)))
+           (important-return-value t))
+  (or (t--nw-p t-style)
+      (when t-style-file
+        (if (and (consp t--style-cache)
+                 (equal (car t--style-cache) t-style-file)
+                 (t--nw-p (cdr t--style-cache)))
+            (cdr t--style-cache)
+          (let* ((str (t--load-file t-style-file))
+                 (str* (org-element-normalize-string str))
+                 (css (format "<style>\n%s</style>\n" str*)))
+            (setq t--style-cache (cons t-style-file css))
+            css)))))
+
+(defun t-clear-css ()
+  "Clear the cached CSS loaded from `org-w3ctr-style-file'.
+
+When CSS is loaded from `org-w3ctr-style-file', its content is cached
+to improve performance.  If you modify the external CSS file and want
+the changes to take effect on the next export, run this command to
+clear the cache.  This forces the exporter to re-read the file."
+  (interactive)
+  (setq t--style-cache nil))
+
+;;;; Navbar
+
+;; Options:
+;; - :html-link-navbar (`org-w3ctr-link-navbar')
+;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
+;; - :html-link-up (`org-w3ctr-link-up')
+;; - :html-link-home (`org-w3ctr-link-home')
+;; - :html-home/up-format (`org-w3ctr-home/up-format')
+
+;; The legacy home/up bar fills in when the navbar yields no links.
+
+(defun t--format-home/up (fmt up home)
+  "Apply the home/up format string FMT to link URLs UP and HOME.
+
+Insert UP and HOME verbatim (no HTML escaping) as the first and
+second arguments to `format'.  Signal `org-w3ctr-error' when FMT is
+not a string or `format' rejects it."
+  (declare (ftype (function (t string string) string))
+           (important-return-value t))
+  (unless (stringp fmt)
+    (t-error "Invalid :html-home/up-format: %S" fmt))
+  (condition-case err
+      (format fmt up home)
+    (error (t-error "Invalid :html-home/up-format: %s"
+                    (error-message-string err)))))
+
+(defun t--format-legacy-navbar (info)
+  "Format the legacy Home/Up navigation bar from INFO.
+
+INFO is the export options plist.  Read `:html-link-up',
+`:html-link-home', and `:html-home/up-format'; when only one link is
+set, both slots use it.  Return the formatted bar ending in a
+newline, or nil when both links are missing or blank."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
+        (link-home (t--nw-trim (t--pget info :html-link-home))))
+    (when (or link-up link-home)
+      (let ((fmt (t--pget info :html-home/up-format)))
+        (prog1
+            (org-element-normalize-string
+             (t--format-home/up fmt (or link-up link-home)
+                                (or link-home link-up)))
+          (when (equal fmt t--default-home/up-format)
+            (t--register-id 'navbar "navbar" info)))))))
+
+(defun t--wrap-navbar (links)
+  "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
+
+Trim surrounding whitespace from LINKS while preserving internal
+newlines."
+  (declare (ftype (function (string) string))
+           (pure t) (important-return-value t))
+  (concat "<nav id=\"navbar\">" (t--prepend-newline (t--trim links))
+          "\n</nav>\n"))
+
+(defun t--format-navbar-vector (pairs)
+  "Build the navbar HTML from vector PAIRS of (URL . NAME) conses.
+
+Insert URL and NAME verbatim, without HTML escaping.  Return \"\"
+when PAIRS is empty.  Signal `org-w3ctr-error' when any entry is not
+a cons of two strings."
+  (declare (ftype (function (vector) string))
+           (important-return-value t))
+  (if (equal pairs []) ""
+    (let ((valid-p (lambda (x) (and (stringp (car-safe x))
+                                    (stringp (cdr-safe x))))))
+      (unless (seq-every-p valid-p pairs)
+        (t-error "Invalid navbar vector: %S" pairs))
+      (t--wrap-navbar
+       (mapconcat
+        (pcase-lambda (`(,link . ,name))
+          (format "<a href=\"%s\">%s</a>" link name))
+        pairs "\n")))))
+
+(defun t--format-navbar-list (elements info)
+  "Build the navbar HTML from Org ELEMENTS using INFO.
+
+Transcode each element with `org-export-data' and keep non-blank
+results.  Return the wrapped navbar, or \"\" when nothing remains."
+  (declare (ftype (function (list list) string))
+           (important-return-value t))
+  (if (null elements) ""
+    (let* ((rendered (mapcar (lambda (x) (org-export-data x info)) elements))
+           (kept (delq nil (mapcar #'t--nw-trim rendered))))
+      (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
+
+(defun t-navbar-default-format-function (info)
+  "Generate the navbar HTML from the export options INFO.
+
+INFO is the export options plist.  Render `:html-link-navbar' (a
+vector of (URL . NAME) string conses, or a list of Org elements from
+HTML_LINK_NAVBAR) wrapped in <nav id=\"navbar\">.  When it yields no
+links, fall back to `org-w3ctr--format-legacy-navbar', or return \"\"
+if that is empty too.  Signal `org-w3ctr-error' on invalid option
+types or malformed vector entries."
+  (declare (ftype (function (list) string))
+           (important-return-value t))
+  (let* ((links (t--pget info :html-link-navbar))
+         (nav (pcase links
+                ((pred vectorp) (t--format-navbar-vector links))
+                ((pred proper-list-p) (t--format-navbar-list links info))
+                (other (t-error "Invalid navbar type: %S" other)))))
+    ;; Empty result, whatever the reason: the legacy home/up bar.
+    (if (string-empty-p nav)
+        (or (t--format-legacy-navbar info) "")
+      (prog1 nav (t--register-id 'navbar "navbar" info)))))
 
 ;;;; JSON-RPC
 
@@ -3363,437 +3703,6 @@ produces from the ASCII table in TABLE."
 
 ;;; Lesser elements
 
-;;;; Export Block
-
-;; https://developer.mozilla.org/en-US/docs/Glossary/Void_element
-(defconst t--void-element-regexp
-  (rx string-start
-      (or "area" "base" "br" "col" "embed" "hr"
-          "img" "input" "link" "meta" "param"
-          "source" "track" "wbr")
-      string-end)
-  "Regexp matching HTML void elements.
-
-Void elements cannot have child nodes and have no closing tag.  Used
-to omit closing tags during HTML generation.")
-
-(defun t--sexp2html-tag (tag)
-  "Return TAG as a lowercased HTML tag name.
-TAG must be a non-nil symbol whose name starts with an ASCII letter
-and contains only ASCII letters, digits, dots, underscores, colons,
-or hyphens.  Signal `org-w3ctr-error' for an invalid tag."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (let ((name (and tag (symbolp tag) (symbol-name tag)))
-        (case-fold-search nil))
-    (unless (and name
-                 (string-match-p
-                  (rx string-start (any "a-zA-Z")
-                      (* (any "a-zA-Z0-9._:-")) string-end)
-                  name))
-      (t-error "Invalid S-expression tag: %S" tag))
-    (downcase name)))
-
-(defun t--sexp2html-attrs (attr-ls &optional handle-id path)
-  "Return the normalized HTML attribute alist for ATTR-LS.
-
-ATTR-LS is nil or t for no attributes, or a proper list of attribute
-specifications for `org-w3ctr--parse-attr-sexps'.  Signal
-`org-w3ctr-error' for malformed attributes or an invalid ID.
-If supplied, call HANDLE-ID with the validated ID and the element's
-PATH.  Use its return value as the ID, omitting it if nil."
-  (declare (ftype (function (t &optional function list) list))
-           (important-return-value t))
-  (cond ((booleanp attr-ls) nil)
-        ((proper-list-p attr-ls)
-         (let* ((attrs (t--parse-attr-sexps attr-ls))
-                (entry (assoc "id" attrs)))
-           (when-let* ((value (cdr entry))
-                       (id (t--check-id value "id")))
-             (when handle-id (setcdr entry (funcall handle-id id path))))
-           attrs))
-        (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
-
-(defun t--register-sexp-ids (ids source info)
-  "Register the IDs in IDS for Org node SOURCE in export INFO.
-IDS maps ID strings to non-empty child paths within the form.  Intern
-each path per source so a second render uses the same owner object.
-Check the whole form for conflicts before publishing any of its IDs."
-  (declare (ftype (function (hash-table t list) t)))
-  (let* ((sources (or (t--pget info :html-sexp-id-owners)
-                      (t--pput info :html-sexp-id-owners
-                               (make-hash-table :test #'eq))))
-         (paths (or (gethash source sources)
-                    (puthash source (make-hash-table :test #'equal) sources)))
-         (by-id (cdr (t--reference-cache info))))
-    (maphash (lambda (id path)
-               (when-let* ((taken (gethash id by-id)))
-                 (unless (eq taken (gethash path paths))
-                   (t-error "Duplicate HTML id %S" id))))
-             ids)
-    (maphash (lambda (id path)
-               (t--register-id (or (gethash path paths)
-                                   (puthash path (cons source path) paths))
-                               id info))
-             ids)))
-
-;; https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element
-;; https://html.spec.whatwg.org/multipage/dom.html#interactive-content
-(defun t--link-element-problem (tag attrs)
-  "Describe why TAG with normalized ATTRS cannot occur inside a link.
-Return a string identifying the element and any offending attribute,
-or nil if it passes the anchor content checks."
-  (declare (ftype (function (string list) (or null string)))
-           (side-effect-free t) (important-return-value t))
-  (let ((problem
-         (cond
-          ((cdr (assoc "tabindex" attrs)) " with tabindex")
-          ((member tag '("a" "button" "details" "embed" "iframe" "label"
-                         "select" "textarea")) "")
-          ((equal tag "input")
-           (let ((type (cdr (assoc "type" attrs))))
-             (unless (and (stringp type) (string-equal-ignore-case type "hidden"))
-               "")))
-          ((and (member tag '("audio" "video" "img")) (cdr (assoc "controls" attrs)))
-           " with controls")
-          ((and (equal tag "img") (cdr (assoc "usemap" attrs))) " with usemap"))))
-    (when problem (format "<%s>%s" tag problem))))
-
-;; https://html.spec.whatwg.org/multipage/dom.html#phrasing-content
-(defconst t--phrasing-tags
-  '("a" "abbr" "audio" "b" "bdi" "bdo" "br" "button" "canvas" "cite"
-    "code" "data" "datalist" "del" "dfn" "em" "embed" "i" "iframe"
-    "img" "input" "ins" "kbd" "label" "map" "mark" "math" "meter"
-    "noscript" "object" "output" "picture" "progress" "q" "ruby" "s"
-    "samp" "script" "select" "slot" "small" "span" "strong" "sub"
-    "sup" "svg" "template" "textarea" "time" "u" "var" "video" "wbr")
-  "Built-in elements that always belong to HTML phrasing content.")
-
-;; https://html.spec.whatwg.org/multipage/links.html#body-ok
-(defun t--inline-data-element-p (tag attrs parents)
-  "Return non-nil if TAG with normalized ATTRS is allowed in inline data.
-PARENTS lists enclosing tags, nearest first, ending with the symbol
-`snippet'.  Allow phrasing content and the special children of elements
-such as picture, ruby and select.  This checks the inline boundary,
-leaving each element's full content model to the author."
-  (declare (ftype (function (string list list) t))
-           (side-effect-free t) (important-return-value t))
-  (let ((parent (car parents)))
-    (or (member tag t--phrasing-tags)
-        (t--custom-element-name-p tag)
-        (pcase tag
-          ("area" (member "map" parents))
-          ("meta" (cdr (assoc "itemprop" attrs)))
-          ("link"
-           (or (cdr (assoc "itemprop" attrs))
-               (and-let* ((rel (cdr (assoc "rel" attrs)))
-                          ((stringp rel))
-                          (words (split-string (downcase rel) "[ \t\n\r\f]+" t)))
-                 (seq-every-p
-                  (lambda (word)
-                    (member word '("dns-prefetch" "modulepreload" "pingback"
-                                   "preconnect" "prefetch" "preload" "stylesheet")))
-                  words))))
-          ("source" (member parent '("picture" "audio" "video")))
-          ("track" (member parent '("audio" "video")))
-          ((or "rp" "rt") (equal parent "ruby"))
-          ("selectedcontent" (member "select" (cdr (member "button" parents))))
-          ("legend" (equal parent "optgroup"))
-          ((or "option" "optgroup" "hr" "div")
-           ;; A select or optgroup may group its options with divs.
-           (while (equal (car parents) "div") (setq parents (cdr parents)))
-           (pcase (car parents)
-             ("select" t)
-             ("optgroup" (member tag '("option" "div")))
-             ("datalist" (and (equal parent "datalist") (equal tag "option")))))))))
-
-(defun t--sexp2html-node (node path handle-id &optional report parents)
-  "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
-PATH lists child positions from NODE back to the root of the form.
-When inside a link, call REPORT with each link content violation.
-Non-nil PARENTS tracks the enclosing tags for inline HTML validation."
-  (declare (ftype (function (t list function &optional (or null function) list)
-                            string))
-           (important-return-value t))
-  (pcase node
-    ('nil "")
-    ((or (pred symbolp) (pred stringp) (pred numberp))
-     (t--encode-plain-text (t--2str node)))
-    ((pred listp)
-     (unless (proper-list-p node)
-       (t-error "Invalid S-expression form: %S" node))
-     (let* ((tag (t--sexp2html-tag (car node)))
-            (attrs (t--sexp2html-attrs (cadr node) handle-id path))
-            (html-attrs (t--format-attrs attrs))
-            (children (cddr node))
-            (index 0))
-       (when parents
-         (unless (t--inline-data-element-p tag attrs parents)
-           (t-error "Invalid <%s> in phrasing content.  Use #+D: or a LISP-DATA block"
-                    tag))
-         ;; Foreign vocabularies and template fragments have their own rules.
-         (setq parents (unless (member tag '("svg" "math" "template"))
-                         (cons tag parents))))
-       (when report
-         (when-let* ((problem (t--link-element-problem tag attrs)))
-           (funcall report problem))
-         ;; Template contents live in a separate document fragment.
-         (when (equal tag "template") (setq report nil)))
-       (if (string-match-p t--void-element-regexp tag)
-           (progn
-             (when children
-               (t-error "Void element <%s> cannot have children: %S"
-                        tag children))
-             (format "<%s%s>" tag html-attrs))
-         (format "<%s%s>%s</%s>" tag html-attrs
-                 (mapconcat (lambda (child)
-                              (prog1 (t--sexp2html-node child (cons index path)
-                                                        handle-id report parents)
-                                (setq index (1+ index))))
-                            children)
-                 tag))))
-    (_ (t-error "Unsupported S-expression node: %S" node))))
-
-(defvar t--toc-entry-backend)
-
-(defvar t--toc-link-context nil
-  "Pair (INFO . HINT) while rendering the contents of a TOC or index link.
-Compare INFO by identity so a nested export has its own context.")
-
-(defun t--sexp2html (data &optional source info)
-  "Recursively convert Lisp S-expression DATA into an HTML string.
-
-DATA may be:
-- nil: return \"\".
-- A symbol, string, or number: convert via `org-w3ctr--2str' and
-  escape via `org-w3ctr--encode-plain-text'.
-- A proper list (TAG ATTRS . CHILDREN): TAG is validated and lowercased
-  by `org-w3ctr--sexp2html-tag',
-  ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
-  and CHILDREN are converted recursively.  For example,
-  (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
-
-For an inline export snippet, require HTML phrasing content.
-Register explicit IDs by their position within SOURCE, the Org node,
-when export INFO is supplied.  In TOC and index copies omit IDs.
-Reject interactive elements, anchors and tabindex in linked copies.
-For an ordinary link, record the first conflict for `org-w3ctr-link'
-to report if it wraps the description in an anchor.
-Signal `org-w3ctr-error' for conflicting IDs, an unsupported node,
-an improper list, invalid TAG or ATTRS, or any child of a void element."
-  (declare (ftype (function (t &optional t list) string))
-           (important-return-value t))
-  (let* ((copy (eq (t--pget info :back-end) t--toc-entry-backend))
-         (hint (and copy (eq info (car t--toc-link-context))
-                    (cdr t--toc-link-context)))
-         (snippet (and (consp source) (org-element-type-p source 'export-snippet)))
-         (link (and snippet (not copy) info (org-element-lineage source '(link))))
-         ids problem
-         (html (t--sexp2html-node
-                data (list 0)
-                (lambda (id path)
-                  (unless ids (setq ids (make-hash-table :test #'equal)))
-                  (when (gethash id ids) (t-error "Duplicate HTML id %S" id))
-                  (puthash id path ids)
-                  (unless copy id))
-                (when (or hint link)
-                  (lambda (issue)
-                    (unless problem (setq problem issue))))
-                (and snippet '(snippet)))))
-    (when problem
-      (if hint
-          (t-error "Invalid %s inside a TOC link.  Use plain text in %s"
-                   problem hint)
-        ;; Org transcodes descriptions before dispatching link protocols.
-        ;; A custom exporter may consume the description without an anchor.
-        (let ((errors (t--pget info :html-link-description-errors)))
-          (unless (assq link errors)
-            (t--pput info :html-link-description-errors
-                     (cons (list link source problem) errors))))))
-    (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
-    html))
-
-;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
-;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
-;; #+E:/#+D: keywords.
-(defun t--eval-lisp (element value type context &optional info)
-  "Read the single Lisp form in VALUE according to TYPE and return a string.
-ELEMENT is the Org element or object being exported.  VALUE is the raw
-Lisp text.  TYPE is `eval' or `sexp'.  CONTEXT is the construct label
-for error messages (for example, \"EMACS-LISP block\").  INFO is the
-export options plist used to register IDs in structured data.
-
-When TYPE is `eval', require `org-w3ctr-allow-eval' before reading,
-evaluate the form with lexical binding, and convert the result via
-`org-w3ctr--2str' without HTML escaping (nil and non-scalars become
-\"\").  When TYPE is `sexp', render the form as HTML via
-`org-w3ctr--sexp2html'.  A VALUE containing only Lisp whitespace and
-comments returns \"\" without reading or checking
-`org-w3ctr-allow-eval'; trailing non-comment text after the form
-signals `org-w3ctr-error'.
-
-Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
-evaluation, or rendering error is re-signaled as `org-w3ctr-error'
-prefixed with CONTEXT and the line number when available.  For export
-blocks and keywords, report the line after any affiliated keywords.
-Otherwise use ELEMENT's `:begin'.  Omit the line number for positions
-outside the current buffer."
-  (declare (ftype (function (t string symbol string &optional list) string))
-           (important-return-value t))
-  (unless (memq type '(eval sexp))
-    (t-error "Unknown Lisp handling type: %S" type))
-  (let ((blank-re "\\`\\(?:[ \t\r\n\f]\\|;[^\n]*\\)*\\'"))
-    (if (string-match-p blank-re value) ""
-      (condition-case err
-          (progn
-            (when (and (eq type 'eval) (not t-allow-eval))
-              (t-error (concat "Lisp evaluation is disabled; "
-                               "set `org-w3ctr-allow-eval' to enable it")))
-            (pcase-let* ((`(,form . ,end) (read-from-string value)))
-              (unless (string-match-p blank-re (substring value end))
-                (t-error "Trailing content after Lisp form"))
-              (pcase type
-                ('eval
-                 (or (t--2str (save-excursion
-                                (save-restriction
-                                  (eval form t))))
-                     ""))
-                ('sexp
-                 (t--sexp2html form element info)))))
-        (error
-         ;; A nested `org-w3ctr-error' (from the gate, `eval', or
-         ;; `org-w3ctr--sexp2html') has a clean message already; do not
-         ;; re-render it with its type name and quotes, as
-         ;; `error-message-string' would.
-         (let ((beg (or (and (memq (org-element-type element)
-                                   '(export-block keyword))
-                             (org-element-property :post-affiliated element))
-                        (org-element-property :begin element)))
-               (msg (if (and (eq (car err) 't-error)
-                             (stringp (cadr err))
-                             (null (cddr err)))
-                        (cadr err)
-                      (error-message-string err))))
-           (if-let* ((line (t--node-line-number element beg)))
-               (t-error "%s at line %d: %s" context line msg)
-             ;; Org parses ALT_TITLE in a separate buffer.
-             (if-let* ((info)
-                       ((eq info (car t--toc-link-context)))
-                       (head (org-element-lineage element '(headline)))
-                       ((org-element-property :ALT_TITLE head))
-                       (pos (org-element-property :begin head))
-                       (line (t--node-line-number head pos)))
-                 (t-error "%s in ALT_TITLE of heading at line %d: %s"
-                          context line msg)
-               (t-error "%s: %s" context msg)))))))))
-
-;; See (info "(org)Quoting HTML tags")
-;; The parser upcases `:type' and keeps `:value' as written, list
-;; indentation included (stripping common indentation would alter a JS
-;; template literal or a multi-line Lisp string).
-
-(defun t-export-block (export-block _contents info)
-  "Transcode an EXPORT-BLOCK element from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return the exported string according to the upcased `:type': HTML
-passes through raw; CSS and JS/JAVASCRIPT wrap in <style> and
-<script>; EMACS-LISP and ELISP evaluate a single Lisp form
-\(requiring `org-w3ctr-allow-eval') and emit the result raw;
-LISP-DATA renders a single S-expression as HTML; any other type
-yields \"\".
-
-A missing `:value' defaults to \"\"; attributes, names, and captions
-are ignored.  Signal `org-w3ctr-error' when Lisp evaluation is
-disabled or fails, or when an S-expression is malformed."
-  (declare (ftype (function (t t list) string))
-           (important-return-value t))
-  (let* ((type (org-element-property :type export-block))
-         (value (or (org-element-property :value export-block) "")))
-    (pcase type
-      ("HTML" value)
-      ("CSS" (format "<style>%s</style>" (t--prepend-newline value)))
-      ((or "JS" "JAVASCRIPT")
-       (format "<script>%s</script>" (t--prepend-newline value)))
-      ((or "EMACS-LISP" "ELISP")
-       (t--eval-lisp export-block value 'eval "EMACS-LISP block"))
-      ("LISP-DATA"
-       (t--eval-lisp export-block value 'sexp "LISP-DATA block" info))
-      (_ ""))))
-
-;;;; Export Snippet
-
-;; See (info "(org)Quoting HTML tags")
-;; Org parses @@BACKEND:VALUE@@.  This exporter matches BACKEND directly,
-;; independently of `org-export-snippet-translation-alist'.  Its h, e,
-;; and d names mirror the #+H:, #+E:, and #+D: keywords.
-
-(defun t-export-snippet (export-snippet _contents info)
-  "Transcode an EXPORT-SNIPPET object from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return the exported string.  The `:back-end' name is matched
-case-insensitively: \"html\" and \"h\" pass through raw; \"e\"
-evaluates a single Lisp form (requiring `org-w3ctr-allow-eval') and
-emits the result raw.  The \"d\" backend renders one S-expression as
-HTML phrasing content.  Any other back-end yields \"\".
-
-A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
-Lisp evaluation is disabled or fails, or when an S-expression is
-malformed."
-  (declare (ftype (function (t t list) string))
-           (important-return-value t))
-  (let ((backend (org-element-property :back-end export-snippet))
-        (value (or (org-element-property :value export-snippet) "")))
-    (pcase (and (stringp backend) (downcase backend))
-      ((or "h" "html") value)
-      ("e" (t--eval-lisp export-snippet value 'eval "@@e snippet"))
-      ("d" (t--eval-lisp export-snippet value 'sexp "@@d snippet" info))
-      (_ ""))))
-
-;;;; Fixed Width
-
-;; See (info "(org)Literal Examples")
-;; The block is a bare <pre>: `.example' would turn a layout block into
-;; a numbered example box, so unlike ox-html no class is added.  The
-;; parser removes indentation before each colon, the colon itself, and
-;; at most one ordinary space after it.  The remaining leading spaces
-;; and tabs are content and are preserved in the <pre>.
-
-(defun t-fixed-width (fixed-width _contents info)
-  "Transcode a FIXED-WIDTH element from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return a bare <pre> element.  A missing `:value' yields an empty body.
-Preserve blank text, adding a newline if HTML would consume its first
-one.  Escape non-blank text and wrap it in newlines.  Accept `#+attr__:' and
-`#+attr_html:' for custom attributes; only named blocks get an
-automatic id.  Captions are dropped."
-  (declare (ftype (function (t t list) string))
-           (important-return-value t))
-  (let ((value (or (org-element-property :value fixed-width) "")))
-    (format "<pre%s>%s</pre>"
-            (t--element-attrs fixed-width info t)
-            (cond ((t--nw-p value)
-                   (concat "\n" (t--encode-plain-text value) "\n"))
-                  ((string-prefix-p "\n" value) (concat "\n" value))
-                  (t value)))))
-
-;;;; Horizontal Rule
-
-;; See (info "(org)Horizontal Rules")
-
-(defun t-horizontal-rule (horizontal-rule _contents info)
-  "Transcode a HORIZONTAL-RULE element from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return a void <hr> element as a string.  Accept `#+attr__:' and
-`#+attr_html:' for custom attributes; only named rules get an
-automatic id.  Captions are dropped."
-  (declare (ftype (function (t t list) string))
-           (important-return-value t))
-  (format "<hr%s>" (t--element-attrs horizontal-rule info t)))
-
 ;;;; TOC requests
 
 ;; Adapted from `org-html-keyword', with its quirks fixed: the list
@@ -3827,74 +3736,7 @@ considering local scope."
               (org-export-resolve-link (org-strip-quotes (match-string 1 value)) info))
              ((string-match-p "\\<local\\>" value) keyword))))))
 
-;;;; Keyword
-
-;; See (info "(org)Quoting HTML tags") and (info "(org)Table of Contents")
-;; Org parses #+KEY: VALUE.  Alongside #+HTML: and #+TOC:, this exporter
-;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
-;; export snippets.
-
-(defun t-keyword (keyword _contents info)
-  "Transcode a KEYWORD element from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return a string, or nil when nothing is emitted, according to the
-upcased `:key': H and HTML pass through raw; E evaluates a single
-Lisp form (requiring `org-w3ctr-allow-eval') and emits the result
-raw; D renders a single S-expression as HTML; TOC builds a table of
-contents, tables, or listings; any other key yields nil.
-
-A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
-Lisp evaluation is disabled or fails, or when an S-expression is
-malformed."
-  (declare (ftype (function (t t list) (or null string)))
-           (important-return-value t))
-  (let ((key (org-element-property :key keyword))
-        (value (or (org-element-property :value keyword) "")))
-    (pcase key
-      ((or "H" "HTML") value)
-      ("E" (t--eval-lisp keyword value 'eval "#+E keyword"))
-      ("D" (t--eval-lisp keyword value 'sexp "#+D keyword" info))
-      ("TOC" (t--keyword-toc keyword value info))
-      (_ nil))))
-
-;;;; Verse Block
-
-;; See (info "(org)Paragraphs")
-;; No `class="verse"' (ox-html hardcodes one): the W3C stylesheet
-;; defines no `.verse' rule, so it would be a dead class; set
-;; `#+attr__:' when a styling hook is wanted.
-
-(defun t-verse-block (verse-block contents info)
-  "Transcode a VERSE-BLOCK element from Org to HTML.
-CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
-
-Return a <p> element as a string: leading whitespace on each line
-becomes &#xa0;, trailing spaces and tabs before a newline are stripped,
-and each newline becomes <br>.  A literal lowercase
-<br> immediately before the newline, allowing intervening spaces or
-tabs, counts as that break.  Other raw HTML spellings such as <br/>
-and <br /> remain in the output alongside the generated break.
-Accept `#+attr__:' and `#+attr_html:' for custom attributes; only
-named blocks get an automatic id.  Captions are dropped."
-  (declare (ftype (function (t (or null string) list) string))
-           (important-return-value t))
-  (let ((case-fold-search nil))
-    (format
-     "<p%s>%s</p>"
-     (t--element-attrs verse-block info t)
-     ;; Org has already combined verse text and rendered snippets in CONTENTS.
-     ;; A newline inside raw HTML is therefore treated as a verse line break.
-     (t--prepend-newline
-      (replace-regexp-in-string
-       "^[ \t]+" (lambda (m) (t--make-string (length m) "&#xa0;"))
-       ;; An explicit `\\' line break is already `<br>\n'; absorb the
-       ;; `<br>' so the newline does not add a second one.
-       (replace-regexp-in-string
-        "\\(?:<br>\\)?[ \t]*\n" "<br>\n" (or contents "") t t)
-       t t)))))
-
-;;;; LaTeX
+;;;; LaTeX rendering
 
 ;; See (info "(org)LaTeX fragments")
 ;; Options:
@@ -4396,6 +4238,758 @@ Non-nil TOC renders a copy inside a TOC anchor and omits equation IDs."
            mode bare))
       html)))
 
+;;;; TOC entry backend
+
+;; The TOC-entry swap below leans on ox.el internals.  Re-check them
+;; when Org changes version; the drift test
+;; `org-w3ctr--toc-entry-channel-assumptions' guards the cheap ones.
+;;
+;;   * `:back-end', `:translate-alist' and `:exported-data' are the
+;;     channel slots `org-export--annotate-info' fills and that
+;;     `org-export-data', `org-export-transcoder' and
+;;     `org-export-filter-apply-functions' consume.  Swapping them in
+;;     place is what `org-export-data-with-backend' does by copying.
+;;   * `org-export-toc-entry-backend' returns an UNNAMED backend
+;;     (`org-export-backend-name' is nil), so filters get nil as the
+;;     backend name -- the same as through
+;;     `org-export-data-with-backend'.
+;;   * `org-export-transcoder' picks the first `assq' match, so the
+;;     overrides must precede the inherited w3ctr transcoders.
+;;   * `plist-put' must keep a non-empty plist's head cell (checked at
+;;     load time at the top of this file), or the swap would change
+;;     INFO's identity and defeat the zero-flip OINFO cache.
+(defun t--toc-latex-fragment (fragment _contents info)
+  "Render FRAGMENT inside a TOC link, with CONTENTS and export INFO.
+For server math, omit equation targets from the heading's copy and
+strip nested links so the result is valid inside the TOC anchor."
+  (declare (ftype (function (t t list) (or null string))) (important-return-value t))
+  (t--render-latex-fragment fragment info t))
+
+(defconst t--toc-entry-backend
+  (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))
+  "The TOC-entry backend derived from the w3ctr backend.
+
+It adds the math override to the link, footnote-reference, radio-target
+and target overrides supplied by `org-export-toc-entry-backend'.
+Built once at load time, after the w3ctr backend is registered.")
+
+(defconst t--toc-entry-translate-alist
+  (org-export-get-all-transcoders t--toc-entry-backend)
+  "The full translation table of `org-w3ctr--toc-entry-backend'.
+
+The TOC-entry overrides come first, then every w3ctr transcoder.
+Immutable; built once at load time.")
+
+(defun t--render-toc-entries (info render)
+  "Call RENDER with the TOC backend active in INFO and return its result.
+Restore the main backend and its exported-data cache on exit."
+  (declare (ftype (function (list function) t)))
+  (let ((main-backend (t--pget info :back-end))
+        (main-alist (t--pget info :translate-alist))
+        (main-hash (t--pget info :exported-data)))
+    (t--pput info :back-end t--toc-entry-backend)
+    (t--pput info :translate-alist t--toc-entry-translate-alist)
+    (t--pput info :exported-data (make-hash-table :test 'eq))
+    (unwind-protect
+        (funcall render)
+      (t--pput info :back-end main-backend)
+      (t--pput info :translate-alist main-alist)
+      (t--pput info :exported-data main-hash))))
+
+(defvar t--toc-link-context nil
+  "Pair (INFO . HINT) while rendering the contents of a TOC or index link.
+Compare INFO by identity so a nested export has its own context.")
+
+;;;; TOC assembly
+
+;; Options:
+;; - :html-toc-element (`org-w3ctr-toc-element')
+;; - :html-toc-title (`org-w3ctr-toc-title')
+;; - :html-toc-headline-format-function
+;;   (`org-w3ctr-toc-headline-format-function')
+;; - :html-toplevel-hlevel (`org-w3ctr-toplevel-hlevel')
+;; - :with-toc (`org-export-with-toc')
+
+(defun t--get-info-toc-element (info)
+  "Return the TOC list tag from INFO as a string.
+
+INFO is the export options plist.  The `:html-toc-element' option
+is the symbol `ul' or `ol'; return its name.  Signal
+`org-w3ctr-error' for any other value."
+  (declare (ftype (function (list) string))
+           (important-return-value t))
+  (let ((tag (t--pget info :html-toc-element)))
+    (pcase tag
+      (`ul "ul") (`ol "ol")
+      (_ (t-error "Invalid TOC list tag: %S" tag)))))
+
+(defun t--toc-alist-to-text (toc-entries info &optional top)
+  "Return the innards of a table of contents as a string.
+
+TOC-ENTRIES is a non-empty alist of (TITLE . LEVEL) pairs in
+document order, TITLE a string and LEVEL the headline's relative
+level.  INFO is the export options plist; its `:html-toc-element'
+chooses the list tag.  With TOP non-nil, nesting starts at level
+zero; otherwise it starts one below the first entry's level.  Lists
+open and close with the level changes; the result carries no
+wrapper."
+  (declare (ftype (function (list list &optional boolean) string))
+           (important-return-value t))
+  (let* ((tag (t--get-info-toc-element info))
+         (open (format "\n<%s class=\"toc\">\n<li>" tag))
+         (close (format "</li>\n</%s>\n" tag))
+         (levels (mapcar #'cdr toc-entries))
+         (base (if top 0 (1- (apply #'min levels))))
+         ;; Each entry deepens or climbs from its predecessor; the
+         ;; first compares against the base level.
+         (deltas (seq-mapn #'- levels (cons base levels)))
+         (step (pcase-lambda (`(,title . ,delta))
+                 (if (> delta 0)
+                     (concat (t--make-string delta open) title)
+                   (concat (t--make-string (- delta) close)
+                           "</li>\n<li>" title)))))
+    (concat
+     (mapconcat step (seq-mapn #'cons (mapcar #'car toc-entries) deltas))
+     (t--make-string (- (car (last levels)) base) close))))
+
+(defun t--build-toc (depth info &optional scope)
+  "Build the innards of a table of contents.
+
+DEPTH is the headline depth `org-export-collect-headlines' takes;
+nil collects every level up to `org-export-headline-levels'.  INFO
+is the export options plist.  Optional argument SCOPE is an
+element that limits the collection to its own subtree; it also
+shifts the nesting start, a scoped table beginning one level below
+its first entry while a full one begins at level zero.  Each entry
+is rendered by the `:html-toc-headline-format-function' hook.
+Return the nested list as a string, or nil when no headline falls
+within DEPTH.  Signal `org-w3ctr-error' for an invalid formatter or
+non-string entry result.
+
+While the entries render, the TOC-entry backend's `:back-end' and
+`:translate-alist' and a fresh `:exported-data' hash are swapped
+into INFO in place, so the title objects transcode against the
+flattening backend yet keep INFO's identity: the OINFO cache's
+`eq' check stays true and cached-key lookups keep hitting.  The
+three slots are restored on the way out, error or not."
+  (declare (ftype (function ((or null integer) list &optional t)
+                            (or null string)))
+           (important-return-value t))
+  (when-let* ((hs (org-export-collect-headlines info depth scope)))
+    (let ((fmt (t--pget info :html-toc-headline-format-function)))
+      (unless (functionp fmt)
+        (t-error "Invalid :html-toc-headline-format-function: %S" fmt))
+      (t--render-toc-entries
+       info
+       (lambda ()
+         (t--toc-alist-to-text
+          (mapcar (lambda (h)
+                    (let ((html (funcall fmt h info)))
+                      (unless (stringp html)
+                        (t-error "TOC headline formatter returned %S; expected HTML string"
+                                 html))
+                      (cons html (org-export-get-relative-level h info))))
+                  hs)
+          info (not scope)))))))
+
+(defun t--build-table-of-contents (info)
+  "Build the document table of contents for export INFO.
+
+INFO is the export options plist.  Return the <nav id=\"toc\">
+block, holding a heading with the `:html-toc-title' text at the
+`:html-toplevel-hlevel' level and the entries from
+`org-w3ctr--build-toc', or nil when `:with-toc' is nil or no
+headline falls within its depth.  A nil `:with-toc' means no
+table at all, distinct from the unlimited depth
+`org-w3ctr--build-toc' gives that value."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (when-let* ((depth (t--pget info :with-toc))
+              (toc (t--build-toc (and (wholenump depth) depth) info)))
+    (let ((top-level (t--pget info :html-toplevel-hlevel)))
+      (unless (and (integerp top-level) (<= 2 top-level 6))
+        (t-error "Invalid HTML top level: %S" top-level))
+      (concat
+       (format "<nav id=\"%s\">\n"
+               (t--register-id 'toc "toc" info))
+       (format "<h%d>%s</h%d>"
+               top-level (or (t--pget info :html-toc-title) t-toc-title)
+               top-level)
+       toc
+       "</nav>\n"))))
+
+(defun t--list-of-elements (collect-fn info)
+  "Return an HTML list of elements from COLLECT-FN and INFO, or nil.
+
+COLLECT-FN is a function that takes INFO and returns a list of Org
+elements; each must carry a caption, as
+`org-export-collect-listings' and `org-export-collect-tables'
+guarantee.  INFO is the export options plist.
+
+Each list item displays the element's caption -- the short one
+when it has one, else the full one -- and links to the element
+when `org-w3ctr--element-id' returns an id (named-only).  Elements
+without an id are rendered as plain text.  Return nil when
+COLLECT-FN returns no elements."
+  (declare (ftype (function (function list) (or null string)))
+           (important-return-value t))
+  (when-let* ((entries (funcall collect-fn info)))
+    (t--render-toc-entries
+     info
+     (lambda ()
+       (concat
+        "<ul class=\"index\">\n"
+        (mapconcat
+         (lambda (entry)
+           (let* ((label (t--element-id entry info t))
+                  (caption (or (org-export-get-caption entry t)
+                               (org-export-get-caption entry)))
+                  (t--toc-link-context (and label (cons info "a short caption")))
+                  (title (t--trim (org-export-data caption info))))
+             (format "<li>%s</li>"
+                     (if (not label) title
+                       (format "<a href=\"#%s\">%s</a>"
+                               (url-hexify-string label) title)))))
+         entries "\n")
+        "\n</ul>")))))
+
+(defun t--list-of-listings (info)
+  "Return an HTML list of source code listings, or nil.
+
+INFO is the export options plist.  Delegate to
+`org-w3ctr--list-of-elements' over `org-export-collect-listings';
+return nil when there is no listing."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (t--list-of-elements #'org-export-collect-listings info))
+
+(defun t--list-of-tables (info)
+  "Return an HTML list of tables, or nil.
+
+INFO is the export options plist.  Delegate to
+`org-w3ctr--list-of-elements' over `org-export-collect-tables';
+return nil when there is no table."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (t--list-of-elements #'org-export-collect-tables info))
+
+(defun t--keyword-toc (keyword value info)
+  "Transcode TOC KEYWORD with VALUE using INFO.
+
+KEYWORD is the keyword element holding VALUE; it serves as the
+scope when VALUE asks for a \"local\" table.  VALUE, matched
+without regard to case, determines the list to generate:
+- \"tables\": a list of tables.
+- \"listings\": a list of source code listings.
+- \"headlines\": a table of contents, optionally followed by a
+  depth number and by \":target LINK\" or \"local\" for scope.  The
+  depth is the number right after \"headlines\"; a \":target\"
+  takes precedence over \"local\".
+
+INFO is the export options plist.  Return the list as a string,
+or nil when VALUE selects none of the three or the list is empty."
+  (declare (ftype (function (t string list) (or null string)))
+           (important-return-value t))
+  (pcase (t--toc-list-type value)
+    ('table (t--list-of-tables info))
+    ('src-block (t--list-of-listings info))
+    (_ (when-let* ((request (t--toc-headline-request keyword value info)))
+         (t--build-toc (car request) info (cadr request))))))
+
+;;;; Export Block
+
+;; https://developer.mozilla.org/en-US/docs/Glossary/Void_element
+(defconst t--void-element-regexp
+  (rx string-start
+      (or "area" "base" "br" "col" "embed" "hr"
+          "img" "input" "link" "meta" "param"
+          "source" "track" "wbr")
+      string-end)
+  "Regexp matching HTML void elements.
+
+Void elements cannot have child nodes and have no closing tag.  Used
+to omit closing tags during HTML generation.")
+
+(defun t--sexp2html-tag (tag)
+  "Return TAG as a lowercased HTML tag name.
+TAG must be a non-nil symbol whose name starts with an ASCII letter
+and contains only ASCII letters, digits, dots, underscores, colons,
+or hyphens.  Signal `org-w3ctr-error' for an invalid tag."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (let ((name (and tag (symbolp tag) (symbol-name tag)))
+        (case-fold-search nil))
+    (unless (and name
+                 (string-match-p
+                  (rx string-start (any "a-zA-Z")
+                      (* (any "a-zA-Z0-9._:-")) string-end)
+                  name))
+      (t-error "Invalid S-expression tag: %S" tag))
+    (downcase name)))
+
+(defun t--sexp2html-attrs (attr-ls &optional handle-id path)
+  "Return the normalized HTML attribute alist for ATTR-LS.
+
+ATTR-LS is nil or t for no attributes, or a proper list of attribute
+specifications for `org-w3ctr--parse-attr-sexps'.  Signal
+`org-w3ctr-error' for malformed attributes or an invalid ID.
+If supplied, call HANDLE-ID with the validated ID and the element's
+PATH.  Use its return value as the ID, omitting it if nil."
+  (declare (ftype (function (t &optional function list) list))
+           (important-return-value t))
+  (cond ((booleanp attr-ls) nil)
+        ((proper-list-p attr-ls)
+         (let* ((attrs (t--parse-attr-sexps attr-ls))
+                (entry (assoc "id" attrs)))
+           (when-let* ((value (cdr entry))
+                       (id (t--check-id value "id")))
+             (when handle-id (setcdr entry (funcall handle-id id path))))
+           attrs))
+        (t (t-error "Invalid S-expression attribute list: %S" attr-ls))))
+
+(defun t--register-sexp-ids (ids source info)
+  "Register the IDs in IDS for Org node SOURCE in export INFO.
+IDS maps ID strings to non-empty child paths within the form.  Intern
+each path per source so a second render uses the same owner object.
+Check the whole form for conflicts before publishing any of its IDs."
+  (declare (ftype (function (hash-table t list) t)))
+  (let* ((sources (or (t--pget info :html-sexp-id-owners)
+                      (t--pput info :html-sexp-id-owners
+                               (make-hash-table :test #'eq))))
+         (paths (or (gethash source sources)
+                    (puthash source (make-hash-table :test #'equal) sources)))
+         (by-id (cdr (t--reference-cache info))))
+    (maphash (lambda (id path)
+               (when-let* ((taken (gethash id by-id)))
+                 (unless (eq taken (gethash path paths))
+                   (t-error "Duplicate HTML id %S" id))))
+             ids)
+    (maphash (lambda (id path)
+               (t--register-id (or (gethash path paths)
+                                   (puthash path (cons source path) paths))
+                               id info))
+             ids)))
+
+;; https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-a-element
+;; https://html.spec.whatwg.org/multipage/dom.html#interactive-content
+(defun t--link-element-problem (tag attrs)
+  "Describe why TAG with normalized ATTRS cannot occur inside a link.
+Return a string identifying the element and any offending attribute,
+or nil if it passes the anchor content checks."
+  (declare (ftype (function (string list) (or null string)))
+           (side-effect-free t) (important-return-value t))
+  (let ((problem
+         (cond
+          ((cdr (assoc "tabindex" attrs)) " with tabindex")
+          ((member tag '("a" "button" "details" "embed" "iframe" "label"
+                         "select" "textarea")) "")
+          ((equal tag "input")
+           (let ((type (cdr (assoc "type" attrs))))
+             (unless (and (stringp type) (string-equal-ignore-case type "hidden"))
+               "")))
+          ((and (member tag '("audio" "video" "img")) (cdr (assoc "controls" attrs)))
+           " with controls")
+          ((and (equal tag "img") (cdr (assoc "usemap" attrs))) " with usemap"))))
+    (when problem (format "<%s>%s" tag problem))))
+
+;; https://html.spec.whatwg.org/multipage/dom.html#phrasing-content
+(defconst t--phrasing-tags
+  '("a" "abbr" "audio" "b" "bdi" "bdo" "br" "button" "canvas" "cite"
+    "code" "data" "datalist" "del" "dfn" "em" "embed" "i" "iframe"
+    "img" "input" "ins" "kbd" "label" "map" "mark" "math" "meter"
+    "noscript" "object" "output" "picture" "progress" "q" "ruby" "s"
+    "samp" "script" "select" "slot" "small" "span" "strong" "sub"
+    "sup" "svg" "template" "textarea" "time" "u" "var" "video" "wbr")
+  "Built-in elements that always belong to HTML phrasing content.")
+
+;; https://html.spec.whatwg.org/multipage/links.html#body-ok
+(defun t--inline-data-element-p (tag attrs parents)
+  "Return non-nil if TAG with normalized ATTRS is allowed in inline data.
+PARENTS lists enclosing tags, nearest first, ending with the symbol
+`snippet'.  Allow phrasing content and the special children of elements
+such as picture, ruby and select.  This checks the inline boundary,
+leaving each element's full content model to the author."
+  (declare (ftype (function (string list list) t))
+           (side-effect-free t) (important-return-value t))
+  (let ((parent (car parents)))
+    (or (member tag t--phrasing-tags)
+        (t--custom-element-name-p tag)
+        (pcase tag
+          ("area" (member "map" parents))
+          ("meta" (cdr (assoc "itemprop" attrs)))
+          ("link"
+           (or (cdr (assoc "itemprop" attrs))
+               (and-let* ((rel (cdr (assoc "rel" attrs)))
+                          ((stringp rel))
+                          (words (split-string (downcase rel) "[ \t\n\r\f]+" t)))
+                 (seq-every-p
+                  (lambda (word)
+                    (member word '("dns-prefetch" "modulepreload" "pingback"
+                                   "preconnect" "prefetch" "preload" "stylesheet")))
+                  words))))
+          ("source" (member parent '("picture" "audio" "video")))
+          ("track" (member parent '("audio" "video")))
+          ((or "rp" "rt") (equal parent "ruby"))
+          ("selectedcontent" (member "select" (cdr (member "button" parents))))
+          ("legend" (equal parent "optgroup"))
+          ((or "option" "optgroup" "hr" "div")
+           ;; A select or optgroup may group its options with divs.
+           (while (equal (car parents) "div") (setq parents (cdr parents)))
+           (pcase (car parents)
+             ("select" t)
+             ("optgroup" (member tag '("option" "div")))
+             ("datalist" (and (equal parent "datalist") (equal tag "option")))))))))
+
+(defun t--sexp2html-node (node path handle-id &optional report parents)
+  "Render NODE at PATH, passing its explicit ID and PATH to HANDLE-ID.
+PATH lists child positions from NODE back to the root of the form.
+When inside a link, call REPORT with each link content violation.
+Non-nil PARENTS tracks the enclosing tags for inline HTML validation."
+  (declare (ftype (function (t list function &optional (or null function) list)
+                            string))
+           (important-return-value t))
+  (pcase node
+    ('nil "")
+    ((or (pred symbolp) (pred stringp) (pred numberp))
+     (t--encode-plain-text (t--2str node)))
+    ((pred listp)
+     (unless (proper-list-p node)
+       (t-error "Invalid S-expression form: %S" node))
+     (let* ((tag (t--sexp2html-tag (car node)))
+            (attrs (t--sexp2html-attrs (cadr node) handle-id path))
+            (html-attrs (t--format-attrs attrs))
+            (children (cddr node))
+            (index 0))
+       (when parents
+         (unless (t--inline-data-element-p tag attrs parents)
+           (t-error "Invalid <%s> in phrasing content.  Use #+D: or a LISP-DATA block"
+                    tag))
+         ;; Foreign vocabularies and template fragments have their own rules.
+         (setq parents (unless (member tag '("svg" "math" "template"))
+                         (cons tag parents))))
+       (when report
+         (when-let* ((problem (t--link-element-problem tag attrs)))
+           (funcall report problem))
+         ;; Template contents live in a separate document fragment.
+         (when (equal tag "template") (setq report nil)))
+       (if (string-match-p t--void-element-regexp tag)
+           (progn
+             (when children
+               (t-error "Void element <%s> cannot have children: %S"
+                        tag children))
+             (format "<%s%s>" tag html-attrs))
+         (format "<%s%s>%s</%s>" tag html-attrs
+                 (mapconcat (lambda (child)
+                              (prog1 (t--sexp2html-node child (cons index path)
+                                                        handle-id report parents)
+                                (setq index (1+ index))))
+                            children)
+                 tag))))
+    (_ (t-error "Unsupported S-expression node: %S" node))))
+
+(defun t--sexp2html (data &optional source info)
+  "Recursively convert Lisp S-expression DATA into an HTML string.
+
+DATA may be:
+- nil: return \"\".
+- A symbol, string, or number: convert via `org-w3ctr--2str' and
+  escape via `org-w3ctr--encode-plain-text'.
+- A proper list (TAG ATTRS . CHILDREN): TAG is validated and lowercased
+  by `org-w3ctr--sexp2html-tag',
+  ATTRS is nil, t, or an attribute list for `org-w3ctr--parse-attr-sexps',
+  and CHILDREN are converted recursively.  For example,
+  (p ((class \"foo\")) \"Hi\") becomes \"<p class=\\\"foo\\\">Hi</p>\".
+
+For an inline export snippet, require HTML phrasing content.
+Register explicit IDs by their position within SOURCE, the Org node,
+when export INFO is supplied.  In TOC and index copies omit IDs.
+Reject interactive elements, anchors and tabindex in linked copies.
+For an ordinary link, record the first conflict for `org-w3ctr-link'
+to report if it wraps the description in an anchor.
+Signal `org-w3ctr-error' for conflicting IDs, an unsupported node,
+an improper list, invalid TAG or ATTRS, or any child of a void element."
+  (declare (ftype (function (t &optional t list) string))
+           (important-return-value t))
+  (let* ((copy (eq (t--pget info :back-end) t--toc-entry-backend))
+         (hint (and copy (eq info (car t--toc-link-context))
+                    (cdr t--toc-link-context)))
+         (snippet (and (consp source) (org-element-type-p source 'export-snippet)))
+         (link (and snippet (not copy) info (org-element-lineage source '(link))))
+         ids problem
+         (html (t--sexp2html-node
+                data (list 0)
+                (lambda (id path)
+                  (unless ids (setq ids (make-hash-table :test #'equal)))
+                  (when (gethash id ids) (t-error "Duplicate HTML id %S" id))
+                  (puthash id path ids)
+                  (unless copy id))
+                (when (or hint link)
+                  (lambda (issue)
+                    (unless problem (setq problem issue))))
+                (and snippet '(snippet)))))
+    (when problem
+      (if hint
+          (t-error "Invalid %s inside a TOC link.  Use plain text in %s"
+                   problem hint)
+        ;; Org transcodes descriptions before dispatching link protocols.
+        ;; A custom exporter may consume the description without an anchor.
+        (let ((errors (t--pget info :html-link-description-errors)))
+          (unless (assq link errors)
+            (t--pput info :html-link-description-errors
+                     (cons (list link source problem) errors))))))
+    (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
+    html))
+
+;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
+;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
+;; #+E:/#+D: keywords.
+(defun t--eval-lisp (element value type context &optional info)
+  "Read the single Lisp form in VALUE according to TYPE and return a string.
+ELEMENT is the Org element or object being exported.  VALUE is the raw
+Lisp text.  TYPE is `eval' or `sexp'.  CONTEXT is the construct label
+for error messages (for example, \"EMACS-LISP block\").  INFO is the
+export options plist used to register IDs in structured data.
+
+When TYPE is `eval', require `org-w3ctr-allow-eval' before reading,
+evaluate the form with lexical binding, and convert the result via
+`org-w3ctr--2str' without HTML escaping (nil and non-scalars become
+\"\").  When TYPE is `sexp', render the form as HTML via
+`org-w3ctr--sexp2html'.  A VALUE containing only Lisp whitespace and
+comments returns \"\" without reading or checking
+`org-w3ctr-allow-eval'; trailing non-comment text after the form
+signals `org-w3ctr-error'.
+
+Signal `org-w3ctr-error' on an unknown TYPE.  Any gate, read,
+evaluation, or rendering error is re-signaled as `org-w3ctr-error'
+prefixed with CONTEXT and the line number when available.  For export
+blocks and keywords, report the line after any affiliated keywords.
+Otherwise use ELEMENT's `:begin'.  Omit the line number for positions
+outside the current buffer."
+  (declare (ftype (function (t string symbol string &optional list) string))
+           (important-return-value t))
+  (unless (memq type '(eval sexp))
+    (t-error "Unknown Lisp handling type: %S" type))
+  (let ((blank-re "\\`\\(?:[ \t\r\n\f]\\|;[^\n]*\\)*\\'"))
+    (if (string-match-p blank-re value) ""
+      (condition-case err
+          (progn
+            (when (and (eq type 'eval) (not t-allow-eval))
+              (t-error (concat "Lisp evaluation is disabled; "
+                               "set `org-w3ctr-allow-eval' to enable it")))
+            (pcase-let* ((`(,form . ,end) (read-from-string value)))
+              (unless (string-match-p blank-re (substring value end))
+                (t-error "Trailing content after Lisp form"))
+              (pcase type
+                ('eval
+                 (or (t--2str (save-excursion
+                                (save-restriction
+                                  (eval form t))))
+                     ""))
+                ('sexp
+                 (t--sexp2html form element info)))))
+        (error
+         ;; A nested `org-w3ctr-error' (from the gate, `eval', or
+         ;; `org-w3ctr--sexp2html') has a clean message already; do not
+         ;; re-render it with its type name and quotes, as
+         ;; `error-message-string' would.
+         (let ((beg (or (and (memq (org-element-type element)
+                                   '(export-block keyword))
+                             (org-element-property :post-affiliated element))
+                        (org-element-property :begin element)))
+               (msg (if (and (eq (car err) 't-error)
+                             (stringp (cadr err))
+                             (null (cddr err)))
+                        (cadr err)
+                      (error-message-string err))))
+           (if-let* ((line (t--node-line-number element beg)))
+               (t-error "%s at line %d: %s" context line msg)
+             ;; Org parses ALT_TITLE in a separate buffer.
+             (if-let* ((info)
+                       ((eq info (car t--toc-link-context)))
+                       (head (org-element-lineage element '(headline)))
+                       ((org-element-property :ALT_TITLE head))
+                       (pos (org-element-property :begin head))
+                       (line (t--node-line-number head pos)))
+                 (t-error "%s in ALT_TITLE of heading at line %d: %s"
+                          context line msg)
+               (t-error "%s: %s" context msg)))))))))
+
+;; See (info "(org)Quoting HTML tags")
+;; The parser upcases `:type' and keeps `:value' as written, list
+;; indentation included (stripping common indentation would alter a JS
+;; template literal or a multi-line Lisp string).
+
+(defun t-export-block (export-block _contents info)
+  "Transcode an EXPORT-BLOCK element from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return the exported string according to the upcased `:type': HTML
+passes through raw; CSS and JS/JAVASCRIPT wrap in <style> and
+<script>; EMACS-LISP and ELISP evaluate a single Lisp form
+\(requiring `org-w3ctr-allow-eval') and emit the result raw;
+LISP-DATA renders a single S-expression as HTML; any other type
+yields \"\".
+
+A missing `:value' defaults to \"\"; attributes, names, and captions
+are ignored.  Signal `org-w3ctr-error' when Lisp evaluation is
+disabled or fails, or when an S-expression is malformed."
+  (declare (ftype (function (t t list) string))
+           (important-return-value t))
+  (let* ((type (org-element-property :type export-block))
+         (value (or (org-element-property :value export-block) "")))
+    (pcase type
+      ("HTML" value)
+      ("CSS" (format "<style>%s</style>" (t--prepend-newline value)))
+      ((or "JS" "JAVASCRIPT")
+       (format "<script>%s</script>" (t--prepend-newline value)))
+      ((or "EMACS-LISP" "ELISP")
+       (t--eval-lisp export-block value 'eval "EMACS-LISP block"))
+      ("LISP-DATA"
+       (t--eval-lisp export-block value 'sexp "LISP-DATA block" info))
+      (_ ""))))
+
+;;;; Export Snippet
+
+;; See (info "(org)Quoting HTML tags")
+;; Org parses @@BACKEND:VALUE@@.  This exporter matches BACKEND directly,
+;; independently of `org-export-snippet-translation-alist'.  Its h, e,
+;; and d names mirror the #+H:, #+E:, and #+D: keywords.
+
+(defun t-export-snippet (export-snippet _contents info)
+  "Transcode an EXPORT-SNIPPET object from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return the exported string.  The `:back-end' name is matched
+case-insensitively: \"html\" and \"h\" pass through raw; \"e\"
+evaluates a single Lisp form (requiring `org-w3ctr-allow-eval') and
+emits the result raw.  The \"d\" backend renders one S-expression as
+HTML phrasing content.  Any other back-end yields \"\".
+
+A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
+Lisp evaluation is disabled or fails, or when an S-expression is
+malformed."
+  (declare (ftype (function (t t list) string))
+           (important-return-value t))
+  (let ((backend (org-element-property :back-end export-snippet))
+        (value (or (org-element-property :value export-snippet) "")))
+    (pcase (and (stringp backend) (downcase backend))
+      ((or "h" "html") value)
+      ("e" (t--eval-lisp export-snippet value 'eval "@@e snippet"))
+      ("d" (t--eval-lisp export-snippet value 'sexp "@@d snippet" info))
+      (_ ""))))
+
+;;;; Fixed Width
+
+;; See (info "(org)Literal Examples")
+;; The block is a bare <pre>: `.example' would turn a layout block into
+;; a numbered example box, so unlike ox-html no class is added.  The
+;; parser removes indentation before each colon, the colon itself, and
+;; at most one ordinary space after it.  The remaining leading spaces
+;; and tabs are content and are preserved in the <pre>.
+
+(defun t-fixed-width (fixed-width _contents info)
+  "Transcode a FIXED-WIDTH element from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return a bare <pre> element.  A missing `:value' yields an empty body.
+Preserve blank text, adding a newline if HTML would consume its first
+one.  Escape non-blank text and wrap it in newlines.  Accept `#+attr__:' and
+`#+attr_html:' for custom attributes; only named blocks get an
+automatic id.  Captions are dropped."
+  (declare (ftype (function (t t list) string))
+           (important-return-value t))
+  (let ((value (or (org-element-property :value fixed-width) "")))
+    (format "<pre%s>%s</pre>"
+            (t--element-attrs fixed-width info t)
+            (cond ((t--nw-p value)
+                   (concat "\n" (t--encode-plain-text value) "\n"))
+                  ((string-prefix-p "\n" value) (concat "\n" value))
+                  (t value)))))
+
+;;;; Horizontal Rule
+
+;; See (info "(org)Horizontal Rules")
+
+(defun t-horizontal-rule (horizontal-rule _contents info)
+  "Transcode a HORIZONTAL-RULE element from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return a void <hr> element as a string.  Accept `#+attr__:' and
+`#+attr_html:' for custom attributes; only named rules get an
+automatic id.  Captions are dropped."
+  (declare (ftype (function (t t list) string))
+           (important-return-value t))
+  (format "<hr%s>" (t--element-attrs horizontal-rule info t)))
+
+;;;; Keyword
+
+;; See (info "(org)Quoting HTML tags") and (info "(org)Table of Contents")
+;; Org parses #+KEY: VALUE.  Alongside #+HTML: and #+TOC:, this exporter
+;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
+;; export snippets.
+
+(defun t-keyword (keyword _contents info)
+  "Transcode a KEYWORD element from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return a string, or nil when nothing is emitted, according to the
+upcased `:key': H and HTML pass through raw; E evaluates a single
+Lisp form (requiring `org-w3ctr-allow-eval') and emits the result
+raw; D renders a single S-expression as HTML; TOC builds a table of
+contents, tables, or listings; any other key yields nil.
+
+A missing `:value' defaults to \"\".  Signal `org-w3ctr-error' when
+Lisp evaluation is disabled or fails, or when an S-expression is
+malformed."
+  (declare (ftype (function (t t list) (or null string)))
+           (important-return-value t))
+  (let ((key (org-element-property :key keyword))
+        (value (or (org-element-property :value keyword) "")))
+    (pcase key
+      ((or "H" "HTML") value)
+      ("E" (t--eval-lisp keyword value 'eval "#+E keyword"))
+      ("D" (t--eval-lisp keyword value 'sexp "#+D keyword" info))
+      ("TOC" (t--keyword-toc keyword value info))
+      (_ nil))))
+
+;;;; Verse Block
+
+;; See (info "(org)Paragraphs")
+;; No `class="verse"' (ox-html hardcodes one): the W3C stylesheet
+;; defines no `.verse' rule, so it would be a dead class; set
+;; `#+attr__:' when a styling hook is wanted.
+
+(defun t-verse-block (verse-block contents info)
+  "Transcode a VERSE-BLOCK element from Org to HTML.
+CONTENTS is the block text (nil becomes \"\").  INFO is the info plist.
+
+Return a <p> element as a string: leading whitespace on each line
+becomes &#xa0;, trailing spaces and tabs before a newline are stripped,
+and each newline becomes <br>.  A literal lowercase
+<br> immediately before the newline, allowing intervening spaces or
+tabs, counts as that break.  Other raw HTML spellings such as <br/>
+and <br /> remain in the output alongside the generated break.
+Accept `#+attr__:' and `#+attr_html:' for custom attributes; only
+named blocks get an automatic id.  Captions are dropped."
+  (declare (ftype (function (t (or null string) list) string))
+           (important-return-value t))
+  (let ((case-fold-search nil))
+    (format
+     "<p%s>%s</p>"
+     (t--element-attrs verse-block info t)
+     ;; Org has already combined verse text and rendered snippets in CONTENTS.
+     ;; A newline inside raw HTML is therefore treated as a verse line break.
+     (t--prepend-newline
+      (replace-regexp-in-string
+       "^[ \t]+" (lambda (m) (t--make-string (length m) "&#xa0;"))
+       ;; An explicit `\\' line break is already `<br>\n'; absorb the
+       ;; `<br>' so the newline does not add a second one.
+       (replace-regexp-in-string
+        "\\(?:<br>\\)?[ \t]*\n" "<br>\n" (or contents "") t t)
+       t t)))))
+
+;;;; LaTeX
+
 (defun t-latex-fragment (latex-fragment _contents info)
   "Transcode a LATEX-FRAGMENT object from Org to HTML.
 CONTENTS is nil.  INFO is the info plist.
@@ -4490,270 +5084,6 @@ standalone images."
        ((t--compact-item-paragraph-p paragraph info)
         (if (string-empty-p attrs) body (format "<span%s>%s</span>" attrs body)))
        (t (format "<p%s>%s</p>" attrs body))))))
-
-;;;; Code references
-
-;; See (info "(org)Literal Examples")
-;; A `(ref:NAME)' label at the end of a code line is a link target for
-;; `[[(NAME)]]'.  As in ox-html, the label text is removed from the code
-;; and only its position is kept: ox-w3ctr does not implement the `-r'
-;; and `-k' switches, so labels are always removed and links always show
-;; the label.  The link points at the id of the block that defines the
-;; label, not at a per-label anchor, so the block is the addressable
-;; unit.
-
-(defun t--coderef-regexp (element)
-  "Return the regexp matching ELEMENT's code-reference labels.
-
-Group 1 matches the line-end marker with surrounding spaces and tabs.
-Group 3 captures the label name used in the code-reference index.
-
-The format is ELEMENT's own `-l' switch when it has one, and
-`org-coderef-label-format' otherwise.  It must be a string containing
-exactly one literal `%s' placeholder; signal `org-w3ctr-error'
-otherwise.  Never consult the element at point:
-`org-src-coderef-format' does, which leaks one block's format into
-another when the point happens to sit in a block with `-l'."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (let* ((fmt (or (org-element-property :label-fmt element)
-                  org-coderef-label-format))
-         (pos (and (stringp fmt) (string-search "%s" fmt)))
-         (case-fold-search nil))
-    (unless (and pos (not (string-search "%s" fmt (+ pos 2))))
-      (let ((line (t--fontify-line element)))
-        (t-error "Invalid code reference label format: %S%s" fmt
-                 (if line (format " at line %d" line) ""))))
-    (org-src-coderef-regexp fmt)))
-
-(defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
-  "Regular expression matching a valid code-reference label.
-
-Definitions and links use the same label syntax: ASCII letters,
-digits, underscores, and hyphens.  Each label identifies its block.")
-
-(defun t--coderef-definition-line (block label)
-  "Return the first source line defining LABEL in BLOCK, if available.
-Search only the body in the current buffer.  A filter may have changed
-the block value, so its line offsets need not match the source."
-  (declare (ftype (function (t string) (or null integer)))
-           (important-return-value t))
-  (let ((beg (org-element-property :post-affiliated block))
-        (end (org-element-property :end block)))
-    (when (and (eq (org-element-property :buffer block) (current-buffer))
-               (integerp beg) (integerp end)
-               (<= (point-min) beg end (point-max)))
-      (save-excursion
-        (goto-char end)
-        (skip-chars-backward " \t\r\n" beg)
-        (let ((limit (line-beginning-position))
-              (regexp (t--coderef-regexp block))
-              (case-fold-search nil)
-              found)
-          (goto-char beg)
-          (forward-line 1)
-          (while (and (not found) (< (point) limit)
-                      (re-search-forward regexp limit t))
-            (when (equal label (match-string-no-properties 3))
-              (setq found (line-number-at-pos))))
-          found)))))
-
-(defun t--coderef-where (node &optional label)
-  "Return a line suffix for NODE, or an empty string if unavailable.
-For LABEL use its first definition in NODE.  Otherwise use NODE's
-opening line, after any affiliated keywords."
-  (declare (ftype (function (t &optional string) string))
-           (important-return-value t))
-  (let ((line (if label (t--coderef-definition-line node label)
-                (t--fontify-line node))))
-    (if line (format " at line %d" line) "")))
-
-(defun t--match-coderef-label (line regexp &optional element)
-  "Return the code-reference label in LINE matching REGEXP, or nil.
-On success, leave the match data for removing group 1 from LINE.
-Signal `org-w3ctr-error' for an invalid label.  When supplied, use
-block ELEMENT to locate the definition in the source."
-  (declare (ftype (function (string string &optional t) (or null string)))
-           (important-return-value t))
-  (let ((case-fold-search nil))
-    (when (string-match regexp line)
-      (let ((label (match-string 3 line)))
-        (unless (string-match-p t--coderef-label-regexp label)
-          (t-error "Invalid code reference label: %s%s" label
-                   (if element (t--coderef-where element label) "")))
-        label))))
-
-(defun t--normalize-code-newlines (code)
-  "Return CODE with each CRLF or lone CR replaced by LF."
-  (declare (ftype (function (string) string))
-           (pure t) (important-return-value t))
-  (if (string-search "\r" code)
-      (replace-regexp-in-string "\r\n?" "\n" code t t)
-    code))
-
-(defun t--code-text (element)
-  "Return the code text of source or example block ELEMENT.
-
-Remove code-reference labels at line ends and the final newline.
-Remove common indentation unless ELEMENT preserves it (for example,
-with `-i').  Use ELEMENT's label format and signal `org-w3ctr-error'
-for an invalid label."
-  (declare (ftype (function (t) string))
-           (important-return-value t))
-  (let* ((value (t--normalize-code-newlines
-                 (or (org-element-property :value element) "")))
-         (regexp (t--coderef-regexp element))
-         (stripped (mapconcat (lambda (line)
-                                (if (t--match-coderef-label line regexp element)
-                                    (replace-match "" nil nil line 1)
-                                  line))
-                              (split-string value "\n") "\n"))
-         (code (if (org-src-preserve-indentation-p element)
-                   stripped
-                 (org-remove-indentation stripped))))
-    (replace-regexp-in-string "\n\\'" "" code)))
-
-(defun t--coderef-labels (element)
-  "Return the code-reference labels defined in ELEMENT, in order.
-
-ELEMENT is a `src-block' or an `example-block'.  A label that occurs
-on several lines is returned once.  The label format is ELEMENT's own
-\(see `org-w3ctr--coderef-regexp').  Signal `org-w3ctr-error' when a
-label does not match `org-w3ctr--coderef-label-regexp'."
-  (declare (ftype (function (t) list))
-           (important-return-value t))
-  (let ((regexp (t--coderef-regexp element))
-        (value (t--normalize-code-newlines
-                (or (org-element-property :value element) "")))
-        labels)
-    (dolist (line (split-string value "\n"))
-      (when-let* ((label (t--match-coderef-label line regexp element)))
-        (push label labels)))
-    (delete-dups (nreverse labels))))
-
-(defun t--coderef-table (info)
-  "Return the hash table mapping code-reference labels in INFO to blocks.
-
-Scan example and source blocks in the body and referenced footnote
-definitions.  Cache the result in INFO under `:html-coderef-cache'.
-Signal `org-w3ctr-error' when two blocks define the same label."
-  (declare (ftype (function (list) hash-table))
-           (important-return-value t))
-  (or (and info (t--pget info :html-coderef-cache))
-      (let ((table (make-hash-table :test #'equal)))
-        (dolist (root (t--document-body-roots info))
-          (org-element-map root '(example-block src-block)
-            (lambda (block)
-              (dolist (label (t--coderef-labels block))
-                (when-let* ((first (gethash label table)))
-                  (let ((where (t--coderef-where first label)))
-                    (t-error "Duplicate code reference label: %s%s%s"
-                             label (t--coderef-where block label)
-                             (if (string-empty-p where) ""
-                               (concat " (first defined" where ")")))))
-                (puthash label block table)))
-            info nil '(footnote-definition footnote-reference)))
-        (when info (t--pput info :html-coderef-cache table))
-        table)))
-
-(defun t--coderef-block (label info)
-  "Return the block in INFO that defines code-reference LABEL.
-
-Search the index built by `org-w3ctr--coderef-table' and return nil
-when no block defines LABEL.  Building the index signals `org-w3ctr-error'
-if any two blocks define the same label.  INFO is the info plist."
-  (declare (ftype (function (string list) t))
-           (important-return-value t))
-  (gethash label (t--coderef-table info)))
-
-;;;; Example Block
-
-;; See (info "(org)Literal Examples")
-;; W3C's `.example' drives the box and its "Example N" counter; user
-;; attributes replace it (write `[example foo]' to keep it).  Captions
-;; use an unstyled <span> so W3C's figure counter is not triggered.
-
-(defun t--block-line-offset (element info)
-  "Return the line-number offset before source or example ELEMENT in INFO.
-
-INFO is the export options plist.  Return nil when ELEMENT is not
-numbered.  Like `org-export-get-loc', except an empty numbered block
-contributes zero lines rather than one (since `org-count-lines' returns
-1 on \"\").  Signal `org-w3ctr-error' if ELEMENT requests continued
-numbering and cannot be found in the export parse tree."
-  (declare (ftype (function (t list) (or null integer)))
-           (important-return-value t))
-  (pcase (org-element-property :number-lines element)
-    (`(new . ,n) n)
-    (`(continued . ,n)
-     (let ((loc 0))
-       (or (org-element-map (t--pget info :parse-tree) '(src-block example-block)
-             (lambda (el)
-               (if (eq el element) (+ loc n)
-                 (when-let* ((linum (org-element-property :number-lines el)))
-                   (let* ((val (t--normalize-code-newlines
-                                (or (org-element-property :value el) "")))
-                          (lines (if (string-empty-p val) 0
-                                   (org-count-lines val))))
-                     (pcase linum
-                       (`(new . ,m) (setq loc (+ m lines)))
-                       (`(continued . ,m) (setq loc (+ loc m lines))))))
-                 nil))
-             info 'first-match)
-           (let ((line (t--fontify-line element)))
-             (t-error "Cannot locate +n block in parse tree%s"
-                      (if line (format " at line %d" line) ""))))))))
-
-(defun t--example-block-pre (block info)
-  "Render example BLOCK as a <pre> element using export plist INFO.
-
-For a numbered block, wrap each source line in a span.  A blank line
-or a line containing only a code-reference label still counts."
-  (declare (ftype (function (t list) string))
-           (important-return-value t))
-  (let* ((offset (t--block-line-offset block info))
-         (attrs (if (null offset) ""
-                  (concat " class=\"line-numbers\""
-                          (unless (zerop offset)
-                            (format " style=\"counter-reset: line %d\""
-                                    offset))))))
-    (if (length> (org-element-property :value block) 0)
-        (let ((code (t--code-text block)))
-          (format "<pre%s>\n%s\n</pre>" attrs
-                  (if offset
-                      (t--fontify-render-lines (list (cons nil code)))
-                    (t--encode-plain-text code))))
-      (format "<pre%s></pre>" attrs))))
-
-(defun t-example-block (example-block _contents info)
-  "Transcode an EXAMPLE-BLOCK element from Org to HTML.
-CONTENTS is nil.  INFO is the info plist.
-
-Return a <div> containing the HTML-escaped code in a <pre> element.
-Strip code-reference labels and remove common indentation unless the
-block preserves it (for example, with `-i').  A missing `:value' gives
-an empty body.  For numbered blocks, wrap each code line in a <span>.
-
-The <div> defaults to class=\"example\" unless the block supplies HTML
-attributes.  Named blocks and blocks defining code references qualify
-for an automatic id.  A non-blank caption appears in an unstyled <span>
-before <pre>."
-  (declare (ftype (function (t t list) string))
-           (important-return-value t))
-  (let* ((labels (t--coderef-labels example-block))
-         (_ (when (and labels info (t--pget info :parse-tree))
-              (t--coderef-table info)))
-         (attrs (if (or (org-element-property :attr__ example-block)
-                        (org-element-property :attr_html example-block))
-                    (t--parse-element-attrs example-block)
-                  '(("class" . "example"))))
-         (html-attrs (t--format-ir-attrs attrs example-block info (not labels)))
-         (pre (t--example-block-pre example-block info))
-         (caption (when-let* ((cap (org-export-get-caption example-block)))
-                    (t--nw-trim (org-export-data cap info)))))
-    (format "<div%s>\n%s%s\n</div>" html-attrs
-            (if caption (format "<span>%s</span>\n" caption) "")
-            pre)))
 
 ;;;; Fontify token IR
 
@@ -6054,6 +6384,270 @@ Return (ENGINE . TOKENS), falling back to `plain' if none succeeds."
       (t--fontify-unknown lang element info))
     (or result (cons 'plain (t--plain-tokens code lang info)))))
 
+;;;; Code references
+
+;; See (info "(org)Literal Examples")
+;; A `(ref:NAME)' label at the end of a code line is a link target for
+;; `[[(NAME)]]'.  As in ox-html, the label text is removed from the code
+;; and only its position is kept: ox-w3ctr does not implement the `-r'
+;; and `-k' switches, so labels are always removed and links always show
+;; the label.  The link points at the id of the block that defines the
+;; label, not at a per-label anchor, so the block is the addressable
+;; unit.
+
+(defun t--coderef-regexp (element)
+  "Return the regexp matching ELEMENT's code-reference labels.
+
+Group 1 matches the line-end marker with surrounding spaces and tabs.
+Group 3 captures the label name used in the code-reference index.
+
+The format is ELEMENT's own `-l' switch when it has one, and
+`org-coderef-label-format' otherwise.  It must be a string containing
+exactly one literal `%s' placeholder; signal `org-w3ctr-error'
+otherwise.  Never consult the element at point:
+`org-src-coderef-format' does, which leaks one block's format into
+another when the point happens to sit in a block with `-l'."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (let* ((fmt (or (org-element-property :label-fmt element)
+                  org-coderef-label-format))
+         (pos (and (stringp fmt) (string-search "%s" fmt)))
+         (case-fold-search nil))
+    (unless (and pos (not (string-search "%s" fmt (+ pos 2))))
+      (let ((line (t--fontify-line element)))
+        (t-error "Invalid code reference label format: %S%s" fmt
+                 (if line (format " at line %d" line) ""))))
+    (org-src-coderef-regexp fmt)))
+
+(defconst t--coderef-label-regexp "\\`[-a-zA-Z0-9_]+\\'"
+  "Regular expression matching a valid code-reference label.
+
+Definitions and links use the same label syntax: ASCII letters,
+digits, underscores, and hyphens.  Each label identifies its block.")
+
+(defun t--coderef-definition-line (block label)
+  "Return the first source line defining LABEL in BLOCK, if available.
+Search only the body in the current buffer.  A filter may have changed
+the block value, so its line offsets need not match the source."
+  (declare (ftype (function (t string) (or null integer)))
+           (important-return-value t))
+  (let ((beg (org-element-property :post-affiliated block))
+        (end (org-element-property :end block)))
+    (when (and (eq (org-element-property :buffer block) (current-buffer))
+               (integerp beg) (integerp end)
+               (<= (point-min) beg end (point-max)))
+      (save-excursion
+        (goto-char end)
+        (skip-chars-backward " \t\r\n" beg)
+        (let ((limit (line-beginning-position))
+              (regexp (t--coderef-regexp block))
+              (case-fold-search nil)
+              found)
+          (goto-char beg)
+          (forward-line 1)
+          (while (and (not found) (< (point) limit)
+                      (re-search-forward regexp limit t))
+            (when (equal label (match-string-no-properties 3))
+              (setq found (line-number-at-pos))))
+          found)))))
+
+(defun t--coderef-where (node &optional label)
+  "Return a line suffix for NODE, or an empty string if unavailable.
+For LABEL use its first definition in NODE.  Otherwise use NODE's
+opening line, after any affiliated keywords."
+  (declare (ftype (function (t &optional string) string))
+           (important-return-value t))
+  (let ((line (if label (t--coderef-definition-line node label)
+                (t--fontify-line node))))
+    (if line (format " at line %d" line) "")))
+
+(defun t--match-coderef-label (line regexp &optional element)
+  "Return the code-reference label in LINE matching REGEXP, or nil.
+On success, leave the match data for removing group 1 from LINE.
+Signal `org-w3ctr-error' for an invalid label.  When supplied, use
+block ELEMENT to locate the definition in the source."
+  (declare (ftype (function (string string &optional t) (or null string)))
+           (important-return-value t))
+  (let ((case-fold-search nil))
+    (when (string-match regexp line)
+      (let ((label (match-string 3 line)))
+        (unless (string-match-p t--coderef-label-regexp label)
+          (t-error "Invalid code reference label: %s%s" label
+                   (if element (t--coderef-where element label) "")))
+        label))))
+
+(defun t--normalize-code-newlines (code)
+  "Return CODE with each CRLF or lone CR replaced by LF."
+  (declare (ftype (function (string) string))
+           (pure t) (important-return-value t))
+  (if (string-search "\r" code)
+      (replace-regexp-in-string "\r\n?" "\n" code t t)
+    code))
+
+(defun t--code-text (element)
+  "Return the code text of source or example block ELEMENT.
+
+Remove code-reference labels at line ends and the final newline.
+Remove common indentation unless ELEMENT preserves it (for example,
+with `-i').  Use ELEMENT's label format and signal `org-w3ctr-error'
+for an invalid label."
+  (declare (ftype (function (t) string))
+           (important-return-value t))
+  (let* ((value (t--normalize-code-newlines
+                 (or (org-element-property :value element) "")))
+         (regexp (t--coderef-regexp element))
+         (stripped (mapconcat (lambda (line)
+                                (if (t--match-coderef-label line regexp element)
+                                    (replace-match "" nil nil line 1)
+                                  line))
+                              (split-string value "\n") "\n"))
+         (code (if (org-src-preserve-indentation-p element)
+                   stripped
+                 (org-remove-indentation stripped))))
+    (replace-regexp-in-string "\n\\'" "" code)))
+
+(defun t--coderef-labels (element)
+  "Return the code-reference labels defined in ELEMENT, in order.
+
+ELEMENT is a `src-block' or an `example-block'.  A label that occurs
+on several lines is returned once.  The label format is ELEMENT's own
+\(see `org-w3ctr--coderef-regexp').  Signal `org-w3ctr-error' when a
+label does not match `org-w3ctr--coderef-label-regexp'."
+  (declare (ftype (function (t) list))
+           (important-return-value t))
+  (let ((regexp (t--coderef-regexp element))
+        (value (t--normalize-code-newlines
+                (or (org-element-property :value element) "")))
+        labels)
+    (dolist (line (split-string value "\n"))
+      (when-let* ((label (t--match-coderef-label line regexp element)))
+        (push label labels)))
+    (delete-dups (nreverse labels))))
+
+(defun t--coderef-table (info)
+  "Return the hash table mapping code-reference labels in INFO to blocks.
+
+Scan example and source blocks in the body and referenced footnote
+definitions.  Cache the result in INFO under `:html-coderef-cache'.
+Signal `org-w3ctr-error' when two blocks define the same label."
+  (declare (ftype (function (list) hash-table))
+           (important-return-value t))
+  (or (and info (t--pget info :html-coderef-cache))
+      (let ((table (make-hash-table :test #'equal)))
+        (dolist (root (t--document-body-roots info))
+          (org-element-map root '(example-block src-block)
+            (lambda (block)
+              (dolist (label (t--coderef-labels block))
+                (when-let* ((first (gethash label table)))
+                  (let ((where (t--coderef-where first label)))
+                    (t-error "Duplicate code reference label: %s%s%s"
+                             label (t--coderef-where block label)
+                             (if (string-empty-p where) ""
+                               (concat " (first defined" where ")")))))
+                (puthash label block table)))
+            info nil '(footnote-definition footnote-reference)))
+        (when info (t--pput info :html-coderef-cache table))
+        table)))
+
+(defun t--coderef-block (label info)
+  "Return the block in INFO that defines code-reference LABEL.
+
+Search the index built by `org-w3ctr--coderef-table' and return nil
+when no block defines LABEL.  Building the index signals `org-w3ctr-error'
+if any two blocks define the same label.  INFO is the info plist."
+  (declare (ftype (function (string list) t))
+           (important-return-value t))
+  (gethash label (t--coderef-table info)))
+
+;;;; Example Block
+
+;; See (info "(org)Literal Examples")
+;; W3C's `.example' drives the box and its "Example N" counter; user
+;; attributes replace it (write `[example foo]' to keep it).  Captions
+;; use an unstyled <span> so W3C's figure counter is not triggered.
+
+(defun t--block-line-offset (element info)
+  "Return the line-number offset before source or example ELEMENT in INFO.
+
+INFO is the export options plist.  Return nil when ELEMENT is not
+numbered.  Like `org-export-get-loc', except an empty numbered block
+contributes zero lines rather than one (since `org-count-lines' returns
+1 on \"\").  Signal `org-w3ctr-error' if ELEMENT requests continued
+numbering and cannot be found in the export parse tree."
+  (declare (ftype (function (t list) (or null integer)))
+           (important-return-value t))
+  (pcase (org-element-property :number-lines element)
+    (`(new . ,n) n)
+    (`(continued . ,n)
+     (let ((loc 0))
+       (or (org-element-map (t--pget info :parse-tree) '(src-block example-block)
+             (lambda (el)
+               (if (eq el element) (+ loc n)
+                 (when-let* ((linum (org-element-property :number-lines el)))
+                   (let* ((val (t--normalize-code-newlines
+                                (or (org-element-property :value el) "")))
+                          (lines (if (string-empty-p val) 0
+                                   (org-count-lines val))))
+                     (pcase linum
+                       (`(new . ,m) (setq loc (+ m lines)))
+                       (`(continued . ,m) (setq loc (+ loc m lines))))))
+                 nil))
+             info 'first-match)
+           (let ((line (t--fontify-line element)))
+             (t-error "Cannot locate +n block in parse tree%s"
+                      (if line (format " at line %d" line) ""))))))))
+
+(defun t--example-block-pre (block info)
+  "Render example BLOCK as a <pre> element using export plist INFO.
+
+For a numbered block, wrap each source line in a span.  A blank line
+or a line containing only a code-reference label still counts."
+  (declare (ftype (function (t list) string))
+           (important-return-value t))
+  (let* ((offset (t--block-line-offset block info))
+         (attrs (if (null offset) ""
+                  (concat " class=\"line-numbers\""
+                          (unless (zerop offset)
+                            (format " style=\"counter-reset: line %d\""
+                                    offset))))))
+    (if (length> (org-element-property :value block) 0)
+        (let ((code (t--code-text block)))
+          (format "<pre%s>\n%s\n</pre>" attrs
+                  (if offset
+                      (t--fontify-render-lines (list (cons nil code)))
+                    (t--encode-plain-text code))))
+      (format "<pre%s></pre>" attrs))))
+
+(defun t-example-block (example-block _contents info)
+  "Transcode an EXAMPLE-BLOCK element from Org to HTML.
+CONTENTS is nil.  INFO is the info plist.
+
+Return a <div> containing the HTML-escaped code in a <pre> element.
+Strip code-reference labels and remove common indentation unless the
+block preserves it (for example, with `-i').  A missing `:value' gives
+an empty body.  For numbered blocks, wrap each code line in a <span>.
+
+The <div> defaults to class=\"example\" unless the block supplies HTML
+attributes.  Named blocks and blocks defining code references qualify
+for an automatic id.  A non-blank caption appears in an unstyled <span>
+before <pre>."
+  (declare (ftype (function (t t list) string))
+           (important-return-value t))
+  (let* ((labels (t--coderef-labels example-block))
+         (_ (when (and labels info (t--pget info :parse-tree))
+              (t--coderef-table info)))
+         (attrs (if (or (org-element-property :attr__ example-block)
+                        (org-element-property :attr_html example-block))
+                    (t--parse-element-attrs example-block)
+                  '(("class" . "example"))))
+         (html-attrs (t--format-ir-attrs attrs example-block info (not labels)))
+         (pre (t--example-block-pre example-block info))
+         (caption (when-let* ((cap (org-export-get-caption example-block)))
+                    (t--nw-trim (org-export-data cap info)))))
+    (format "<div%s>\n%s%s\n</div>" html-attrs
+            (if caption (format "<span>%s</span>\n" caption) "")
+            pre)))
+
 ;;;; Source Block
 
 (defun t--fontify-default-info ()
@@ -6927,130 +7521,6 @@ return value is not a string."
 ;; - :html-extension               (`org-w3ctr-extension')
 ;; - :html-external-link-function (`org-w3ctr-external-link-function')
 
-(defun t--get-inline-image-rules (info)
-  "Return the validated inline image rules in INFO.
-Nil selects Org's default rules.  Each explicit rule must pair a
-link type string with a valid regexp.  Signal `org-w3ctr-error' on
-invalid input.  Remember the checked list for the current export."
-  (declare (ftype (function (list) list))
-           (important-return-value t))
-  (let ((rules (t--pget info :html-inline-image-rules)))
-    (when (and rules
-               (not (eq rules (t--pget info :html-inline-image-rules-checked))))
-      (unless (proper-list-p rules)
-        (t-error "Invalid :html-inline-image-rules (expected a list): %S" rules))
-      (dolist (rule rules)
-        (unless (and (consp rule) (stringp (car rule)) (stringp (cdr rule)))
-          (t-error "Invalid :html-inline-image-rules entry: %S" rule))
-        (condition-case err
-            (ignore (string-match-p (cdr rule) ""))
-          (invalid-regexp
-           (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
-                    rule (error-message-string err)))))
-      ;; Org runs the image filter before installing the parse tree.
-      (when (t--pget info :back-end)
-        (t--pput info :html-inline-image-rules-checked rules)))
-    rules))
-
-;; The "exactly one link" rule below fixes an upstream Org bug found
-;; while refactoring `ox-html.el'; see
-;; https://lists.gnu.org/archive/html/emacs-orgmode/2026-09/msg00073.html
-(defun t--sole-image-link-p (objects link-image-p)
-  "Return t if OBJECTS contain a single image link apart from white space.
-
-OBJECTS is a list of elements or objects, such as the contents of a
-paragraph or a link description.  LINK-IMAGE-P must return non-nil
-for the sole top-level link.  Stop at the first disqualifying object."
-  (declare (ftype (function (list function) boolean))
-           (important-return-value t))
-  (let (found)
-    (catch 'invalid
-      (dolist (obj objects found)
-        (cond
-         ((stringp obj) (when (t--nw-p obj) (throw 'invalid nil)))
-         ((and (not found) (org-element-type-p obj 'link)
-               (funcall link-image-p obj))
-          (setq found t))
-         (t (throw 'invalid nil)))))))
-
-(defun t--expand-image-links (data info)
-  "Expand image descriptions in DATA using the inline image rules in INFO.
-
-Replace each matching description with its parsed link.
-Modify DATA in place and return it."
-  (declare (ftype (function (t list) t)))
-  (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
-                         org-link-plain-re org-link-angle-re))
-        (rules (t--get-inline-image-rules info))
-        (case-fold-search t))
-    (org-element-map data 'link
-      (lambda (outer)
-        ;; Parse first so a ::search suffix cannot supply the image extension.
-        (when-let* ((desc (org-element-contents outer))
-                    (text (org-element-interpret-data desc))
-                    ((string-match-p link-re text))
-                    (inner (with-temp-buffer
-                             (insert text)
-                             (goto-char (point-min))
-                             (org-element-link-parser)))
-                    ((org-export-inline-image-p inner rules)))
-          (org-element-adopt (org-element-set-contents outer) inner)))
-      info nil 'link t))
-  data)
-
-(defun t--link-description-image-p (link rules)
-  "Return non-nil when LINK's description is a single image link.
-
-The description may hold only white space and one link, and that link
-must match RULES (see `org-w3ctr-inline-image-rules').
-
-Use `org-w3ctr--expand-image-links' to expand a plain-text image
-description into a link object before calling this function."
-  (declare (ftype (function (t list) boolean))
-           (important-return-value t))
-  (t--sole-image-link-p
-   (org-element-contents link)
-   (lambda (obj) (org-export-inline-image-p obj rules))))
-
-(defun t-inline-image-p (link info)
-  "Return non-nil if LINK satisfies the inline image rules.
-
-Use `:html-inline-image-rules' from INFO.  Either LINK has no
-description and its path matches a rule for its type, or its
-description consists of a single matching link apart from white space.
-
-For a clickable image such as `[[URL][file:img.png]]', first expand
-the description with `org-w3ctr-image-link-filter'.  A bare file name
-such as `img.png' stays plain text."
-  (declare (ftype (function (t list) t))
-           (important-return-value t))
-  (let ((rules (t--get-inline-image-rules info)))
-    (if (not (org-element-contents link))
-        (org-export-inline-image-p link rules)
-      (t--link-description-image-p link rules))))
-
-(defun t-standalone-image-p (element info &optional predicate)
-  "Return t if ELEMENT is a standalone image.
-
-INFO is the info plist and must enable `:html-inline-images'.
-ELEMENT must be a paragraph or a link whose direct parent is a
-paragraph.  Apart from white space, the paragraph must contain
-exactly one link that satisfies the inline image rules.
-
-If PREDICATE is non-nil, call it with the paragraph before checking
-its contents.  A nil result rejects ELEMENT."
-  (declare (ftype (function (t list &optional (or null function)) boolean))
-           (important-return-value t))
-  (let ((paragraph (pcase (org-element-type element)
-                     (`paragraph element)
-                     (`link (org-element-parent element)))))
-    (and (t--pget info :html-inline-images)
-         (eq (org-element-type paragraph) 'paragraph)
-         (or (not predicate) (funcall predicate paragraph))
-         (t--sole-image-link-p
-          (org-element-contents paragraph)
-          (lambda (obj) (t-inline-image-p obj info))))))
-
 (defun t--link-image-p (link info)
   "Return non-nil when LINK should be exported as an inline image.
 
@@ -7062,68 +7532,6 @@ as checked by `org-export-inline-image-p'."
   (and (t--pget info :html-inline-images)
        (org-export-inline-image-p
         link (t--get-inline-image-rules info))))
-
-(defconst t--img-attr-names
-  '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
-    "width" "height" "referrerpolicy" "decoding" "loading" "fetchpriority"
-    "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
-    "datasrc" "datafld")
-  "HTML attribute names routed from a standalone image to its <img>.
-
-The first thirteen are the current WHATWG `img' attributes, except
-`src' (the link sets the URL).  The last nine are the historical,
-obsolete or non-conforming `img' attributes; they are kept because old
-documents still use them, and an author who writes one gets it on the
-<img> it describes.  Every other attribute stays on the <figure>.
-Checked against the WHATWG HTML Living Standard (img and obsolete
-sections) as of 2026-11-29.")
-
-(defun t--split-img-attrs (attrs)
-  "Split IR alist ATTRS into the <img> half and the <figure> half.
-
-Return a cons (IMG . FIGURE).  An entry whose name is in
-`org-w3ctr--img-attr-names' goes to IMG, every other entry to FIGURE,
-and each half keeps its input order.  Does not validate; see
-`org-w3ctr--check-img-attrs'."
-  (declare (ftype (function (list) (cons list list)))
-           (side-effect-free t) (important-return-value t))
-  (let (img figure)
-    (dolist (entry attrs)
-      (if (member (car entry) t--img-attr-names)
-          (push entry img)
-        (push entry figure)))
-    (cons (nreverse img) (nreverse figure))))
-
-(defun t--check-img-attrs (attrs element)
-  "Return IR alist ATTRS unchanged, after rejecting an image `:src'.
-
-ELEMENT is the paragraph that carries ATTRS; its line is named in the
-error when it has a valid position.  Signal `org-w3ctr-error' when ATTRS
-has a `src' entry: the URL is set by the link, so an attribute must not
-override it, and another link is the way to show a different image.
-Every other name passes, including the historical ones."
-  (declare (ftype (function (list t) list))
-           (important-return-value t))
-  (when-let* ((entry (assoc "src" attrs)))
-    (let* ((beg (org-element-property :begin element))
-           (line (t--node-line-number element beg)))
-      (t-error
-       (concat "Image attribute :src (%S) is not allowed%s; "
-               "the link sets the image URL, so write another link instead")
-       (cdr entry)
-       (if line (format " at line %d" line) ""))))
-  attrs)
-
-(defun t--standalone-img-attrs (paragraph)
-  "Parse, validate, and split attributes of standalone image PARAGRAPH.
-
-Return a cons (IMG . FIGURE) of IR alists from
-`org-w3ctr--split-img-attrs', after rejecting a forbidden `:src' with
-`org-w3ctr--check-img-attrs'."
-  (declare (ftype (function (t) (cons list list)))
-           (important-return-value t))
-  (t--split-img-attrs
-   (t--check-img-attrs (t--parse-element-attrs paragraph) paragraph)))
 
 (defun t--format-image (source &optional attrs)
   "Return an <img> element for image URL SOURCE, with IR alist ATTRS.
@@ -8106,45 +8514,6 @@ INFO is the info plist.  Return the export-timestamp comment (when
    ;; meta tags
    (t--build-meta-tags info)))
 
-;;;; Default CSS export.
-
-;; Options:
-;; - `org-w3ctr-style'
-;; - `org-w3ctr-style-file'
-
-(defun t--load-css (_info)
-  "Return the CSS for HTML export.
-
-INFO is unused.  Return `org-w3ctr-style' when it is a non-whitespace
-string.  Otherwise, when `org-w3ctr-style-file' is non-nil, return the
-cached CSS in `org-w3ctr--style-cache' when it matches that file, else
-load the file, wrap its contents in a <style> element, store the result
-in `org-w3ctr--style-cache', and return it.  Return nil when neither is
-set."
-  (declare (ftype (function (t) (or null string)))
-           (important-return-value t))
-  (or (t--nw-p t-style)
-      (when t-style-file
-        (if (and (consp t--style-cache)
-                 (equal (car t--style-cache) t-style-file)
-                 (t--nw-p (cdr t--style-cache)))
-            (cdr t--style-cache)
-          (let* ((str (t--load-file t-style-file))
-                 (str* (org-element-normalize-string str))
-                 (css (format "<style>\n%s</style>\n" str*)))
-            (setq t--style-cache (cons t-style-file css))
-            css)))))
-
-(defun t-clear-css ()
-  "Clear the cached CSS loaded from `org-w3ctr-style-file'.
-
-When CSS is loaded from `org-w3ctr-style-file', its content is cached
-to improve performance.  If you modify the external CSS file and want
-the changes to take effect on the next export, run this command to
-clear the cache.  This forces the exporter to re-read the file."
-  (interactive)
-  (setq t--style-cache nil))
-
 ;;;; Math config
 
 ;; Options:
@@ -8302,114 +8671,6 @@ block used the `client' engine), the user's `:html-head' and
    ;; the user's <head> contents precedes them.
    (org-element-normalize-string (t--special-block-head info))
    "</head>\n"))
-
-;;;; Navbar
-
-;; Options:
-;; - :html-link-navbar (`org-w3ctr-link-navbar')
-;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
-;; - :html-link-up (`org-w3ctr-link-up')
-;; - :html-link-home (`org-w3ctr-link-home')
-;; - :html-home/up-format (`org-w3ctr-home/up-format')
-
-;; The legacy home/up bar fills in when the navbar yields no links.
-
-(defun t--format-home/up (fmt up home)
-  "Apply the home/up format string FMT to link URLs UP and HOME.
-
-Insert UP and HOME verbatim (no HTML escaping) as the first and
-second arguments to `format'.  Signal `org-w3ctr-error' when FMT is
-not a string or `format' rejects it."
-  (declare (ftype (function (t string string) string))
-           (important-return-value t))
-  (unless (stringp fmt)
-    (t-error "Invalid :html-home/up-format: %S" fmt))
-  (condition-case err
-      (format fmt up home)
-    (error (t-error "Invalid :html-home/up-format: %s"
-                    (error-message-string err)))))
-
-(defun t--format-legacy-navbar (info)
-  "Format the legacy Home/Up navigation bar from INFO.
-
-INFO is the export options plist.  Read `:html-link-up',
-`:html-link-home', and `:html-home/up-format'; when only one link is
-set, both slots use it.  Return the formatted bar ending in a
-newline, or nil when both links are missing or blank."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
-        (link-home (t--nw-trim (t--pget info :html-link-home))))
-    (when (or link-up link-home)
-      (let ((fmt (t--pget info :html-home/up-format)))
-        (prog1
-            (org-element-normalize-string
-             (t--format-home/up fmt (or link-up link-home)
-                                (or link-home link-up)))
-          (when (equal fmt t--default-home/up-format)
-            (t--register-id 'navbar "navbar" info)))))))
-
-(defun t--wrap-navbar (links)
-  "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
-
-Trim surrounding whitespace from LINKS while preserving internal
-newlines."
-  (declare (ftype (function (string) string))
-           (pure t) (important-return-value t))
-  (concat "<nav id=\"navbar\">" (t--prepend-newline (t--trim links))
-          "\n</nav>\n"))
-
-(defun t--format-navbar-vector (pairs)
-  "Build the navbar HTML from vector PAIRS of (URL . NAME) conses.
-
-Insert URL and NAME verbatim, without HTML escaping.  Return \"\"
-when PAIRS is empty.  Signal `org-w3ctr-error' when any entry is not
-a cons of two strings."
-  (declare (ftype (function (vector) string))
-           (important-return-value t))
-  (if (equal pairs []) ""
-    (let ((valid-p (lambda (x) (and (stringp (car-safe x))
-                                    (stringp (cdr-safe x))))))
-      (unless (seq-every-p valid-p pairs)
-        (t-error "Invalid navbar vector: %S" pairs))
-      (t--wrap-navbar
-       (mapconcat
-        (pcase-lambda (`(,link . ,name))
-          (format "<a href=\"%s\">%s</a>" link name))
-        pairs "\n")))))
-
-(defun t--format-navbar-list (elements info)
-  "Build the navbar HTML from Org ELEMENTS using INFO.
-
-Transcode each element with `org-export-data' and keep non-blank
-results.  Return the wrapped navbar, or \"\" when nothing remains."
-  (declare (ftype (function (list list) string))
-           (important-return-value t))
-  (if (null elements) ""
-    (let* ((rendered (mapcar (lambda (x) (org-export-data x info)) elements))
-           (kept (delq nil (mapcar #'t--nw-trim rendered))))
-      (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
-
-(defun t-navbar-default-format-function (info)
-  "Generate the navbar HTML from the export options INFO.
-
-INFO is the export options plist.  Render `:html-link-navbar' (a
-vector of (URL . NAME) string conses, or a list of Org elements from
-HTML_LINK_NAVBAR) wrapped in <nav id=\"navbar\">.  When it yields no
-links, fall back to `org-w3ctr--format-legacy-navbar', or return \"\"
-if that is empty too.  Signal `org-w3ctr-error' on invalid option
-types or malformed vector entries."
-  (declare (ftype (function (list) string))
-           (important-return-value t))
-  (let* ((links (t--pget info :html-link-navbar))
-         (nav (pcase links
-                ((pred vectorp) (t--format-navbar-vector links))
-                ((pred proper-list-p) (t--format-navbar-list links info))
-                (other (t-error "Invalid navbar type: %S" other)))))
-    ;; Empty result, whatever the reason: the legacy home/up bar.
-    (if (string-empty-p nav)
-        (or (t--format-legacy-navbar info) "")
-      (prog1 nav (t--register-id 'navbar "navbar" info)))))
 
 ;;;; CC license badges
 
@@ -8731,14 +8992,6 @@ enabled rows.  Always include the last modification time and license."
 
 ;;;; TOC entry formatting
 
-;; Options:
-;; - :html-toc-element (`org-w3ctr-toc-element')
-;; - :html-toc-title (`org-w3ctr-toc-title')
-;; - :html-toc-headline-format-function
-;;   (`org-w3ctr-toc-headline-format-function')
-;; - :html-toplevel-hlevel (`org-w3ctr-toplevel-hlevel')
-;; - :with-toc (`org-export-with-toc')
-
 (defun t--toc-headline-secno (headline info)
   "Return the section number of HEADLINE as an HTML span, or nil.
 
@@ -8793,252 +9046,6 @@ headlines get no section number."
                        (t--toc-headline-secno headline info))
                   (let ((t--toc-link-context (cons info "ALT_TITLE")))
                     (t--build-toc-headline headline info)))))
-
-(defun t--get-info-toc-element (info)
-  "Return the TOC list tag from INFO as a string.
-
-INFO is the export options plist.  The `:html-toc-element' option
-is the symbol `ul' or `ol'; return its name.  Signal
-`org-w3ctr-error' for any other value."
-  (declare (ftype (function (list) string))
-           (important-return-value t))
-  (let ((tag (t--pget info :html-toc-element)))
-    (pcase tag
-      (`ul "ul") (`ol "ol")
-      (_ (t-error "Invalid TOC list tag: %S" tag)))))
-
-(defun t--toc-alist-to-text (toc-entries info &optional top)
-  "Return the innards of a table of contents as a string.
-
-TOC-ENTRIES is a non-empty alist of (TITLE . LEVEL) pairs in
-document order, TITLE a string and LEVEL the headline's relative
-level.  INFO is the export options plist; its `:html-toc-element'
-chooses the list tag.  With TOP non-nil, nesting starts at level
-zero; otherwise it starts one below the first entry's level.  Lists
-open and close with the level changes; the result carries no
-wrapper."
-  (declare (ftype (function (list list &optional boolean) string))
-           (important-return-value t))
-  (let* ((tag (t--get-info-toc-element info))
-         (open (format "\n<%s class=\"toc\">\n<li>" tag))
-         (close (format "</li>\n</%s>\n" tag))
-         (levels (mapcar #'cdr toc-entries))
-         (base (if top 0 (1- (apply #'min levels))))
-         ;; Each entry deepens or climbs from its predecessor; the
-         ;; first compares against the base level.
-         (deltas (seq-mapn #'- levels (cons base levels)))
-         (step (pcase-lambda (`(,title . ,delta))
-                 (if (> delta 0)
-                     (concat (t--make-string delta open) title)
-                   (concat (t--make-string (- delta) close)
-                           "</li>\n<li>" title)))))
-    (concat
-     (mapconcat step (seq-mapn #'cons (mapcar #'car toc-entries) deltas))
-     (t--make-string (- (car (last levels)) base) close))))
-
-;;;; TOC entry backend
-
-;; The TOC-entry swap below leans on ox.el internals.  Re-check them
-;; when Org changes version; the drift test
-;; `org-w3ctr--toc-entry-channel-assumptions' guards the cheap ones.
-;;
-;;   * `:back-end', `:translate-alist' and `:exported-data' are the
-;;     channel slots `org-export--annotate-info' fills and that
-;;     `org-export-data', `org-export-transcoder' and
-;;     `org-export-filter-apply-functions' consume.  Swapping them in
-;;     place is what `org-export-data-with-backend' does by copying.
-;;   * `org-export-toc-entry-backend' returns an UNNAMED backend
-;;     (`org-export-backend-name' is nil), so filters get nil as the
-;;     backend name -- the same as through
-;;     `org-export-data-with-backend'.
-;;   * `org-export-transcoder' picks the first `assq' match, so the
-;;     overrides must precede the inherited w3ctr transcoders.
-;;   * `plist-put' must keep a non-empty plist's head cell (checked at
-;;     load time at the top of this file), or the swap would change
-;;     INFO's identity and defeat the zero-flip OINFO cache.
-(defun t--toc-latex-fragment (fragment _contents info)
-  "Render FRAGMENT inside a TOC link, with CONTENTS and export INFO.
-For server math, omit equation targets from the heading's copy and
-strip nested links so the result is valid inside the TOC anchor."
-  (declare (ftype (function (t t list) (or null string))) (important-return-value t))
-  (t--render-latex-fragment fragment info t))
-
-(defconst t--toc-entry-backend
-  (org-export-toc-entry-backend 'w3ctr '(latex-fragment . t--toc-latex-fragment))
-  "The TOC-entry backend derived from the w3ctr backend.
-
-It adds the math override to the link, footnote-reference, radio-target
-and target overrides supplied by `org-export-toc-entry-backend'.
-Built once at load time, after the w3ctr backend is registered.")
-
-(defconst t--toc-entry-translate-alist
-  (org-export-get-all-transcoders t--toc-entry-backend)
-  "The full translation table of `org-w3ctr--toc-entry-backend'.
-
-The TOC-entry overrides come first, then every w3ctr transcoder.
-Immutable; built once at load time.")
-
-(defun t--render-toc-entries (info render)
-  "Call RENDER with the TOC backend active in INFO and return its result.
-Restore the main backend and its exported-data cache on exit."
-  (declare (ftype (function (list function) t)))
-  (let ((main-backend (t--pget info :back-end))
-        (main-alist (t--pget info :translate-alist))
-        (main-hash (t--pget info :exported-data)))
-    (t--pput info :back-end t--toc-entry-backend)
-    (t--pput info :translate-alist t--toc-entry-translate-alist)
-    (t--pput info :exported-data (make-hash-table :test 'eq))
-    (unwind-protect
-        (funcall render)
-      (t--pput info :back-end main-backend)
-      (t--pput info :translate-alist main-alist)
-      (t--pput info :exported-data main-hash))))
-
-;;;; TOC assembly
-
-(defun t--build-toc (depth info &optional scope)
-  "Build the innards of a table of contents.
-
-DEPTH is the headline depth `org-export-collect-headlines' takes;
-nil collects every level up to `org-export-headline-levels'.  INFO
-is the export options plist.  Optional argument SCOPE is an
-element that limits the collection to its own subtree; it also
-shifts the nesting start, a scoped table beginning one level below
-its first entry while a full one begins at level zero.  Each entry
-is rendered by the `:html-toc-headline-format-function' hook.
-Return the nested list as a string, or nil when no headline falls
-within DEPTH.  Signal `org-w3ctr-error' for an invalid formatter or
-non-string entry result.
-
-While the entries render, the TOC-entry backend's `:back-end' and
-`:translate-alist' and a fresh `:exported-data' hash are swapped
-into INFO in place, so the title objects transcode against the
-flattening backend yet keep INFO's identity: the OINFO cache's
-`eq' check stays true and cached-key lookups keep hitting.  The
-three slots are restored on the way out, error or not."
-  (declare (ftype (function ((or null integer) list &optional t)
-                            (or null string)))
-           (important-return-value t))
-  (when-let* ((hs (org-export-collect-headlines info depth scope)))
-    (let ((fmt (t--pget info :html-toc-headline-format-function)))
-      (unless (functionp fmt)
-        (t-error "Invalid :html-toc-headline-format-function: %S" fmt))
-      (t--render-toc-entries
-       info
-       (lambda ()
-         (t--toc-alist-to-text
-          (mapcar (lambda (h)
-                    (let ((html (funcall fmt h info)))
-                      (unless (stringp html)
-                        (t-error "TOC headline formatter returned %S; expected HTML string"
-                                 html))
-                      (cons html (org-export-get-relative-level h info))))
-                  hs)
-          info (not scope)))))))
-
-(defun t--build-table-of-contents (info)
-  "Build the document table of contents for export INFO.
-
-INFO is the export options plist.  Return the <nav id=\"toc\">
-block, holding a heading with the `:html-toc-title' text at the
-`:html-toplevel-hlevel' level and the entries from
-`org-w3ctr--build-toc', or nil when `:with-toc' is nil or no
-headline falls within its depth.  A nil `:with-toc' means no
-table at all, distinct from the unlimited depth
-`org-w3ctr--build-toc' gives that value."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (when-let* ((depth (t--pget info :with-toc))
-              (toc (t--build-toc (and (wholenump depth) depth) info)))
-    (let ((top-level (t--pget info :html-toplevel-hlevel)))
-      (unless (and (integerp top-level) (<= 2 top-level 6))
-        (t-error "Invalid HTML top level: %S" top-level))
-      (concat
-       (format "<nav id=\"%s\">\n"
-               (t--register-id 'toc "toc" info))
-       (format "<h%d>%s</h%d>"
-               top-level (or (t--pget info :html-toc-title) t-toc-title)
-               top-level)
-       toc
-       "</nav>\n"))))
-
-(defun t--list-of-elements (collect-fn info)
-  "Return an HTML list of elements from COLLECT-FN and INFO, or nil.
-
-COLLECT-FN is a function that takes INFO and returns a list of Org
-elements; each must carry a caption, as
-`org-export-collect-listings' and `org-export-collect-tables'
-guarantee.  INFO is the export options plist.
-
-Each list item displays the element's caption -- the short one
-when it has one, else the full one -- and links to the element
-when `org-w3ctr--element-id' returns an id (named-only).  Elements
-without an id are rendered as plain text.  Return nil when
-COLLECT-FN returns no elements."
-  (declare (ftype (function (function list) (or null string)))
-           (important-return-value t))
-  (when-let* ((entries (funcall collect-fn info)))
-    (t--render-toc-entries
-     info
-     (lambda ()
-       (concat
-        "<ul class=\"index\">\n"
-        (mapconcat
-         (lambda (entry)
-           (let* ((label (t--element-id entry info t))
-                  (caption (or (org-export-get-caption entry t)
-                               (org-export-get-caption entry)))
-                  (t--toc-link-context (and label (cons info "a short caption")))
-                  (title (t--trim (org-export-data caption info))))
-             (format "<li>%s</li>"
-                     (if (not label) title
-                       (format "<a href=\"#%s\">%s</a>"
-                               (url-hexify-string label) title)))))
-         entries "\n")
-        "\n</ul>")))))
-
-(defun t--list-of-listings (info)
-  "Return an HTML list of source code listings, or nil.
-
-INFO is the export options plist.  Delegate to
-`org-w3ctr--list-of-elements' over `org-export-collect-listings';
-return nil when there is no listing."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (t--list-of-elements #'org-export-collect-listings info))
-
-(defun t--list-of-tables (info)
-  "Return an HTML list of tables, or nil.
-
-INFO is the export options plist.  Delegate to
-`org-w3ctr--list-of-elements' over `org-export-collect-tables';
-return nil when there is no table."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (t--list-of-elements #'org-export-collect-tables info))
-
-(defun t--keyword-toc (keyword value info)
-  "Transcode TOC KEYWORD with VALUE using INFO.
-
-KEYWORD is the keyword element holding VALUE; it serves as the
-scope when VALUE asks for a \"local\" table.  VALUE, matched
-without regard to case, determines the list to generate:
-- \"tables\": a list of tables.
-- \"listings\": a list of source code listings.
-- \"headlines\": a table of contents, optionally followed by a
-  depth number and by \":target LINK\" or \"local\" for scope.  The
-  depth is the number right after \"headlines\"; a \":target\"
-  takes precedence over \"local\".
-
-INFO is the export options plist.  Return the list as a string,
-or nil when VALUE selects none of the three or the list is empty."
-  (declare (ftype (function (t string list) (or null string)))
-           (important-return-value t))
-  (pcase (t--toc-list-type value)
-    ('table (t--list-of-tables info))
-    ('src-block (t--list-of-listings info))
-    (_ (when-let* ((request (t--toc-headline-request keyword value info)))
-         (t--build-toc (car request) info (cadr request))))))
 
 ;;;; Template
 

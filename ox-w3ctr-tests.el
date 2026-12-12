@@ -974,89 +974,6 @@ decoding returns the input."
       " data-tt=\"a &lt; b &amp; c &gt; &quot;&apos;\"")
   ($l (t--format-attrs '(("empty" . ""))) " empty=\"\""))
 
-;;;; Element attributes
-
-(ert-deftest t--format-ir-attrs ()
-  "Tests for `org-w3ctr--format-ir-attrs'."
-  (let ((named (t-get-element "#+name: 1\ntest" 'paragraph))
-        (plain (t-get-element "test" 'paragraph))
-        (info (list :dummy 1)))
-    ;; A named element gets its id first; NAMED-ONLY t allows that.
-    ($l (t--format-ir-attrs '(("class" . "a")) named info t)
-        " id=\"1\" class=\"a\"")
-    ($l (t--format-ir-attrs nil named info t) " id=\"1\"")
-    ;; An explicit id in ATTRS suppresses the automatic one and registers it.
-    (let ((fresh (list :dummy 1)))
-      ($l (t--format-ir-attrs '(("id" . "x")) named fresh t) " id=\"x\"")
-      ($l (gethash named (car (t--pget fresh :html-reference-cache))) "x"))
-    ;; `("id" . nil)' suppresses the id cleanly without emitting an attribute.
-    ($l (t--format-ir-attrs '(("id" . nil) ("class" . "a"))
-                            named (list :dummy 1) t)
-        " class=\"a\"")
-    ;; Invalid explicit ids (boolean, empty, whitespace, special chars) signal.
-    (dolist (bad '(t "" "  " "a b" "a&b"))
-      ($e! (t--format-ir-attrs (list (cons "id" bad))
-                               named (list :dummy 1) t)
-           'org-w3ctr-error))
-    ;; An unnamed element with NAMED-ONLY t gets no id; with nil it gets a hash.
-    ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
-    ($l (t--format-ir-attrs nil plain info t) "")
-    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"a\"\\'"
-                        (t--format-ir-attrs '(("class" . "a"))
-                                            plain (list :dummy 1))))))
-
-(ert-deftest t--element-attrs ()
-  "Tests for `org-w3ctr--element-attrs'."
-  (t-check-element-values
-   #'t--element-attrs
-   '(("#+attr__:\n#+attr_html: :class a\ntest" "")
-     ("#+attr__:  \n#+attr_html: :class a\ntest" "")
-     ("#+attr_html: :class a\ntest" " class=\"a\"")
-     ("#+name: 1\n#+attr__:\ntest" " id=\"1\"")
-     ("#+name: 1\n#+attr__: [data] (style {a:b})\ntest"
-      " id=\"1\" class=\"data\" style=\"{a:b}\"")
-     ("#+name: 1\n#+attr__: []\ntest" " id=\"1\"")
-     ("#+name: auto\n#+attr__: [foo] (id \"custom\")\ntest"
-      " class=\"foo\" id=\"custom\"")
-     ("#+name: auto\n#+attr__: (ID \"custom\")\ntest" " id=\"custom\"")
-     ;; `(id nil)' explicitly suppresses the auto id in #+attr__:.
-     ("#+name: 1\n#+attr__: (id nil) [data]\ntest" " class=\"data\"")
-     ;; #+attr_html: gets id prepended symmetrically with #+attr__:.
-     ("#+name: 1\n#+attr_html: :class data\ntest"
-      " id=\"1\" class=\"data\"")
-     ;; `:id nil' explicitly suppresses the auto id.
-     ("#+name: 1\n#+attr_html: :id nil :class data\ntest"
-      " class=\"data\"")
-     ("#+name: 1\n#+attr_html: :id 2 :class data two\ntest"
-      " id=\"2\" class=\"data two\"")
-     ("#+name: 1\n#+attr__: (id 2)\n#+attr_html: :id 3\ntest"
-      " id=\"2\"")))
-  ;; named-only = nil mints an id on both branches; explicit id skips it.
-  (let ((el-__ (t-get-element "#+attr__: [foo]\ntest" 'paragraph))
-        (el-html (t-get-element "#+attr_html: :class foo\ntest" 'paragraph))
-        (info (list :dummy 1)))
-    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
-                        (t--element-attrs el-__ info)))
-    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
-                        (t--element-attrs el-html info))))
-  (let* ((el (t-get-element "#+attr__: (id \"x\")\ntest" 'paragraph))
-         (info (list :dummy 1)))
-    ($l (t--element-attrs el info) " id=\"x\"")
-    ($l (gethash el (car (t--pget info :html-reference-cache))) "x"))
-  ;; Duplicate attributes and invalid explicit ids signal `org-w3ctr-error'.
-  ($e! (t--element-attrs
-        (t-get-element "#+attr_html: :class a :class b\ntest" 'paragraph)
-        nil)
-       'org-w3ctr-error)
-  (dolist (src '("#+name: 1\n#+attr__: id\ntest"
-                 "#+name: 1\n#+attr__: (id)\ntest"
-                 "#+name: 1\n#+attr__: (id . nil)\ntest"
-                 "#+name: 1\n#+attr__: (id \"\")\ntest"
-                 "#+name: 1\n#+attr__: (id \"foo bar\")\ntest"
-                 "#+name: 1\n#+attr_html: :id \"\"\ntest"))
-    ($e! (t--element-attrs (t-get-element src 'paragraph) (list :dummy 1) t)
-         'org-w3ctr-error)))
-
 ;;;; Files and source positions
 
 (ert-deftest t--load-file ()
@@ -1570,6 +1487,551 @@ must be classified here so the exclusion list cannot drift silently."
           ($s (string-search "at line 4" (cadr err)))))
       ($e!l (org-export-string-as (format doc ":self-link t") 'w3ctr t opts)
             '(org-w3ctr-error ":self-link t requires a block id at line 4")))))
+
+;;;; Element attributes
+
+(ert-deftest t--format-ir-attrs ()
+  "Tests for `org-w3ctr--format-ir-attrs'."
+  (let ((named (t-get-element "#+name: 1\ntest" 'paragraph))
+        (plain (t-get-element "test" 'paragraph))
+        (info (list :dummy 1)))
+    ;; A named element gets its id first; NAMED-ONLY t allows that.
+    ($l (t--format-ir-attrs '(("class" . "a")) named info t)
+        " id=\"1\" class=\"a\"")
+    ($l (t--format-ir-attrs nil named info t) " id=\"1\"")
+    ;; An explicit id in ATTRS suppresses the automatic one and registers it.
+    (let ((fresh (list :dummy 1)))
+      ($l (t--format-ir-attrs '(("id" . "x")) named fresh t) " id=\"x\"")
+      ($l (gethash named (car (t--pget fresh :html-reference-cache))) "x"))
+    ;; `("id" . nil)' suppresses the id cleanly without emitting an attribute.
+    ($l (t--format-ir-attrs '(("id" . nil) ("class" . "a"))
+                            named (list :dummy 1) t)
+        " class=\"a\"")
+    ;; Invalid explicit ids (boolean, empty, whitespace, special chars) signal.
+    (dolist (bad '(t "" "  " "a b" "a&b"))
+      ($e! (t--format-ir-attrs (list (cons "id" bad))
+                               named (list :dummy 1) t)
+           'org-w3ctr-error))
+    ;; An unnamed element with NAMED-ONLY t gets no id; with nil it gets a hash.
+    ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
+    ($l (t--format-ir-attrs nil plain info t) "")
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"a\"\\'"
+                        (t--format-ir-attrs '(("class" . "a"))
+                                            plain (list :dummy 1))))))
+
+(ert-deftest t--element-attrs ()
+  "Tests for `org-w3ctr--element-attrs'."
+  (t-check-element-values
+   #'t--element-attrs
+   '(("#+attr__:\n#+attr_html: :class a\ntest" "")
+     ("#+attr__:  \n#+attr_html: :class a\ntest" "")
+     ("#+attr_html: :class a\ntest" " class=\"a\"")
+     ("#+name: 1\n#+attr__:\ntest" " id=\"1\"")
+     ("#+name: 1\n#+attr__: [data] (style {a:b})\ntest"
+      " id=\"1\" class=\"data\" style=\"{a:b}\"")
+     ("#+name: 1\n#+attr__: []\ntest" " id=\"1\"")
+     ("#+name: auto\n#+attr__: [foo] (id \"custom\")\ntest"
+      " class=\"foo\" id=\"custom\"")
+     ("#+name: auto\n#+attr__: (ID \"custom\")\ntest" " id=\"custom\"")
+     ;; `(id nil)' explicitly suppresses the auto id in #+attr__:.
+     ("#+name: 1\n#+attr__: (id nil) [data]\ntest" " class=\"data\"")
+     ;; #+attr_html: gets id prepended symmetrically with #+attr__:.
+     ("#+name: 1\n#+attr_html: :class data\ntest"
+      " id=\"1\" class=\"data\"")
+     ;; `:id nil' explicitly suppresses the auto id.
+     ("#+name: 1\n#+attr_html: :id nil :class data\ntest"
+      " class=\"data\"")
+     ("#+name: 1\n#+attr_html: :id 2 :class data two\ntest"
+      " id=\"2\" class=\"data two\"")
+     ("#+name: 1\n#+attr__: (id 2)\n#+attr_html: :id 3\ntest"
+      " id=\"2\"")))
+  ;; named-only = nil mints an id on both branches; explicit id skips it.
+  (let ((el-__ (t-get-element "#+attr__: [foo]\ntest" 'paragraph))
+        (el-html (t-get-element "#+attr_html: :class foo\ntest" 'paragraph))
+        (info (list :dummy 1)))
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
+                        (t--element-attrs el-__ info)))
+    ($s (string-match-p "\\` id=\"org[0-9a-f]\\{8\\}\" class=\"foo\"\\'"
+                        (t--element-attrs el-html info))))
+  (let* ((el (t-get-element "#+attr__: (id \"x\")\ntest" 'paragraph))
+         (info (list :dummy 1)))
+    ($l (t--element-attrs el info) " id=\"x\"")
+    ($l (gethash el (car (t--pget info :html-reference-cache))) "x"))
+  ;; Duplicate attributes and invalid explicit ids signal `org-w3ctr-error'.
+  ($e! (t--element-attrs
+        (t-get-element "#+attr_html: :class a :class b\ntest" 'paragraph)
+        nil)
+       'org-w3ctr-error)
+  (dolist (src '("#+name: 1\n#+attr__: id\ntest"
+                 "#+name: 1\n#+attr__: (id)\ntest"
+                 "#+name: 1\n#+attr__: (id . nil)\ntest"
+                 "#+name: 1\n#+attr__: (id \"\")\ntest"
+                 "#+name: 1\n#+attr__: (id \"foo bar\")\ntest"
+                 "#+name: 1\n#+attr_html: :id \"\"\ntest"))
+    ($e! (t--element-attrs (t-get-element src 'paragraph) (list :dummy 1) t)
+         'org-w3ctr-error)))
+
+;;;; Image recognition
+
+(ert-deftest t-inline-image-path-regexp ()
+  "Tests for `org-w3ctr-inline-image-path-regexp'."
+  (let ((case-fold-search t))
+    (dolist (p '("img.png" "img.PNG" "img.jpeg" "img.jpg" "img.jfif"
+                 "img.gif" "img.svg" "img.webp" "img.avif" "img.jxl"
+                 "img.bmp" "img.ico" "img.apng"
+                 "img.png?x=1" "img.png#frag"))
+      ($s (string-match-p t-inline-image-path-regexp p)))
+    (dolist (p '("img.png.txt" "img.tiff" "img.heic" "img.jp2"))
+      ($n (string-match-p t-inline-image-path-regexp p)))))
+
+(ert-deftest t--get-inline-image-rules ()
+  "Tests for `org-w3ctr--get-inline-image-rules'."
+  ($n (t--get-inline-image-rules nil))
+  (let* ((rules '(("file" . "\\.svg\\'") ("https" . ".")))
+         (info (list :html-inline-image-rules rules :back-end 'w3ctr)))
+    ($q (t--get-inline-image-rules info) rules)
+    ($q (t--pget info :html-inline-image-rules-checked) rules)
+    ;; A replacement list must be checked, even if the first rule matches.
+    (t--pput info :html-inline-image-rules '(("file" . ".") ("https" . "[")))
+    ($e! (t--get-inline-image-rules info) 'org-w3ctr-error)
+    ($q (t--pget info :html-inline-image-rules-checked) rules))
+  (dolist (bad '(42 ("file") ((file . ".")) (("file" . 42))
+                    (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
+    (let ((err ($e! (t--get-inline-image-rules
+                     (list :html-inline-image-rules bad)) 'org-w3ctr-error)))
+      ($s (string-search ":html-inline-image-rules" (cadr err))))))
+
+(ert-deftest t--get-inline-image-rules-consumers ()
+  "Validate the configured rules before expanding or rendering an image."
+  (let ((bad '(:html-inline-image-rules (("file" . "[")))))
+    (dolist (input '("[[file:a.png]]" "[[https://example.com][file:a.png]]"))
+      (let ((err ($e! (org-export-string-as input 'w3ctr t bad)
+                      'org-w3ctr-error)))
+        ($s (string-search ":html-inline-image-rules" (cadr err)))
+        ($s (string-search "[" (cadr err)))))
+    (let ((link (t-get-element "[[file:a.png]]" 'link)))
+      ($e! (t-inline-image-p link bad) 'org-w3ctr-error)
+      ($e! (t--link-image-p link (cons :html-inline-images (cons t bad)))
+           'org-w3ctr-error)
+      ($n (t--link-image-p link bad)))))
+
+(ert-deftest t--sole-image-link-p ()
+  "Tests for `org-w3ctr--sole-image-link-p'."
+  (let ((img-p (lambda (l)
+                 (string-suffix-p ".png" (org-element-property :path l)))))
+    (cl-flet ((objs (s) (org-element-contents (t-get-element s 'paragraph))))
+      ($s (t--sole-image-link-p (objs "[[file:a.png]]") img-p))
+      ($s (t--sole-image-link-p (objs "  [[file:a.png]] \t") img-p))
+      ;; Non-blank text, another object, zero links, two links, or a
+      ;; non-image link all fail.
+      ($n (t--sole-image-link-p (objs "[[file:a.png]] trailing text") img-p))
+      ($n (t--sole-image-link-p (objs "*b* [[file:a.png]]") img-p))
+      ($n (t--sole-image-link-p
+           (objs "text [[file:a.png]]")
+           (lambda (_) (ert-fail "Reached link after disqualifying text"))))
+      ($n (t--sole-image-link-p nil img-p))
+      ($n (t--sole-image-link-p (objs "[[file:a.png]] [[file:b.png]]") img-p))
+      ($n (t--sole-image-link-p (objs "[[file:a.txt]]") img-p)))))
+
+(ert-deftest t--link-description-image-p ()
+  "Tests for `org-w3ctr--link-description-image-p'."
+  (let ((rules '(("file" . "\\.png\\'"))))
+    (with-temp-buffer
+      (org-mode)
+      (insert "[[https://example.com][file:a.png]]\n"
+              "[[https://example.com][file:a.txt]]\n")
+      (let ((tree (org-element-parse-buffer)))
+        (t--expand-image-links tree (list :html-inline-image-rules rules))
+        (let ((links (org-element-map tree 'link #'identity nil nil 'link)))
+          ($s (t--link-description-image-p (nth 0 links) rules))
+          ;; Recheck the expanded PNG link with a rule that rejects it.
+          ($n (t--link-description-image-p (nth 0 links)
+                                           '(("file" . "\\.txt\\'"))))
+          ($n (t--link-description-image-p (nth 1 links) rules)))))))
+
+(ert-deftest t-inline-image-p ()
+  "Tests for `org-w3ctr-inline-image-p'."
+  (let* ((info '(:html-inline-image-rules (("file" . "\\.png\\'"))))
+         (p (lambda (s) (t-inline-image-p (t-get-element s 'link) info))))
+    ($s (funcall p "[[file:img.png]]"))
+    ($s (funcall p "[[file:img.png][]]"))
+    ($n (funcall p "[[file:img.png][ ]]"))
+    ($n (funcall p "[[https://example.com][ ]]"))
+    ($n (funcall p "[[https://example.com][  x  ]]"))
+    ($n (funcall p "[[https://example.com][]]"))
+    ;; Description = white space + exactly one image link.
+    ($s (with-temp-buffer
+          (org-mode)
+          (insert "[[https://example.com][file:img.png]]")
+          (let ((tree (org-element-parse-buffer)))
+            (t--expand-image-links tree info)
+            (let ((link (car (org-element-map tree 'link #'identity))))
+              (apply #'org-element-set-contents link " " (org-element-contents link))
+              (t-inline-image-p link info)))))))
+
+(ert-deftest t-standalone-image-p ()
+  "Tests for `org-w3ctr-standalone-image-p'."
+  (let ((info '( :html-inline-images t
+                 :html-inline-image-rules (("file" . "\\.png\\'")))))
+    (with-temp-buffer
+      (org-mode)
+      (insert "[[file:a.png]]\n\ntext [[file:b.png]]\n\n"
+              "[[https://example.com][file:c.png]]\n")
+      (let* ((tree (t--expand-image-links (org-element-parse-buffer) info))
+             (paragraphs (org-element-map tree 'paragraph #'identity))
+             (outer-links (org-element-map tree 'link #'identity nil nil 'link))
+             (inner (car (org-element-contents (nth 2 outer-links)))))
+        ;; Both the paragraph and its sole link qualify.
+        ($s (t-standalone-image-p (nth 0 paragraphs) info))
+        ($s (t-standalone-image-p (nth 0 outer-links) info))
+        ($n (t-standalone-image-p (nth 1 paragraphs) info))
+        ($n (t-standalone-image-p (nth 1 outer-links) info))
+        ;; Clickable image: paragraph and outer link qualify, inner does not.
+        ($s (t-standalone-image-p (nth 2 paragraphs) info))
+        ($s (t-standalone-image-p (nth 2 outer-links) info))
+        ($n (t-standalone-image-p inner info))
+        ;; PREDICATE receives the containing paragraph and gates the result.
+        ($s (t-standalone-image-p (nth 0 outer-links) info
+                                  (lambda (p) (eq p (nth 0 paragraphs)))))
+        ($n (t-standalone-image-p (nth 0 outer-links) info #'ignore))
+        ;; Disabled `:html-inline-images' turns standalone detection off.
+        ($n (t-standalone-image-p (nth 0 paragraphs)
+                                  (cons :html-inline-images (cons nil info))))
+        ;; Non-paragraph/link elements return nil.
+        ($n (t-standalone-image-p tree info))))))
+
+;;;; Image attributes
+
+(ert-deftest t--img-attr-names ()
+  "Tests for `org-w3ctr--img-attr-names'."
+  ;; Drift check: the routing list is pinned here.  Change it only with
+  ;; the WHATWG source (img and obsolete sections) in hand.
+  ($l t--img-attr-names
+      '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
+        "width" "height" "referrerpolicy" "decoding" "loading"
+        "fetchpriority"
+        "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
+        "datasrc" "datafld"))
+  ;; `src' is never routed to the <img>: the link owns the URL.
+  ($n (member "src" t--img-attr-names)))
+
+(ert-deftest t--split-img-attrs ()
+  "Tests for `org-w3ctr--split-img-attrs'."
+  ($l (t--split-img-attrs nil) '(nil . nil))
+  ;; Every image name goes to the <img> half, alone.
+  (dolist (name t--img-attr-names)
+    ($l (t--split-img-attrs (list (cons name "v")))
+        (cons (list (cons name "v")) nil)))
+  ;; Global names stay on the <figure> half, alone.
+  (dolist (name '("class" "id" "style" "title" "lang" "dir" "data-x"
+                  "aria-label" "onclick"))
+    ($l (t--split-img-attrs (list (cons name "v")))
+        (cons nil (list (cons name "v")))))
+  ;; Input order holds within each half; nil and t values pass through.
+  ($l (t--split-img-attrs
+       '(("class" . "a") ("width" . "48") ("ismap" . t)
+         ("id" . "x") ("alt" . "y") ("loading" . nil)))
+      '((("width" . "48") ("ismap" . t) ("alt" . "y") ("loading" . nil))
+        . (("class" . "a") ("id" . "x")))))
+
+(ert-deftest t--check-img-attrs ()
+  "Tests for `org-w3ctr--check-img-attrs'."
+  (let ((para (t-get-element "test" 'paragraph)))
+    ;; Historical image names are kept, not rejected.
+    ($l (t--check-img-attrs '(("alt" . "a") ("border" . "0")) para)
+        '(("alt" . "a") ("border" . "0")))
+    ($l (t--check-img-attrs nil para) nil))
+  ;; `src' is rejected with its offending value and source line.
+  (with-temp-buffer
+    (insert "#+attr_html: :src b.png\n[[file:a.png]]")
+    (let ((para (t-parse1 'paragraph)))
+      ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
+            (list 'org-w3ctr-error
+                  ($c "Image attribute :src (\"b.png\") is not allowed "
+                      "at line 1; the link sets the image URL, "
+                      "so write another link instead")))
+      ;; A node from another buffer must not report a line here.
+      (with-temp-buffer
+        (insert "unrelated buffer content\nline 2\n")
+        ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
+              (list 'org-w3ctr-error
+                    ($c "Image attribute :src (\"b.png\") is not allowed; "
+                        "the link sets the image URL, "
+                        "so write another link instead")))))))
+
+(ert-deftest t--standalone-img-attrs ()
+  "Tests for `org-w3ctr--standalone-img-attrs'."
+  ($l (t--standalone-img-attrs
+       (t-get-element
+        "#+attr_html: :alt Tile :width 48 :class foo\n[[./1.png]]"
+        'paragraph))
+      '((("alt" . "Tile") ("width" . "48")) . (("class" . "foo"))))
+  ($l (t--standalone-img-attrs
+       (t-get-element
+        "#+attr__: [foo] (alt \"Tile\") ismap\n[[./1.png]]"
+        'paragraph))
+      '((("alt" . "Tile") ("ismap" . t)) . (("class" . "foo"))))
+  ($e! (t--standalone-img-attrs
+        (t-get-element "#+attr_html: :src b.png\n[[./1.png]]" 'paragraph))
+       'org-w3ctr-error))
+
+;;;; Default CSS export.
+
+(ert-deftest t-style-file-custom-set ()
+  "Tests for `org-w3ctr-style-file' custom setter."
+  (let ((setter (get 't-style-file 'custom-set))
+        (orig t-style-file)
+        (orig-cache t--style-cache))
+    (unwind-protect
+        (progn
+          (setq t--style-cache "cached")
+          (funcall setter 't-style-file nil)
+          ($n t-style-file)
+          ($n t--style-cache)
+          (setq t--style-cache "cached")
+          (funcall setter 't-style-file orig)
+          ($l t-style-file orig)
+          ($n t--style-cache)
+          ($e! (funcall setter 't-style-file "relative/style.css")))
+      (setq t-style-file orig
+            t--style-cache orig-cache))))
+
+(ert-deftest t--load-css ()
+  "Tests for `org-w3ctr--load-css'."
+  (let ((t-style nil) (t-style-file nil) (t--style-cache nil))
+    ($q (t--load-css nil) nil))
+  (let ((t-style "123") (t--style-cache nil))
+    ($l (t--load-css nil) "123"))
+  (let ((t-style "")
+        (t-style-file nil)
+        (t--style-cache nil))
+    ($l (t--load-css nil) nil))
+  (let ((t-style "    \t")
+        (t-style-file nil)
+        (t--style-cache nil))
+    ($l (t--load-css nil) nil))
+  ;; user CSS takes precedence over the cache
+  (let ((t-style "user") (t--style-cache (cons t-style-file "cached")))
+    ($l (t--load-css nil) "user"))
+  ;; nil style file ignores a stale cache
+  (let ((t-style nil) (t-style-file nil)
+        (t--style-cache (cons "/old.css" "<style>old</style>")))
+    ($q (t--load-css nil) nil))
+  ;; a matching cache entry is returned without touching `org-w3ctr--load-file'
+  (let ((t-style nil)
+        (t--style-cache (cons t-style-file "<style>cached</style>")))
+    ($l (t--load-css nil) "<style>cached</style>"))
+  ;; a mismatched cache entry reloads the current style file
+  (cl-letf (((symbol-function 't--load-file) #'identity)
+            (t-style "")
+            (t--style-cache (cons "/other.css" "<style>old</style>")))
+    (let ((expected (format "<style>\n%s\n</style>\n" t-style-file)))
+      ($l (t--load-css nil) expected)
+      ($l t--style-cache (cons t-style-file expected)))))
+
+(ert-deftest t-clear-css ()
+  "Tests for `org-w3ctr-clear-css'."
+  (let ((t--style-cache (cons "/a.css" "<style>x</style>")))
+    (t-clear-css)
+    ($q t--style-cache nil)))
+
+;;;; Navbar
+
+(ert-deftest t--format-home/up ()
+  "Tests for `org-w3ctr--format-home/up'."
+  ;; The first %s is UP, the second HOME.
+  ($l (t--format-home/up "%s|%s" "u" "h") "u|h")
+  ;; Links go in verbatim, without HTML escaping.
+  ($l (t--format-home/up "%s %s" "<u>" "&h") "<u> &h")
+  ;; A literal %% survives.
+  ($l (t--format-home/up "100%% %s" "u" "h") "100% u")
+  ;; A non-string FMT signals `org-w3ctr-error' with our own message.
+  ($e!l (t--format-home/up nil "u" "h")
+        '(org-w3ctr-error "Invalid :html-home/up-format: nil"))
+  ($e!l (t--format-home/up 'foo "u" "h")
+        '(org-w3ctr-error "Invalid :html-home/up-format: foo"))
+  ;; `format' rejections are wrapped in `org-w3ctr-error' too.  Assert
+  ;; the symbol only: the message text is `format''s own and may drift.
+  ($e! (t--format-home/up "100%" "u" "h") 'org-w3ctr-error)
+  ($e! (t--format-home/up "%q%s" "u" "h") 'org-w3ctr-error))
+
+(ert-deftest t--format-legacy-navbar ()
+  "Tests for `org-w3ctr--format-legacy-navbar'."
+  ;; Missing and blank links both mean "no bar".
+  ($n (t--format-legacy-navbar '(:html-home/up-format "%s|%s")))
+  ($n (t--format-legacy-navbar '(:html-link-up " " :html-link-home "\t")))
+  (let ((info '(:html-link-up "" :html-link-home "")))
+    ($n (t--format-legacy-navbar info)))
+  (let ((info `( :html-link-up "1" :html-link-home "2"
+                 :html-home/up-format ,t-home/up-format)))
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
+ <a href=\"2\"> HOME </a>\n</nav>\n")
+    (setq info (plist-put info :html-link-home ""))
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
+ <a href=\"1\"> HOME </a>\n</nav>\n")
+    (setq info (plist-put info :html-link-up ""))
+    (setf (plist-get info :html-link-home) "2")
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"2\"> UP </a>
+ <a href=\"2\"> HOME </a>\n</nav>\n"))
+  ;; A custom format string: UP first, HOME second, and the result
+  ;; normalized to exactly one trailing newline.
+  ($l (t--format-legacy-navbar
+       '(:html-link-up "u" :html-link-home "h"
+                       :html-home/up-format "[%s][%s]"))
+      "[u][h]\n")
+  ($l (t--format-legacy-navbar
+       '(:html-link-up "u" :html-link-home "h"
+                       :html-home/up-format "<%s %s>\n\n\n"))
+      "<u h>\n")
+  ;; A bad format string errors when the bar is built, and goes
+  ;; unnoticed when it is not.
+  ($e! (t--format-legacy-navbar
+        '(:html-link-up "u" :html-home/up-format "100%"))
+       'org-w3ctr-error)
+  ($n (t--format-legacy-navbar '(:html-home/up-format nil)))
+  (t-check-element-values
+   #'t--format-legacy-navbar
+   `(("#+html_link_up: https://example.com"
+      ,($c "<nav id=\"navbar\">\n <a href=\"https://example.com\"> UP "
+           "</a>\n <a href=\"https://example.com\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: https://a.com"
+      ,($c "<nav id=\"navbar\">\n <a href=\"https://a.com\"> UP "
+           "</a>\n <a href=\"https://a.com\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: a\n#+html_link_up:b"
+      ,($c "<nav id=\"navbar\">\n <a href=\"b\"> UP "
+           "</a>\n <a href=\"a\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: \n#+html_link_up:"
+      nil)
+     ;; The HTML_HOME/UP_FORMAT keyword, ox-html compatible: one line,
+     ;; or several lines joined with newlines.
+     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
+           "#+html_home/up_format: [%s][%s]")
+      "[u][h]\n")
+     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
+           "#+html_home/up_format: <nav>\n"
+           "#+html_home/up_format: %s %s\n"
+           "#+html_home/up_format: </nav>")
+      "<nav>\nu h\n</nav>\n"))
+   nil `( :html-link-up "" :html-link-home ""
+          :html-link-navbar nil
+          :html-home/up-format ,t-home/up-format)))
+
+(ert-deftest t--wrap-navbar ()
+  "Tests for `org-w3ctr--wrap-navbar'."
+  ($l (t--wrap-navbar "") "<nav id=\"navbar\">\n</nav>\n")
+  ($l (t--wrap-navbar "1") "<nav id=\"navbar\">\n1\n</nav>\n")
+  ;; Content passes through verbatim; the wrapper only adds the
+  ;; element and its surrounding newlines.
+  ($l (t--wrap-navbar "<a href=\"u\">U</a>\n<a href=\"h\">H</a>")
+      ($c "<nav id=\"navbar\">\n<a href=\"u\">U</a>\n"
+          "<a href=\"h\">H</a>\n</nav>\n"))
+  ;; Surrounding whitespace and newlines are trimmed: the block shape
+  ;; does not depend on how the caller formats its input.  Internal
+  ;; newlines are kept.
+  ($l (t--wrap-navbar "a\n") "<nav id=\"navbar\">\na\n</nav>\n")
+  ($l (t--wrap-navbar "\n  a\nb  \n\n") "<nav id=\"navbar\">\na\nb\n</nav>\n")
+  ;; Blank input is wrapped as an empty shell.
+  ($l (t--wrap-navbar "  \n ") "<nav id=\"navbar\">\n</nav>\n"))
+
+(ert-deftest t--format-navbar-vector ()
+  "Tests for `org-w3ctr--format-navbar-vector'."
+  ($l "" (t--format-navbar-vector []))
+  ($l (t--format-navbar-vector [("a" . "b")]) "\
+<nav id=\"navbar\">
+<a href=\"a\">b</a>
+</nav>\n")
+  ($l (t--format-navbar-vector [("a" . "b") ("c" . "d")]) "\
+<nav id=\"navbar\">
+<a href=\"a\">b</a>
+<a href=\"c\">d</a>
+</nav>\n")
+  ;; Link and name go in verbatim, without HTML escaping.
+  ($l (t--format-navbar-vector [("<u>" . "N")])
+      "<nav id=\"navbar\">\n<a href=\"<u>\">N</a>\n</nav>\n")
+  ;; An entry that is not a (URL . NAME) cons of strings is an error.
+  ($e! (t--format-navbar-vector [(a . "b")]) 'org-w3ctr-error)
+  ($e! (t--format-navbar-vector [("a" . b)]) 'org-w3ctr-error))
+
+(ert-deftest t--format-navbar-list ()
+  "Tests for `org-w3ctr--format-navbar-list'."
+  ;; A nil list and an all-blank list both mean "no links".
+  ($l (t--format-navbar-list nil nil) "")
+  (cl-letf (((symbol-function 'org-export-data)
+             (lambda (x _info) x))
+            ((symbol-function 't--wrap-navbar)
+             (lambda (x) x)))
+    ($l (t--format-navbar-list '("a") nil) "a")
+    ($l (t--format-navbar-list '("a" "b" "c") nil) "a\nb\nc")
+    ($l (t--format-navbar-list '("a" " " "\t" "\n" "e") nil) "a\ne")
+    ($l (t--format-navbar-list '(" " "\t") nil) "")))
+
+(ert-deftest t-navbar-default-format-function ()
+  "Tests for `org-w3ctr-navbar-default-format-function'."
+  ($it t-navbar-default-format-function
+    (let ((info '(:html-link-navbar [("a" . "b")])))
+      ($l (it info) "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n</nav>\n"))
+    (let ((info '(:html-link-navbar [("a" . "b") ("c" . "d")])))
+      ($l (it info)
+          ($c "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n"
+              "<a href=\"c\">d</a>\n</nav>\n")))
+    ;; An entry that is not a (URL . NAME) cons of strings is an error.
+    ($e! (it '(:html-link-navbar [(a . "b")])) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar [("a" . b)])) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar [(a . b)])) 'org-w3ctr-error)
+    ;; Neither a vector nor a proper list is an error.
+    ($e! (it '(:html-link-navbar "str")) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar ("a" . "b"))) 'org-w3ctr-error)
+    ;; No links anywhere is "".
+    ($l (it '(:html-link-navbar [])) "")
+    ;; An empty vector and a blank link list fall back to the legacy bar.
+    ($l (it '( :html-link-navbar [] :html-link-up "u" :html-link-home "h"
+               :html-home/up-format "%s|%s"))
+        "u|h\n")
+    (cl-letf (((symbol-function 'org-export-data) (lambda (x _info) x)))
+      ($l (it '( :html-link-navbar (" " "\t") :html-link-up "u"
+                 :html-link-home "h" :html-home/up-format "%s|%s"))
+          "u|h\n")))
+  (t-check-element-values
+   #'t-navbar-default-format-function
+   `(("" ,($c "<nav id=\"navbar\">\n<a href=\"https://example.com\">"
+              "example</a>\n</nav>\n")))
+   nil '( :html-link-navbar [("https://example.com" . "example")]
+          :html-navbar-format-function
+          t-navbar-default-format-function))
+  (t-check-element-values
+   #'t-navbar-default-format-function
+   `(("#+html_link_navbar: [[https://a.com][b]]"
+      "<nav id=\"navbar\">\n<a href=\"https://a.com\">b</a>\n</nav>\n")
+     ("#+html_link_navbar: [[https://a.com]]"
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n</nav>\n"))
+     (,($c "#+html_link_navbar: [[https://a.com]]\n"
+           "#+html_link_navbar: [[https://b.com]]")
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n<a href=\"https://b.com\">"
+           "https://b.com</a>\n</nav>\n"))
+     ("#+html_link_navbar: [[https://a.com]] [[https://b.com]]"
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n<a href=\"https://b.com\">"
+           "https://b.com</a>\n</nav>\n"))
+     ("#+html_link_navbar: 1 2 3"
+      "<nav id=\"navbar\">\n1 2 3\n</nav>\n")
+     ("#+html_link_navbar: \n#+html_link_home: 123"
+      ,($c "<nav id=\"navbar\">\n <a href=\"123\"> UP </a>\n"
+           " <a href=\"123\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_up: 456"
+      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
+           " <a href=\"456\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: 123\n#+html_link_up: 456"
+      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
+           " <a href=\"123\"> HOME </a>\n</nav>\n")))
+   nil `(:html-navbar-format-function
+         t-navbar-default-format-function
+         :html-link-up "" :html-link-home ""
+         :html-home/up-format ,t-home/up-format)))
 
 ;;;; JSON-RPC
 
@@ -3269,645 +3731,6 @@ int a = 1;</code></p>\n</details>")
 
 ;;; Lesser elements
 
-;;;; Export Block
-
-(ert-deftest t--sexp2html-tag ()
-  "Tests for `org-w3ctr--sexp2html-tag'."
-  ($l (t--sexp2html-tag 'div) "div")
-  ($l (t--sexp2html-tag 'DIV) "div")
-  ($l (t--sexp2html-tag 'H2) "h2")
-  ($l (t--sexp2html-tag 'my-card) "my-card")
-  ($e!l (t--sexp2html-tag :div)
-        '(org-w3ctr-error "Invalid S-expression tag: :div"))
-  (dolist (tag (list '1abc 'My\ Tag 'x/y 'x>y 'p=1 'a&b (intern "a\x01b")))
-    ($e! (t--sexp2html-tag tag) 'org-w3ctr-error))
-  ($e!l (t--sexp2html-tag nil)
-        '(org-w3ctr-error "Invalid S-expression tag: nil"))
-  ($e! (t--sexp2html-tag 1.5) 'org-w3ctr-error)
-  ($e! (t--sexp2html-tag "div") 'org-w3ctr-error))
-
-(ert-deftest t--sexp2html-attrs ()
-  "Tests for `org-w3ctr--sexp2html-attrs'."
-  ($n (t--sexp2html-attrs nil))
-  ($n (t--sexp2html-attrs t))
-  ($l (t--sexp2html-attrs '((id x))) '(("id" . "x")))
-  ($l (t--sexp2html-attrs '(open)) '(("open" . t)))
-  ;; anything but nil, t, or a proper list signals, message pinned on
-  ;; the first
-  ($e!l (t--sexp2html-attrs "text")
-        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
-  ($e! (t--sexp2html-attrs 5) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs [1 2]) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
-  ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
-
-(ert-deftest t--link-element-problem ()
-  "Tests for `org-w3ctr--link-element-problem'."
-  (dolist (tag '("a" "button" "details" "embed" "iframe" "input" "label"
-                 "select" "textarea"))
-    ($l (t--link-element-problem tag nil) (format "<%s>" tag)))
-  (dolist (tag '("audio" "video" "img"))
-    ($n (t--link-element-problem tag '(("controls"))))
-    ($l (t--link-element-problem tag '(("controls" . t)))
-        (format "<%s> with controls" tag)))
-  ($l (t--link-element-problem "img" '(("usemap" . "#map"))) "<img> with usemap")
-  ($l (t--link-element-problem "input" '(("type" . t))) "<input>")
-  ($n (t--link-element-problem "input" '(("type" . "HIDDEN"))))
-  (dolist (value '(t "" "0" "-1"))
-    ($l (t--link-element-problem "span" (list (cons "tabindex" value)))
-        "<span> with tabindex")))
-
-(ert-deftest t--inline-data-element-p ()
-  "Tests for `org-w3ctr--inline-data-element-p'."
-  (let ((root '(snippet)))
-    (dolist (tag '("a" "code" "em" "img" "math" "span" "svg" "x-note"))
-      ($s (t--inline-data-element-p tag nil root)))
-    (dolist (tag '("div" "h1" "li" "nav" "p" "pre" "table" "annotation-xml"))
-      ($n (t--inline-data-element-p tag nil root)))
-    (dolist (rel '(nil t "" "  " "icon" "next stylesheet"))
-      ($n (t--inline-data-element-p "link" (list (cons "rel" rel)) root)))
-    ($s (t--inline-data-element-p "link" '(("rel" . "Preload\tSTYLESHEET")) root))
-    ($s (t--inline-data-element-p "area" nil '("i" "map" snippet)))
-    ($n (t--inline-data-element-p "area" nil '("i" snippet)))
-    ($n (t--inline-data-element-p "track" nil '("picture" snippet)))
-    ($s (t--inline-data-element-p "option" nil '("div" "optgroup" "select" snippet)))
-    ($n (t--inline-data-element-p "optgroup" nil '("optgroup" "select" snippet)))
-    ($s (t--inline-data-element-p "legend" nil '("optgroup" "select" snippet)))
-    ($n (t--inline-data-element-p "selectedcontent" nil '("button" snippet)))))
-
-(ert-deftest t--sexp2html ()
-  "Tests for `org-w3ctr--sexp2html'."
-  ($l (t--sexp2html nil) "")
-  ;; Basic tag with no attributes
-  ($l (t--sexp2html '(p () "123")) "<p>123</p>")
-  ($l (t--sexp2html '(p t "123")) "<p>123</p>")
-  ;; Tag with attributes
-  ($l (t--sexp2html '(a ((href "https://example.com")) "link"))
-      "<a href=\"https://example.com\">link</a>")
-  ($l (t--sexp2html '(img ((src "../" "1.jpg") (alt "../1.jpg"))))
-      "<img src=\"../1.jpg\" alt=\"../1.jpg\">")
-  ;; Nested tags
-  ($l (t--sexp2html '(div () (p () "Hello") (p () "World")))
-      "<div><p>Hello</p><p>World</p></div>")
-  ;; Symbol as tag name
-  ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
-  (dolist (tag '(area base br col embed hr img input
-                      link meta param source track wbr))
-    ($l (t--sexp2html (list tag nil)) (format "<%s>" tag)))
-  ($l (t--sexp2html '(BR)) "<br>")
-  (dolist (child '(nil "x" (nil)))
-    ($e!l (t--sexp2html (list 'BR nil child))
-          (list 'org-w3ctr-error
-                (format "Void element <br> cannot have children: %S"
-                        (list child)))))
-  ;; Symbol and number as content
-  ($l (t--sexp2html 'foo) "foo")
-  ($l (t--sexp2html '(p () a<b)) "<p>a&lt;b</p>")
-  ($l (t--sexp2html '(span () 42)) "<span>42</span>")
-  ;; Mixed content (text and elements)
-  ($l (t--sexp2html '(div () "Text " (span () "inside") " more text"))
-      "<div>Text <span>inside</span> more text</div>")
-  ($l (t--sexp2html '(p nil "A" nil "B")) "<p>AB</p>")
-  (dolist (data '([1 2] (p nil "A" [1 2] "B")))
-    ($e!l (t--sexp2html data)
-          '(org-w3ctr-error "Unsupported S-expression node: [1 2]")))
-  ;; Always downcase
-  ($l (t--sexp2html '(DIV () "123")) "<div>123</div>")
-  ;; Allow bare tags
-  ($l (t--sexp2html '(p)) "<p></p>")
-  ($l (t--sexp2html '(hr)) "<hr>")
-  ;; Escape
-  ($l (t--sexp2html '(p () "123<456>")) "<p>123&lt;456&gt;</p>")
-  ($l (t--sexp2html '(p () (b () "a&b"))) "<p><b>a&amp;b</b></p>")
-  ;; Tag and attribute validation errors propagate through the renderer.
-  ($e!l (t--sexp2html '(nil))
-        '(org-w3ctr-error "Invalid S-expression tag: nil"))
-  ($e!l (t--sexp2html '(p "text"))
-        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
-  ;; Improper outer forms must signal `org-w3ctr-error', not crash or
-  ;; iterate over string characters.
-  ($e!l (t--sexp2html '(p . "hi"))
-        '(org-w3ctr-error "Invalid S-expression form: (p . \"hi\")"))
-  ($e!l (t--sexp2html '(p () . "hi"))
-        '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
-  ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
-
-(ert-deftest t--sexp2html-inline-data ()
-  "Reject non-phrasing HTML throughout a snippet, before publishing IDs."
-  (dolist (form '("(DIV)" "(p)" "(section)" "(h2)" "(details)" "(ul)"
-                  "(hr)" "(table)" "(style)" "(unknown)" "(font-face)"
-                  "(span nil (em nil (div)))" "(a nil (p))"
-                  "(x-badge nil (div))" "(span nil (template nil (p)) (div))"))
-    (let* ((doc (format "Intro.\nText @@d:%s@@ after." form))
-           (msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
-      (dolist (part '("@@d snippet at line 2" "phrasing" "#+D:" "LISP-DATA"))
-        ($s (string-search part msg)))))
-  (dolist (doc '("* Heading @@d:(div)@@\n"
-                 "#+CAPTION: Bad @@d:(div)@@\n|a|\n"
-                 "#+TOC: tables\n#+CAPTION[@@d:(div)@@]: Long\n|a|\n"
-                 "[[https://example.org][@@d:(div)@@]]"
-                 "@@D:(div)@@"))
-    (let ((msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
-      ($s (string-search "<div>" msg))))
-  (let ((info (list :back-end 'w3ctr))
-        (snippet (t-get-element "@@d:(i ((id free)) (p))@@" 'export-snippet)))
-    ($e! (t-export-snippet snippet nil info) 'org-w3ctr-error)
-    ($l (t--register-id 'other "free" info) "free"))
-  ;; Both block entry points still accept the same non-phrasing form.
-  (dolist (doc '("#+D: (div nil (p nil \"Text\"))\n"
-                 "#+begin_export lisp-data\n(div nil (p nil \"Text\"))\n#+end_export\n"))
-    ($s (string-search "<div><p>Text</p></div>"
-                       (org-export-string-as doc 'w3ctr t))))
-  ($s (string-search "<p>Text <x-badge><strong>OK</strong></x-badge> after.</p>"
-                     (org-export-string-as
-                      "Text @@d:(x-badge nil (STRONG nil \"OK\"))@@ after." 'w3ctr t))))
-
-(ert-deftest t--sexp2html-inline-data-children ()
-  "Allow specialized child elements only in the appropriate context."
-  (dolist (form '("(area)" "(source)" "(track)" "(rt)" "(rp)" "(option)"
-                  "(optgroup)" "(selectedcontent)" "(span nil (source))"
-                  "(meta ((itemprop nil)))" "(link ((rel canonical)))"
-                  "(link ((rel \"stylesheet canonical\")))"))
-    ($e! (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)
-         'org-w3ctr-error))
-  (dolist (form '("(picture nil (source) (img))" "(video nil (source) (track))"
-                  "(audio nil (track))" "(ruby nil \"x\" (rp) (rt nil \"y\"))"
-                  "(select nil (optgroup nil (option nil \"x\")))"
-                  "(select nil (button nil (selectedcontent)) (hr))"
-                  "(datalist nil (option))" "(map nil (span nil (area)))"
-                  "(link ((rel \"PRELOAD StyleSheet\")))" "(link ((itemprop x)))"
-                  "(meta ((ITEMPROP x)))" "(svg nil (path))" "(math nil (mi nil x))"
-                  "(template nil (section nil (p)))"))
-    ($s (string-search (concat "<" (symbol-name (car (read form))))
-                       (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)))))
-
-(ert-deftest t--sexp2html-ids ()
-  "Validate structured IDs and register each element across data entry points."
-  (let ((head "* Heading\n:PROPERTIES:\n:CUSTOM_ID: taken\n:END:\n")
-        (form "(span ((id first)) (b ((id taken)) \"X\"))"))
-    (dolist (template '("#+begin_export lisp-data\n%s\n#+end_export\n"
-                        "#+D: %s\n" "Text @@d:%s@@.\n"))
-      (dolist (attrs '("((id \"a b\"))" "((id \"\"))" "(id)"))
-        ($e! (org-export-string-as (format template (format "(i %s)" attrs))
-                                   'w3ctr t)
-             'org-w3ctr-error))
-      (let ((doc (format template form)))
-        (dolist (bad (list (concat doc "\n" head) (concat head "\n" doc)
-                           (concat doc "\n" doc)
-                           (format template "(span nil (i ((id x))) (b ((id x))))")))
-          (let ((err ($e! (org-export-string-as bad 'w3ctr t) 'org-w3ctr-error)))
-            ($s (string-search "Duplicate HTML id" (cadr err))))))
-      ($s (string-search "<i>X</i>"
-                         (org-export-string-as
-                          (format template "(i ((id nil)) \"X\")") 'w3ctr t))))
-    ;; Reading the same form twice creates fresh conses at the same positions.
-    (let ((info (list :parse-tree nil))
-          (source (org-element-create 'keyword (list :key "D" :value form))))
-      (dotimes (_ 2)
-        ($l (t-keyword source nil info)
-            "<span id=\"first\"><b id=\"taken\">X</b></span>"))
-      ;; A failed form must leave its other IDs available for a retry.
-      ($e! (t--sexp2html '(i ((id free)) (b ((id taken)))) 'other info)
-           'org-w3ctr-error)
-      ($l (t--register-id 'unrelated "free" info) "free")
-      (dolist (id '("first" "taken"))
-        ($e! (t--register-id 'other id info) 'org-w3ctr-error)))))
-
-(ert-deftest t--sexp2html-id-copies ()
-  "Keep IDs in the body while preserving markup in TOCs and caption lists."
-  (let ((doc (concat "#+OPTIONS: toc:nil num:nil\n#+TOC: headlines\n"
-                     "#+TOC: tables\n#+TOC: listings\n"
-                     "* Head @@d:(i ((id hpic)) \"H\")@@\n"
-                     ":PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
-                     "#+name: tab\n#+caption: Table @@d:(i ((id tpic)) \"T\")@@\n| a |\n\n"
-                     "#+name: src\n#+caption[Short @@d:(b ((id only)) \"S\")@@]: Long\n"
-                     "#+begin_src text\nx\n#+end_src\n"
-                     "* Next\n:PROPERTIES:\n:CUSTOM_ID: next\n"
-                     ":ALT_TITLE: Alt @@d:(i ((id tpic)) \"A\")@@\n:END:\n"))
-        (org-export-use-babel nil))
-    (with-temp-buffer
-      (insert (org-export-string-as doc 'w3ctr t '(:html-fontify-method nil)))
-      (dolist (markup '("id=\"hpic\"" "id=\"tpic\"" "Head <i>H</i>"
-                        "Table <i>T</i>" "Short <b>S</b>" "Alt <i>A</i>"))
-        ($l (count-matches (regexp-quote markup) (point-min) (point-max)) 1))
-      ($n (string-search "id=\"only\"" (buffer-string))))))
-
-(ert-deftest t--sexp2html-toc-links ()
-  "Check only the structured markup used in a heading's TOC link."
-  (let* ((body "* See @@d:(span () (A ((href \"/\")) \"Home\"))@@\n")
-         (props ":PROPERTIES:\n:CUSTOM_ID: sec\n")
-         (doc (concat body props ":END:\n"))
-         (opts '(:with-toc nil :section-numbers nil)))
-    ($s (string-search "<a href=\"/\">Home</a>"
-                       (org-export-string-as doc 'w3ctr t opts)))
-    (dolist (source (list (concat "#+OPTIONS: toc:t\n" doc)
-                          (concat "#+TOC: headlines\n" doc)
-                          (concat "#+TOC: headlines\n* Visible\n" props
-                                  ":ALT_TITLE: @@d:(a)@@\n:END:\n")))
-      (let ((msg (cadr ($e! (org-export-string-as source 'w3ctr t opts)
-                            'org-w3ctr-error))))
-        ($s (string-search "@@d snippet" msg))
-        ($s (string-search "line 2" msg))
-        ($s (string-search "<a>" msg))
-        ($s (string-search "ALT_TITLE" msg))))
-    (let ((html (org-export-string-as
-                 (concat "#+TOC: headlines\n" body props
-                         ":ALT_TITLE: See Home\n:END:\n") 'w3ctr t opts)))
-      ($s (string-search "<a href=\"#sec\">See Home</a>" html))
-      ($s (string-search "<a href=\"/\">Home</a>" html)))
-    ;; A custom formatter may choose not to wrap the title in a link.
-    ($s (string-search
-         "<li>See <span><a href=\"/\">Home</a></span></li>"
-         (org-export-string-as
-          doc 'w3ctr t
-          (list :with-toc t :html-toc-headline-format-function
-                (lambda (h i) (org-export-data (org-element-property :title h) i))))))))
-
-(ert-deftest t--sexp2html-toc-link-context ()
-  "Omitted attributes, template contents and other exports stay independent."
-  (let* ((info (list :back-end t--toc-entry-backend))
-         (other (copy-sequence info))
-         (t--toc-link-context (cons info "ALT_TITLE")))
-    ($l (t--sexp2html '(span ((tabindex nil)) (img ((usemap nil)))
-                             (input ((type HiDdEn))) (video ((controls nil))))
-                      nil info)
-        "<span><img><input type=\"HiDdEn\"><video></video></span>")
-    ($l (t--sexp2html '(template nil (button)) nil info)
-        "<template><button></button></template>")
-    ($e! (t--sexp2html '(i nil (template nil (button)) (button)) nil info)
-         'org-w3ctr-error)
-    ($l (t--sexp2html '(button) nil other) "<button></button>")))
-
-(ert-deftest t--sexp2html-index-links ()
-  "Validate the chosen caption only when the index links to its block."
-  (let ((org-export-use-babel nil)
-        (opts '(:with-toc nil :html-fontify-method nil))
-        (button "@@d:(button () \"Go\")@@"))
-    (pcase-dolist (`(,request ,block)
-                   '(("#+TOC: tables\n" "| a |\n")
-                     ("#+TOC: listings\n" "#+begin_src text\nx\n#+end_src\n")))
-      (let ((caption (concat "#+CAPTION: " button "\n" block)))
-        (dolist (prefix '("#+NAME: test\n" "#+attr_html: :id test\n"))
-          (let ((msg (cadr ($e! (org-export-string-as
-                                 (concat request prefix caption) 'w3ctr t opts)
-                                'org-w3ctr-error))))
-            ($s (string-search "<button>" msg))
-            ($s (string-search "short caption" msg))))
-        (dolist (prefix '("" "#+NAME: test\n#+attr__: (id nil)\n"))
-          ($s (string-search
-               "<li><button>Go</button></li>"
-               (org-export-string-as (concat request prefix caption) 'w3ctr t opts))))
-        (let ((html (org-export-string-as
-                     (concat request "#+NAME: test\n#+CAPTION[Plain]: "
-                             button "\n" block) 'w3ctr t opts)))
-          ($s (string-search "<li><a href=\"#test\">Plain</a></li>" html))
-          ($s (string-search "<button>Go</button>" html)))
-        (let ((msg (cadr ($e! (org-export-string-as
-                               (concat request "#+NAME: test\n"
-                                       "#+CAPTION[@@d:(i ((TABINDEX -1)))@@]: Plain\n"
-                                       block) 'w3ctr t opts)
-                              'org-w3ctr-error))))
-          ($s (string-search "tabindex" msg)))))))
-
-(ert-deftest t--sexp2html-contract ()
-  "A form renders to a string or signals only `org-w3ctr-error'.
-Exhaustive over a small shape grammar: valid and invalid tags, every
-attribute-list shape, and both valid and invalid children.
-Anything else -- a leaked `wrong-type-argument', say
--- fails the test."
-  (let ((tags '(t0 My\ Tag nil 1.5 "s"))
-        (attrs '(nil t ((id a)) ((id "a b") (class c))
-                     (open) [1] (a . b) ((a . b)) "s"))
-        (children '("" "a&b<c" 42 foo
-                    (nil ()) (t0 () (t0 ())) [1])))
-    (dolist (tag tags)
-      (dolist (a attrs)
-        (dolist (c children)
-          ($s (condition-case nil
-                  (stringp (t--sexp2html (list tag a c)))
-                (org-w3ctr-error t))))))))
-
-(ert-deftest t--eval-lisp ()
-  "Tests for `org-w3ctr--eval-lisp'."
-  (with-temp-buffer
-    (insert "\n#+begin_export emacs-lisp\nx\n#+end_export\n")
-    (org-mode)
-    (let ((el (t-parse1 'export-block))
-          (t-allow-eval t))
-      ;; TYPE `eval' reads, evals with lexical binding, and stringifies
-      ($l (t--eval-lisp el "(+ 1 2)" 'eval "CTX") "3")
-      ($l (t--eval-lisp el "'sym" 'eval "CTX") "sym")
-      ;; the eval result is inserted raw, never HTML-escaped
-      ($l (t--eval-lisp el "\"<b>a & b</b>\"" 'eval "CTX") "<b>a & b</b>")
-      ($l (t--eval-lisp
-           el "(let ((x 1)) (funcall (let ((x 2)) (lambda () x))))"
-           'eval "CTX")
-          "2")
-      ;; a result that is not a scalar is ""
-      ($l (t--eval-lisp el "nil" 'eval "CTX") "")
-      ($l (t--eval-lisp el "'(1 2)" 'eval "CTX") "")
-      ;; TYPE `sexp' renders through org-w3ctr--sexp2html
-      ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
-      ($l (t--eval-lisp el "nil" 'sexp "CTX") "")
-      ;; leading/trailing comments and whitespace around one form work;
-      ;; trailing forms or syntax errors fail loudly
-      ($l (t--eval-lisp el ";; note\n(+ 1 2)\n;; end\n" 'eval "CTX") "3")
-      ($l (t--eval-lisp el ";; note\n(br) ; end" 'sexp "CTX") "<br>")
-      ($e!l (t--eval-lisp el "(+ 1 2) (+ 3 4)" 'eval "CTX")
-            '(org-w3ctr-error
-              "CTX at line 2: Trailing content after Lisp form"))
-      ($e!l (t--eval-lisp el "(+ 1 2) (broken" 'eval "CTX")
-            '(org-w3ctr-error
-              "CTX at line 2: Trailing content after Lisp form"))
-      ($e!l (t--eval-lisp el "(br) )" 'sexp "CTX")
-            '(org-w3ctr-error
-              "CTX at line 2: Trailing content after Lisp form"))
-      ;; blank, form-feed-only, or comment-only VALUE yields "" unread
-      ($l (t--eval-lisp el "" 'eval "CTX") "")
-      ($l (t--eval-lisp el "   \f  " 'sexp "CTX") "")
-      ($l (t--eval-lisp el ";; commented out\n" 'sexp "CTX") "")
-      ($l (t--eval-lisp el ";; commented out\n" 'eval "CTX") "")
-      ;; errors carry CONTEXT and the line from ELEMENT
-      ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: End of file during parsing"))
-      ($e!l (t--eval-lisp el "(broken" 'sexp "CTX")
-            '(org-w3ctr-error "CTX at line 2: End of file during parsing"))
-      ;; an eval failure goes through error-message-string
-      ($e!l (t--eval-lisp el "(error \"boom\")" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: boom"))
-      ;; a well-formed nested org-w3ctr-error keeps its clean message;
-      ;; unusual payloads fall back to `error-message-string'
-      ($e!l (t--eval-lisp
-             el "(signal 'org-w3ctr-error (list \"inner\"))" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: inner"))
-      ($e!l (t--eval-lisp
-             el "(signal 'org-w3ctr-error nil)" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error"))
-      ($e!l (t--eval-lisp
-             el "(signal 'org-w3ctr-error '(\"a\" \"b\"))" 'eval "CTX")
-            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error: \"a\", \"b\""))
-      ($e!l (t--eval-lisp el "(123)" 'sexp "CTX")
-            '(org-w3ctr-error
-              "CTX at line 2: Invalid S-expression tag: 123"))
-      ;; A synthetic element has no source line.
-      ($e!l (t--eval-lisp '(export-block nil) "(broken" 'sexp "CTX")
-            '(org-w3ctr-error "CTX: End of file during parsing"))
-      ;; Evaluation restores buffer, point, and narrowing on both
-      ;; normal return and error so later lines stay intact.
-      (let ((orig (current-buffer))
-            (other (generate-new-buffer " *ox-w3ctr-eval-leak*")))
-        (unwind-protect
-            (progn
-              (goto-char (point-min))
-              ($l (t--eval-lisp
-                   el
-                   (format
-                    "(progn (narrow-to-region 1 2) (set-buffer %S) \"ok\")"
-                    (buffer-name other))
-                   'eval "CTX")
-                  "ok")
-              ($q (current-buffer) orig)
-              ($l (point) (point-min))
-              ($l (point-max) (1+ (buffer-size)))
-              ($e!l (t--eval-lisp
-                     el
-                     (format
-                      ($c "(progn (narrow-to-region 1 2) "
-                          "(set-buffer %S) (error \"boom\"))")
-                      (buffer-name other))
-                     'eval "CTX")
-                    '(org-w3ctr-error "CTX at line 2: boom"))
-              ($q (current-buffer) orig)
-              ($l (point) (point-min))
-              ($l (point-max) (1+ (buffer-size))))
-          (kill-buffer other)))
-      ;; an unknown TYPE signals directly even when VALUE is blank
-      ($e!l (t--eval-lisp el "" 'foo "CTX")
-            '(org-w3ctr-error "Unknown Lisp handling type: foo")))))
-
-(ert-deftest t--eval-lisp-eval-gate ()
-  "Evaluation is off by default and behind `org-w3ctr-allow-eval'."
-  ($n t-allow-eval)
-  ($s (risky-local-variable-p 't-allow-eval))
-  (let ((ran nil))
-    (cl-letf (((symbol-function 'eval-probe)
-               (lambda () (setq ran t) "")))
-      (let* ((doc "#+begin_export emacs-lisp\n(eval-probe)\n#+end_export")
-             (tail ($c " at line 1: Lisp evaluation is disabled; "
-                       "set `org-w3ctr-allow-eval' to enable it"))
-             (cases (list (cons "#+E: (eval-probe)" "#+E keyword")
-                          (cons "x @@e:(eval-probe)@@" "@@e snippet")
-                          (cons doc "EMACS-LISP block"))))
-        ;; The three entry points all signal with the option name and
-        ;; line context, and none runs the code.
-        (pcase-dolist (`(,org . ,ctx) cases)
-          ($e!l (org-export-string-as org 'w3ctr t)
-                (list 'org-w3ctr-error ($c ctx tail))))
-        ($n ran)
-        ;; With the option on, each document exports and runs the probe.
-        (let ((t-allow-eval t))
-          (pcase-dolist (`(,org . ,_ctx) cases)
-            (setq ran nil)
-            (org-export-string-as org 'w3ctr t)
-            ($s ran)))))
-    ;; `sexp' values are data, not code, and are not gated; blank `eval'
-    ;; values return "" before the gate, and non-blank ones fail at the
-    ;; gate before `read'.
-    (with-temp-buffer
-      (insert "\n#+begin_export lisp-data\n(br)\n#+end_export")
-      (org-mode)
-      (let ((el (t-parse1 'export-block)))
-        ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
-        ($l (t--eval-lisp el "   " 'eval "CTX") "")
-        ($l (t--eval-lisp el ";; TODO\n" 'eval "CTX") "")
-        ($l (t--eval-lisp el "\f" 'eval "CTX") "")
-        ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
-              (list 'org-w3ctr-error
-                    ($c "CTX at line 2: Lisp evaluation is disabled; "
-                        "set `org-w3ctr-allow-eval' to enable it")))))))
-
-(ert-deftest t-export-block ()
-  "Tests for `org-w3ctr-export-block'."
-  (let ((t-allow-eval t))
-    (t-check-element-values
-     #'t-export-block
-     `(;; HTML
-       ("#+begin_export html\nanythinghere\n#+end_export" "anythinghere\n")
-       ("#+begin_export html\n#+end_export" "")
-       ("#+begin_export html\n\n#+end_export" "\n")
-       ;; An unclosed block is parsed as a paragraph.
-       ("#+begin_export html\nunclosed")
-       ;; The value is used as written: list indentation is kept (stripping
-       ;; it would change a JS template literal or a multi-line Lisp string).
-       ("- item\n  #+begin_export html\n  <p>x</p>\n  #+end_export"
-        "  <p>x</p>\n")
-       ;; CSS
-       ("#+begin_export css\np {color: red;}\n#+end_export"
-        "<style>\np {color: red;}\n</style>")
-       ("#+begin_export css\n#+end_export" "<style></style>")
-       ("#+begin_export css\n\n#+end_export" "<style>\n\n</style>")
-       ("#+begin_export CSS\n.test {margin: auto;}\n#+end_export"
-        "<style>\n.test {margin: auto;}\n</style>")
-       ;; JS
-       ("#+begin_export js\nlet f = x => x + 1;\n#+end_export"
-        "<script>\nlet f = x => x + 1;\n</script>")
-       ("#+begin_export js\n#+end_export" "<script></script>")
-       ("#+begin_export js\n\n#+end_export" "<script>\n\n</script>")
-       ("#+begin_export javascript\nlet f = x => x + 1;\n#+end_export"
-        "<script>\nlet f = x => x + 1;\n</script>")
-       ;; Elisp
-       ("#+begin_export emacs-lisp\n(+ 1 2)\n#+end_export" "3")
-       ("#+begin_export emacs-lisp\n#+end_export" "")
-       ("#+begin_export elisp\n(+ 1 2)\n#+end_export" "3")
-       ;; Lisp data
-       ("#+begin_export lisp-data\n (p() \"123\")\n#+end_export"
-        "<p>123</p>")
-       ("#+begin_export lisp-data\n#+end_export" "")
-       ("#+BEGIN_EXPORT lisp-data\n (br)\n#+END_EXPORT" "<br>")
-       ;; Unsupported type
-       ("#+begin_export wtf\n no exported\n#+end_export" "")
-       ("#+begin_export\n not exported\n#+end_export" "")
-       ;; Attributes, names, and captions are ignored
-       (,($c "#+name: x\n#+attr__: [c]\n#+caption: Cap\n"
-             "#+begin_export css\np{}\n#+end_export")
-        "<style>\np{}\n</style>"))
-     t)
-    ;; A synthetic element with nil `:value' falls back to "".
-    ($l (t-export-block '(export-block (:type "HTML")) nil nil) "")
-    ;; A synthetic element must carry the parser-upcased `:type'; a
-    ;; lowercase one is not matched (the parser upcases in real documents).
-    ($l (t-export-block '(export-block (:type "html" :value "raw")) nil nil) "")
-    ;; Error context labels for EMACS-LISP/ELISP and LISP-DATA blocks.
-    ($e!l (org-export-string-as
-           "#+begin_export emacs-lisp\n(broken\n#+end_export\n" 'w3ctr t)
-          (list 'org-w3ctr-error
-                ($c "EMACS-LISP block at line 1: "
-                    "End of file during parsing")))
-    ($e!l (org-export-string-as
-           "#+begin_export elisp\n(broken\n#+end_export\n" 'w3ctr t)
-          (list 'org-w3ctr-error
-                ($c "EMACS-LISP block at line 1: "
-                    "End of file during parsing")))
-    ($e!l (org-export-string-as
-           ($c "#+name: example\n#+caption: Caption\n"
-               "#+begin_export lisp-data\n(broken\n"
-               "#+end_export\n") 'w3ctr t)
-          (list 'org-w3ctr-error
-                ($c "LISP-DATA block at line 3: "
-                    "End of file during parsing")))))
-
-;;;; Export Snippet
-
-(ert-deftest t-export-snippet ()
-  "Tests for `org-w3ctr-export-snippet'."
-  (let ((t-allow-eval t))
-    (t-check-element-values
-     #'t-export-snippet
-     '(("@@h:<span>123</span>@@" "<span>123</span>")
-       ("@@h:@@" "")
-       ("@@html:<span>123</span>@@" "<span>123</span>")
-       ("@@html:@@" "")
-       ("@@e:@@" "")
-       ("@@e:(+ 1 2)@@" "3")
-       ("@@e:'(1 2 3)@@" "")
-       ("@@d:@@" "")
-       ;; Missing closing @@: not parsed as an export snippet.
-       ("@@d:(span() \"nothing\")")
-       ("@@d:(wbr)@@" "<wbr>")
-       ;; the backend name is case-insensitive
-       ("@@H:<span>123</span>@@" "<span>123</span>")
-       ("@@HTML:<span>123</span>@@" "<span>123</span>")
-       ("@@E:(+ 1 2)@@" "3")
-       ("@@D:(wbr)@@" "<wbr>")
-       ;; Otherwise
-       ("@@wtf::hello@@" ""))
-     t)
-    (let ((html (org-export-string-as
-                 "A@@d:(em nil \"x & y\")@@, @@e:(+ 1 2)@@." 'w3ctr t)))
-      ($s (string-search "<p>A<em>x &amp; y</em>, 3.</p>" html)))
-    ;; A synthetic snippet with nil/non-string `:back-end' or nil `:value'
-    ;; falls back to "".
-    ($l (t-export-snippet '(export-snippet (:value "x")) nil nil) "")
-    ($l (t-export-snippet '(export-snippet (:back-end html :value "x")) nil nil)
-        "")
-    ($l (t-export-snippet '(export-snippet (:back-end "h")) nil nil) "")
-    ;; Title snippets have positions relative to the title text.
-    (dolist (backend '("e" "d"))
-      ($e!l (org-export-string-as
-             (format "\n\n\n\n#+TITLE: T @@%s:(broken@@\n\nBody." backend)
-             'w3ctr)
-            (list 'org-w3ctr-error
-                  (format "@@%s snippet: End of file during parsing"
-                          backend))))
-    ;; Body snippets report their source line.
-    ($e!l (org-export-string-as "@@e:(broken@@" 'w3ctr t)
-          (list 'org-w3ctr-error
-                "@@e snippet at line 1: End of file during parsing"))
-    ($e!l (org-export-string-as "text\n@@d:(broken@@" 'w3ctr t)
-          (list 'org-w3ctr-error
-                "@@d snippet at line 2: End of file during parsing"))))
-
-;;;; Fixed Width
-
-(ert-deftest t-fixed-width ()
-  "Tests for `org-w3ctr-fixed-width'."
-  (t-check-element-values
-   #'t-fixed-width
-   '(;; A colon without a following space or newline is a paragraph.
-     (":1")
-     (":" "<pre></pre>")
-     (":           " "<pre>          </pre>")
-     ;; HTML consumes the first newline after <pre>, leaving three.
-     (":\n:\n:\n:\n" "<pre>\n\n\n\n</pre>")
-     (":  \n:" "<pre> \n</pre>")
-     (": 1\n" "<pre>\n1\n</pre>")
-     (": 1\n: 2\n" "<pre>\n1\n2\n</pre>")
-     ;; leading spaces after the `: ' marker are content
-     (":  1\n:  2\n:   3\n" "<pre>\n 1\n 2\n  3\n</pre>")
-     (": 1\n: \n" "<pre>\n1\n\n</pre>")
-     ("#+name: t\n#+attr__: [test]\n: 1\n : 2\n: 3"
-      "<pre id=\"t\" class=\"test\">\n1\n2\n3\n</pre>")
-     ;; `:attr_html' goes through the same attribute builder
-     ("#+attr_html: :class foo\n: 1" "<pre class=\"foo\">\n1\n</pre>")
-     ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
-     ;; (quotes stay raw)
-     (": <b>a & \"b\"</b>"
-      "<pre>\n&lt;b&gt;a &amp; \"b\"&lt;/b&gt;\n</pre>")
-     ;; a caption is dropped: fixed-width has no W3C caption home
-     ("#+caption: Cap\n: 1" "<pre>\n1\n</pre>")
-     ;; a blank value keeps its spaces, id attached
-     ("#+name: t\n:  " "<pre id=\"t\"> </pre>"))
-   t)
-  ;; A named block gets its name as id, matching a link to it.
-  (let ((out (org-export-string-as "[[t][go]]\n\n#+name: t\n: 1" 'w3ctr t)))
-    ($s (string-match-p "href=\"#t\"" out))
-    ($s (string-match-p "<pre id=\"t\">\n1\n</pre>" out)))
-  ;; A synthetic element with nil `:value' falls back to "".
-  ($l (t-fixed-width '(fixed-width nil) nil nil) "<pre></pre>"))
-
-;;;; Horizontal Rule
-
-(ert-deftest t-horizontal-rule ()
-  "Tests for `org-w3ctr-horizontal-rule'."
-  (t-check-element-values
-   #'t-horizontal-rule
-   '(;; Fewer than five hyphens is a paragraph, not a horizontal rule.
-     ("----")
-     ("-----" "<hr>")
-     ("  -------  " "<hr>")
-     ("#+attr__: [thick]\n-----" "<hr class=\"thick\">")
-     ("#+attr_html: :class foo\n-----" "<hr class=\"foo\">")
-     ("#+attr__: (id foo)\n-----" "<hr id=\"foo\">")
-     ("#+name: nm\n-----" "<hr id=\"nm\">")
-     ;; a caption is dropped: the rule has no caption home
-     ("#+caption: Cap\n-----" "<hr>"))
-   t)
-  ;; A link to the Org name resolves to the rule's explicit HTML id.
-  (let ((out (org-export-string-as
-              "[[cut][go]]\n\n#+name: cut\n#+attr__: (id custom)\n-----" 'w3ctr t)))
-    ($s (string-search "<a href=\"#custom\">go</a>" out))
-    ($s (string-search "<hr id=\"custom\">" out))))
-
 ;;;; TOC requests
 
 (ert-deftest t--toc-list-type ()
@@ -3942,110 +3765,7 @@ Anything else -- a leaked `wrong-type-argument', say
       ($l (t--toc-headline-request 'kw "headlines local :target \"Section 3\"" info)
           '(nil target)))))
 
-;;;; Keyword
-
-(ert-deftest t-keyword ()
-  "Tests for `org-w3ctr-keyword'."
-  (let ((t-allow-eval t))
-    (t-check-element-values
-     #'t-keyword
-     '(;; H
-       ("#+h: " "")
-       ("#+h: <p>123</p>" "<p>123</p>")
-       ("#+h: <br>\n#+h: <br>" "<br>" "<br>")
-       ;; HTML
-       ("#+html: " "")
-       ("#+html: <p>123</p>" "<p>123</p>")
-       ;; the parser uppercases the key; uppercase input works alike
-       ("#+HTML: <b>x</b>" "<b>x</b>")
-       ;; E
-       ("#+e: " "")
-       ("#+e: (concat \"1\" nil \"2\")" "12")
-       ;; D
-       ("#+d: " "")
-       ("#+d: (br)" "<br>")
-       ("#+d: (p((data-x \"1\"))123)" "<p data-x=\"1\">123</p>")
-       ;; Otherwise
-       ("#+hello: world" nil)
-       ;; TOC with a value that selects nothing passes the nil through
-       ("#+TOC: garbage" nil))
-     t)
-    ;; A synthetic keyword with nil `:value' falls back to "".
-    ($l (t-keyword '(keyword (:key "H")) nil nil) "")
-    ;; A synthetic lowercase :key falls through (the parser upcases).
-    ($n (t-keyword '(keyword (:key "h" :value "x")) nil nil))
-    ;; Error handling: malformed Lisp signals `org-w3ctr-error' with line.
-    ($e!l (org-export-string-as "#+e: (broken" 'w3ctr t)
-          (list 'org-w3ctr-error
-                "#+E keyword at line 1: End of file during parsing"))
-    ($e!l (org-export-string-as "#+name: sample\n#+d: (broken" 'w3ctr t)
-          (list 'org-w3ctr-error
-                "#+D keyword at line 2: End of file during parsing"))
-    ;; TOC delegates to `org-w3ctr--keyword-toc' with KEYWORD, VALUE, INFO.
-    (let ((el (t-get-element "#+TOC: headlines 2" 'keyword))
-          got)
-      (cl-letf (((symbol-function 't--keyword-toc)
-                 (lambda (k v i) (setq got (list k v i)) "TOC-OUT")))
-        ($l (t-keyword el nil '(:k 1)) "TOC-OUT")
-        ($l got (list el "headlines 2" '(:k 1)))))))
-
-;;;; Verse Block
-
-(ert-deftest t-verse-block ()
-  "Tests for `org-w3ctr-verse-block'."
-  (t-check-element-values
-   #'t-verse-block
-   '(("#+begin_verse\n#+end_verse" "<p></p>")
-     ("#+BEGIN_VERSE\n#+END_VERSE" "<p></p>")
-     ("#+begin_verse\n1  2  3\n#+end_verse" "<p>\n1  2  3<br>\n</p>")
-     ;; an Org line break has already produced <br>; the newline must
-     ;; not add a second one
-     ("#+begin_verse\na\\\\\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
-     ;; trailing spaces and tabs before a newline are consumed
-     ("#+begin_verse\na \t\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
-     ;; whitespace-only lines collapse to <br> (no leading nbsp)
-     ("#+begin_verse\na\n   \nb\n#+end_verse"
-      "<p>\na<br>\n<br>\nb<br>\n</p>")
-     ("#+begin_verse\n 1\n  2\n \t 3\n#+end_verse"
-      "<p>\n1<br>\n&#xa0;2<br>\n&#xa0;&#xa0;3<br>\n</p>")
-     ("#+name: this\n#+begin_verse\n#+end_verse"
-      "<p id=\"this\"></p>")
-     ("#+attr__:[hi]\n#+begin_verse\n\n\n#+end_verse"
-      "<p class=\"hi\">\n<br>\n<br>\n</p>")
-     ;; `#+attr_html' is the fallback attribute syntax
-     ("#+attr_html: :class foo\n#+begin_verse\na\n#+end_verse"
-      "<p class=\"foo\">\na<br>\n</p>")
-     ;; a caption is dropped: a verse block has no W3C caption home
-     ("#+caption: Cap\n#+begin_verse\na\n#+end_verse"
-      "<p>\na<br>\n</p>")
-     ;; consecutive Org line breaks: one <br> each, none doubled
-     ("#+begin_verse\na\\\\\n\\\\\nb\n#+end_verse"
-      "<p>\na<br>\n<br>\nb<br>\n</p>")
-     ;; a line break as the block's last line is absorbed too
-     ("#+begin_verse\na\\\\\n#+end_verse" "<p>\na<br>\n</p>")
-     ;; a raw <br> at line end (with or without trailing space/tab) is absorbed
-     ("#+begin_verse\na@@h:<br>@@\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
-     ("#+begin_verse\na@@h:<br>@@ \t\nb\n#+end_verse"
-      "<p>\na<br>\nb<br>\n</p>"))
-   t)
-  ;; A named verse block gets its name as id, matching a link to it.
-  (let ((out (org-export-string-as
-              "[[this][go]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
-              'w3ctr t)))
-    ($s (string-match-p "href=\"#this\"" out))
-    ($s (string-match-p "<p id=\"this\">\na<br>\n</p>" out)))
-  ;; A synthetic element with nil CONTENTS falls back to "", and
-  ;; content without a trailing newline keeps leading spaces without
-  ;; adding a trailing <br>.
-  ($l (t-verse-block '(verse-block nil) nil nil) "<p></p>")
-  ($l (t-verse-block '(verse-block nil) "  a" nil) "<p>\n&#xa0;&#xa0;a</p>")
-  ;; Uppercase <BR> is not absorbed even under `case-fold-search' = t,
-  ;; and the inserted <br> stays lowercase.
-  (let ((case-fold-search t))
-    ($l (t-verse-block '(verse-block nil) "a<BR>\nb\n" nil)
-        "<p>\na<BR><br>\nb<br>\n</p>")))
-
-;;;; LaTeX
+;;;; LaTeX rendering
 
 (ert-deftest t-math-custom-default-format-function ()
   "Tests for `org-w3ctr-math-custom-default-format-function'."
@@ -4784,6 +4504,1125 @@ Anything else -- a leaked `wrong-type-argument', say
             '(org-w3ctr-error "Invalid MathJax document response: 42"))
       ($n (t--pget info :html-math-count)))))
 
+;;;; TOC entry backend
+
+(ert-deftest t--toc-latex-fragment ()
+  "Tests for `org-w3ctr--toc-latex-fragment'."
+  ($l (t--toc-latex-fragment '(latex-fragment nil) nil
+                             '(:with-latex svg-by-mathjax))
+      "")
+  ;; Delimited server math strips SVG <a> wrappers and MathML hrefs
+  ;; while preserving <use xlink:href> and literal text.
+  (let* ((frag '(latex-fragment (:value "\\(\\eqref{eq1}\\)")))
+         (svg ($c "<svg><g><a href=\"#mjx-eqn%3Aeq1\">"
+                  "<use xlink:href=\"#MJX-1-A\"></use></a></g></svg>"))
+         (mml ($c "<math><mrow href=\"#mjx-eqn%3Aeq1\">"
+                  "<mtext>href=\"keep\"</mtext></mrow></math>"))
+         (cache (make-hash-table :test #'eq)))
+    (puthash frag svg cache)
+    ($l (t--toc-latex-fragment frag nil
+                               (list :with-latex 'svg-by-mathjax
+                                     :parse-tree '(org-data nil)
+                                     :html-latex-cache cache))
+        "<svg><g><use xlink:href=\"#MJX-1-A\"></use></g></svg>")
+    (puthash frag mml cache)
+    ($l (t--toc-latex-fragment frag nil
+                               (list :with-latex 'mathml-by-mathjax
+                                     :parse-tree '(org-data nil)
+                                     :html-latex-cache cache))
+        "<math><mrow><mtext>href=\"keep\"</mtext></mrow></math>")))
+
+(ert-deftest t--toc-entry-channel-assumptions ()
+  "The TOC-entry swap in `org-w3ctr--build-toc' leans on ox.el internals.
+
+Guard the cheap properties the swap relies on, so an Org version bump
+that changes them fails here instead of corrupting a TOC silently."
+  ;; Org reads the three swapped slots directly from INFO.  Keep them
+  ;; uncached so both Org and the TOC renderer see the same values
+  ;; throughout the temporary backend switch.
+  ($n (memq :back-end t--oinfo-cache-props))
+  ($n (memq :translate-alist t--oinfo-cache-props))
+  ($n (memq :exported-data t--oinfo-cache-props))
+  ;; The TOC-entry backend is unnamed, so filters get nil -- the same
+  ;; as through `org-export-data-with-backend'.
+  ($n (org-export-backend-name t--toc-entry-backend))
+  ;; Its full table puts the overrides before the inherited transcoders,
+  ;; which `org-export-transcoder' picks with `assq'.  The link override
+  ;; is a compiled function here, not a symbol, so check it is a function
+  ;; and not the w3ctr link transcoder.
+  ($s (functionp (cdr (assq 'link t--toc-entry-translate-alist))))
+  ($nq (cdr (assq 'link t--toc-entry-translate-alist)) 't-link)
+  ($l (cdr (assq 'footnote-reference t--toc-entry-translate-alist))
+      'ignore)
+  ($l (cdr (assq 'target t--toc-entry-translate-alist))
+      'ignore)
+  ($s (functionp (cdr (assq 'radio-target t--toc-entry-translate-alist))))
+  ;; The w3ctr transcoders still follow the overrides.
+  ($l (cdr (assq 'plain-text t--toc-entry-translate-alist))
+      't-plain-text))
+
+;;;; TOC assembly
+
+(ert-deftest t--get-info-toc-element ()
+  "Tests for `org-w3ctr--get-info-toc-element'."
+  ($l (t--get-info-toc-element '(:html-toc-element ul)) "ul")
+  ($l (t--get-info-toc-element '(:html-toc-element ol)) "ol")
+  ($e! (t--get-info-toc-element '(:html-toc-element dl)) 'org-w3ctr-error))
+
+(ert-deftest t--toc-alist-to-text ()
+  "Tests for `org-w3ctr--toc-alist-to-text'."
+  (let ((info '(:html-toc-element ul)))
+    ;; A flat list at the top level.
+    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 1)) info t)
+        "\n<ul class=\"toc\">\n<li>a</li>\n<li>b</li>\n</ul>\n")
+    ;; Entering a deeper level nests a list.
+    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 2)) info t)
+        ($c "\n<ul class=\"toc\">\n<li>a\n<ul class=\"toc\">\n<li>b"
+            "</li>\n</ul>\n</li>\n</ul>\n"))
+    ;; Leaving a level closes it before the entry.
+    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 2) ("c" . 1)) info t)
+        ($c "\n<ul class=\"toc\">\n<li>a\n<ul class=\"toc\">\n<li>b"
+            "</li>\n</ul>\n</li>\n<li>c</li>\n</ul>\n"))
+    ;; The two cases of Org commit 332695e85, where the scope semantics
+    ;; was fixed upstream.
+    ($l (t--toc-alist-to-text '(("1" . 1) ("1.1" . 2) ("2" . 1)) info t)
+        ($c "\n<ul class=\"toc\">\n<li>1\n<ul class=\"toc\">\n"
+            "<li>1.1</li>\n</ul>\n</li>\n<li>2</li>\n</ul>\n"))
+    ;; A first entry below the top level wraps in empty lists.
+    ($l (t--toc-alist-to-text '(("1" . 2) ("1.1" . 3) ("2" . 1)) info t)
+        ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n<li>1\n"
+            "<ul class=\"toc\">\n<li>1.1</li>\n</ul>\n</li>\n</ul>\n"
+            "</li>\n<li>2</li>\n</ul>\n"))
+    ;; Without top, the shallowest entry's level sets the base depth.
+    ($l (t--toc-alist-to-text '(("a" . 3)) info)
+        "\n<ul class=\"toc\">\n<li>a</li>\n</ul>\n")
+    ;; A later entry shallower than the first stays balanced.
+    ($l (t--toc-alist-to-text '(("Deep" . 3) ("Shallow" . 2)) info)
+        ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
+            "<li>Deep</li>\n</ul>\n</li>\n<li>Shallow</li>\n</ul>\n"))))
+
+(ert-deftest t--build-toc ()
+  "Tests for `org-w3ctr--build-toc'."
+  (cl-letf (((symbol-function 'org-export-collect-headlines)
+             (lambda (_i _d &optional _s) '(h1 h2)))
+            ((symbol-function 'org-export-get-relative-level)
+             (lambda (h _i) (if (eq h 'h1) 1 2))))
+    ($l (t--build-toc 2 (list :html-toc-element 'ul
+                              :html-toc-headline-format-function
+                              (lambda (h _i) (symbol-name h))))
+        ($c "\n<ul class=\"toc\">\n<li>h1\n<ul class=\"toc\">\n<li>h2"
+            "</li>\n</ul>\n</li>\n</ul>\n")))
+  ;; No headline in range, no table.
+  (cl-letf (((symbol-function 'org-export-collect-headlines)
+             (lambda (_i _d &optional _s) nil)))
+    ($n (t--build-toc 2 (list :html-toc-element 'ul))))
+  ;; A formatter is required only when there are entries.
+  (cl-letf (((symbol-function 'org-export-collect-headlines)
+             (lambda (_i _d &optional _s) '(h1)))
+            ((symbol-function 'org-export-get-relative-level)
+             (lambda (_h _i) 1)))
+    ($e!l (t--build-toc 2 (list :html-toc-element 'ul))
+          '(org-w3ctr-error "Invalid :html-toc-headline-format-function: nil"))
+    ($l (t--build-toc 2 (list :html-toc-element 'ul
+                              :html-toc-headline-format-function
+                              (lambda (h _i) (format "HOOK %s" h))))
+        "\n<ul class=\"toc\">\n<li>HOOK h1</li>\n</ul>\n"))
+  ;; SCOPE also shifts the nesting start: a scoped table begins one
+  ;; level below its first entry, a full one at level zero.
+  (cl-letf (((symbol-function 'org-export-collect-headlines)
+             (lambda (_i _d &optional _s) '(h1)))
+            ((symbol-function 'org-export-get-relative-level)
+             (lambda (_h _i) 2)))
+    (let ((info (list :html-toc-element 'ul
+                      :html-toc-headline-format-function
+                      (lambda (h _i) (symbol-name h)))))
+      ($l (t--build-toc 2 info)
+          ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
+              "<li>h1</li>\n</ul>\n</li>\n</ul>\n"))
+      ($l (t--build-toc 2 info 'scope-el)
+          "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n"))
+    ;; Invalid hook or non-string entry result signals org-w3ctr-error.
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function "bad"))
+         'org-w3ctr-error)
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function
+                               (lambda (_h _i) nil)))
+         'org-w3ctr-error)
+    ($e! (t--build-toc 2 (list :html-toc-element 'ul
+                               :html-toc-headline-format-function
+                               (lambda (_h _i) 42)))
+         'org-w3ctr-error)))
+
+(ert-deftest t--build-toc-restores-channel-slots ()
+  "`org-w3ctr--build-toc' restores the swapped channel slots."
+  (with-temp-buffer
+    (insert "* One\n")
+    (org-mode)
+    (let* ((env (org-export-get-environment 'w3ctr))
+           (tree (org-element-parse-buffer))
+           (backend (org-export-get-backend 'w3ctr))
+           (alist (org-export-get-all-transcoders 'w3ctr))
+           (make-info
+            (lambda ()
+              (org-combine-plists
+               env
+               (list :parse-tree tree
+                     :back-end backend
+                     :translate-alist alist
+                     :exported-data (make-hash-table :test 'eq)
+                     :internal-references nil)))))
+      ;; Normal return: the three slots come back unchanged.
+      (let* ((info (funcall make-info))
+             (hash (plist-get info :exported-data)))
+        (t--build-toc 1 info)
+        ($q (plist-get info :back-end) backend)
+        ($q (plist-get info :translate-alist) alist)
+        ($q (plist-get info :exported-data) hash))
+      ;; A signal mid-loop still restores them.
+      (let* ((info (funcall make-info))
+             (hash (plist-get info :exported-data)))
+        (plist-put info :html-toc-headline-format-function
+                   (lambda (_h _i) (error "boom")))
+        ($e! (t--build-toc 1 info))
+        ($q (plist-get info :back-end) backend)
+        ($q (plist-get info :translate-alist) alist)
+        ($q (plist-get info :exported-data) hash)))))
+
+(ert-deftest t--build-toc-keeps-oinfo-pid ()
+  "`org-w3ctr--build-toc' keeps INFO's identity, so OINFO pids stay put.
+
+A title rendered for the TOC reads cached keys through the same INFO
+plist, so the cache hits and the oclosure's pid does not flip."
+  (skip-unless t--oinfo-cache-p)
+  (with-temp-buffer
+    (insert "* One\n")
+    (org-mode)
+    (let* ((info (org-combine-plists
+                  (org-export-get-environment 'w3ctr)
+                  (list :parse-tree (org-element-parse-buffer)
+                        :back-end (org-export-get-backend 'w3ctr)
+                        :translate-alist (org-export-get-all-transcoders 'w3ctr)
+                        :exported-data (make-hash-table :test 'eq)
+                        :internal-references nil)))
+           (o (t--oinfo-oget :with-smart-quotes)))
+      (t--pget info :with-smart-quotes)
+      ($q (t--oinfo--pid o) info)
+      (t--build-toc 1 info)
+      ($q (t--oinfo--pid o) info))))
+
+(ert-deftest t--build-table-of-contents ()
+  "Tests for `org-w3ctr--build-table-of-contents'."
+  (let (seen)
+    (cl-letf (((symbol-function 't--build-toc)
+               (lambda (d _i &optional _s) (setq seen d) "TOC")))
+      ;; The depth comes from :with-toc; t passes nil (unlimited).
+      ($l (t--build-table-of-contents
+           '( :with-toc 2 :html-toplevel-hlevel 3
+              :html-toc-title "Table of Contents"))
+          "<nav id=\"toc\">\n<h3>Table of Contents</h3>TOC</nav>\n")
+      ($l seen 2)
+      ($l (t--build-table-of-contents
+           '(:with-toc t :html-toplevel-hlevel 2 :html-toc-title "TOC"))
+          "<nav id=\"toc\">\n<h2>TOC</h2>TOC</nav>\n")
+      ($n seen)
+      ;; Invalid :html-toplevel-hlevel signals org-w3ctr-error.
+      ($e! (t--build-table-of-contents
+            '(:with-toc 2 :html-toplevel-hlevel 1))
+           'org-w3ctr-error)))
+  ;; A missing title falls back to `org-w3ctr-toc-title'.
+  (cl-letf (((symbol-function 't--build-toc)
+             (lambda (_d _i &optional _s) "TOC")))
+    ($l (t--build-table-of-contents '(:with-toc 2 :html-toplevel-hlevel 3))
+        "<nav id=\"toc\">\n<h3>Table of Contents</h3>TOC</nav>\n"))
+  ;; No entries, no block.
+  (cl-letf (((symbol-function 't--build-toc) (lambda (_d _i &optional _s) nil)))
+    ($n (t--build-table-of-contents
+         '( :with-toc 2 :html-toplevel-hlevel 3
+            :html-toc-title "Table of Contents"))))
+  ;; A nil :with-toc means no table at all: the builder is not even
+  ;; asked (its nil depth means "unlimited" instead).
+  (cl-letf (((symbol-function 't--build-toc)
+             (lambda (_d _i &optional _s) "TOC")))
+    ($n (t--build-table-of-contents
+         '( :with-toc nil :html-toplevel-hlevel 3
+            :html-toc-title "Table of Contents")))))
+
+(ert-deftest t--list-of-elements ()
+  "Tests for `org-w3ctr--list-of-elements'."
+  (cl-letf (((symbol-function 'org-export-get-caption)
+             (lambda (_e &optional _s) "CAP"))
+            ((symbol-function 'org-export-data) (lambda (c _i) c))
+            ((symbol-function 't--element-id)
+             (lambda (_e _i &optional _n) "id")))
+    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
+        "<ul class=\"index\">\n<li><a href=\"#id\">CAP</a></li>\n</ul>"))
+  ;; Without a label the entry is plain text.
+  (cl-letf (((symbol-function 'org-export-get-caption)
+             (lambda (_e &optional _s) "CAP"))
+            ((symbol-function 'org-export-data) (lambda (c _i) c))
+            ((symbol-function 't--element-id)
+             (lambda (_e _i &optional _n) nil)))
+    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
+        "<ul class=\"index\">\n<li>CAP</li>\n</ul>"))
+  ;; The short caption wins over the full one.
+  (cl-letf (((symbol-function 'org-export-get-caption)
+             (lambda (_e &optional short) (if short "SHORT" "FULL")))
+            ((symbol-function 'org-export-data) (lambda (c _i) c))
+            ((symbol-function 't--element-id)
+             (lambda (_e _i &optional _n) nil)))
+    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
+        "<ul class=\"index\">\n<li>SHORT</li>\n</ul>"))
+  ;; Without a short caption, the full one is used.
+  (cl-letf (((symbol-function 'org-export-get-caption)
+             (lambda (_e &optional short) (unless short "FULL")))
+            ((symbol-function 'org-export-data) (lambda (c _i) c))
+            ((symbol-function 't--element-id)
+             (lambda (_e _i &optional _n) nil)))
+    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
+        "<ul class=\"index\">\n<li>FULL</li>\n</ul>"))
+  ;; No entries, no list.
+  ($n (t--list-of-elements (lambda (_i) nil) nil))
+  ;; End-to-end: a table with an explicit id attribute is linked in
+  ;; #+TOC: tables, matching the id on <table>.
+  (let ((out (org-export-string-as
+              "#+TOC: tables\n\n#+caption: My Table\n#+attr__: (id tbl1)\n| a |"
+              'w3ctr t)))
+    ($s (string-match-p "<li><a href=\"#tbl1\">My Table</a></li>" out))
+    ($s (string-match-p "<table id=\"tbl1\">" out))))
+
+(ert-deftest t--list-of-elements-fragment-links ()
+  "Encode fragments in heading self-links, the TOC and both block indexes."
+  (let* ((org-export-use-babel nil)
+         (doc (concat "#+OPTIONS: toc:nil num:nil\n"
+                      "#+TOC: headlines\n#+TOC: tables\n#+TOC: listings\n"
+                      "* Heading\n:PROPERTIES:\n:CUSTOM_ID: h%41\u00e9\n:END:\n"
+                      "#+caption: Table\n#+attr_html: :id t%41\u00e9\n| a |\n\n"
+                      "#+caption: Listing\n#+attr_html: :id s%41\u00e9\n"
+                      "#+begin_src text\na\n#+end_src\n\n"
+                      "#+caption: Anonymous\n#+begin_src text\nb\n#+end_src\n"))
+         (opts '(:html-fontify-method nil :html-self-link-headlines t))
+         (out (org-export-string-as doc 'w3ctr t opts)))
+    (dolist (markup '("id=\"h%41\u00e9\"" "id=\"t%41\u00e9\"" "id=\"s%41\u00e9\""
+                      "<a class=\"self-link\" href=\"#h%2541%C3%A9\""
+                      "<li><a href=\"#h%2541%C3%A9\">Heading</a></li>"
+                      "<li><a href=\"#t%2541%C3%A9\">Table</a></li>"
+                      "<li><a href=\"#s%2541%C3%A9\">Listing</a></li>"
+                      "<li>Anonymous</li>"))
+      ($s (string-search markup out)))))
+
+(ert-deftest t--list-of-elements-math ()
+  "Index links flatten reference text and leave equation ids in the caption."
+  (let ((doc (concat "#+TOC: tables\n#+TOC: listings\n"
+                     "#+NAME: tbl\n#+CAPTION: Ref \\eqref{x}\n| a |\n\n"
+                     "#+NAME: src\n#+CAPTION: Eq \\(x\\)\n"
+                     "#+begin_src text\na\n#+end_src")))
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 (vconcat
+                  (mapcar (lambda (entry)
+                            (if (eq t (plist-get entry :reference))
+                                "<a href=\"#mjx-eqn:x\">(1)</a>"
+                              "<math id=\"mjx-eqn:x\">x</math>"))
+                          entries)))))
+      (let ((html (org-export-string-as doc 'w3ctr nil '(:with-latex mathml-by-mathjax))))
+        ($s (string-search "<a href=\"#tbl\">Ref (1)</a>" html))
+        ($s (string-search "<a href=\"#src\">Eq <math>x</math></a>" html))
+        ($s (string-search "<caption>Ref <a href=\"#mjx-eqn:x\">(1)</a></caption>" html))
+        ($s (string-search "<math id=\"mjx-eqn:x\">x</math>" html))))))
+
+(ert-deftest t--list-of-listings ()
+  "Tests for `org-w3ctr--list-of-listings'."
+  (let (seen)
+    (cl-letf (((symbol-function 't--list-of-elements)
+               (lambda (fn _i) (setq seen fn) "X")))
+      ($l (t--list-of-listings nil) "X")
+      ($q seen #'org-export-collect-listings))))
+
+(ert-deftest t--list-of-tables ()
+  "Tests for `org-w3ctr--list-of-tables'."
+  (let (seen)
+    (cl-letf (((symbol-function 't--list-of-elements)
+               (lambda (fn _i) (setq seen fn) "X")))
+      ($l (t--list-of-tables nil) "X")
+      ($q seen #'org-export-collect-tables))))
+
+(ert-deftest t--keyword-toc ()
+  "Tests for `org-w3ctr--keyword-toc'."
+  (cl-letf (((symbol-function 't--list-of-tables) (lambda (_i) "TABLES"))
+            ((symbol-function 't--list-of-listings) (lambda (_i) "LISTINGS"))
+            ((symbol-function 't--build-toc)
+             (lambda (d _i &optional s) (format "TOC %S %S" d s))))
+    ($l (t--keyword-toc nil "tables" nil) "TABLES")
+    ($l (t--keyword-toc nil "listings" nil) "LISTINGS")
+    ($l (t--keyword-toc nil "headlines" nil) "TOC nil nil")
+    ($l (t--keyword-toc nil "headlines 3" nil) "TOC 3 nil")
+    ;; Case is not significant for the list kinds or "headlines".
+    ($l (t--keyword-toc nil "Tables" nil) "TABLES")
+    ($l (t--keyword-toc nil "HEADLINES 2" nil) "TOC 2 nil")
+    ;; :target resolves the link; local scopes to KEYWORD.
+    (cl-letf (((symbol-function 'org-export-resolve-link)
+               (lambda (l _i) (format "RESOLVED %s" l))))
+      ($l (t--keyword-toc 'kw "headlines 2 :target \"file:foo.org\"" nil)
+          "TOC 2 \"RESOLVED file:foo.org\"")
+      ($l (t--keyword-toc 'kw "headlines :target file:foo.org" nil)
+          "TOC nil \"RESOLVED file:foo.org\"")
+      ($l (t--keyword-toc 'kw "headlines local" nil) "TOC nil kw")
+      ;; The depth is the number right after "headlines", not any
+      ;; number in the value (a :target path may carry some).
+      ($l (t--keyword-toc nil "headlines :target \"report-2.org\"" nil)
+          "TOC nil \"RESOLVED report-2.org\"")
+      ;; A :target takes precedence over local.
+      ($l (t--keyword-toc 'kw "headlines local :target \"x\"" nil)
+          "TOC nil \"RESOLVED x\""))
+    ;; No match (including prefix-only "headlinesfoo"), no output.
+    ($n (t--keyword-toc nil "headlinesfoo" nil))
+    ($n (t--keyword-toc nil "nothing" nil))))
+
+;;;; Export Block
+
+(ert-deftest t--sexp2html-tag ()
+  "Tests for `org-w3ctr--sexp2html-tag'."
+  ($l (t--sexp2html-tag 'div) "div")
+  ($l (t--sexp2html-tag 'DIV) "div")
+  ($l (t--sexp2html-tag 'H2) "h2")
+  ($l (t--sexp2html-tag 'my-card) "my-card")
+  ($e!l (t--sexp2html-tag :div)
+        '(org-w3ctr-error "Invalid S-expression tag: :div"))
+  (dolist (tag (list '1abc 'My\ Tag 'x/y 'x>y 'p=1 'a&b (intern "a\x01b")))
+    ($e! (t--sexp2html-tag tag) 'org-w3ctr-error))
+  ($e!l (t--sexp2html-tag nil)
+        '(org-w3ctr-error "Invalid S-expression tag: nil"))
+  ($e! (t--sexp2html-tag 1.5) 'org-w3ctr-error)
+  ($e! (t--sexp2html-tag "div") 'org-w3ctr-error))
+
+(ert-deftest t--sexp2html-attrs ()
+  "Tests for `org-w3ctr--sexp2html-attrs'."
+  ($n (t--sexp2html-attrs nil))
+  ($n (t--sexp2html-attrs t))
+  ($l (t--sexp2html-attrs '((id x))) '(("id" . "x")))
+  ($l (t--sexp2html-attrs '(open)) '(("open" . t)))
+  ;; anything but nil, t, or a proper list signals, message pinned on
+  ;; the first
+  ($e!l (t--sexp2html-attrs "text")
+        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
+  ($e! (t--sexp2html-attrs 5) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs [1 2]) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs '(a . b)) 'org-w3ctr-error)
+  ($e! (t--sexp2html-attrs '((a . b))) 'org-w3ctr-error))
+
+(ert-deftest t--link-element-problem ()
+  "Tests for `org-w3ctr--link-element-problem'."
+  (dolist (tag '("a" "button" "details" "embed" "iframe" "input" "label"
+                 "select" "textarea"))
+    ($l (t--link-element-problem tag nil) (format "<%s>" tag)))
+  (dolist (tag '("audio" "video" "img"))
+    ($n (t--link-element-problem tag '(("controls"))))
+    ($l (t--link-element-problem tag '(("controls" . t)))
+        (format "<%s> with controls" tag)))
+  ($l (t--link-element-problem "img" '(("usemap" . "#map"))) "<img> with usemap")
+  ($l (t--link-element-problem "input" '(("type" . t))) "<input>")
+  ($n (t--link-element-problem "input" '(("type" . "HIDDEN"))))
+  (dolist (value '(t "" "0" "-1"))
+    ($l (t--link-element-problem "span" (list (cons "tabindex" value)))
+        "<span> with tabindex")))
+
+(ert-deftest t--inline-data-element-p ()
+  "Tests for `org-w3ctr--inline-data-element-p'."
+  (let ((root '(snippet)))
+    (dolist (tag '("a" "code" "em" "img" "math" "span" "svg" "x-note"))
+      ($s (t--inline-data-element-p tag nil root)))
+    (dolist (tag '("div" "h1" "li" "nav" "p" "pre" "table" "annotation-xml"))
+      ($n (t--inline-data-element-p tag nil root)))
+    (dolist (rel '(nil t "" "  " "icon" "next stylesheet"))
+      ($n (t--inline-data-element-p "link" (list (cons "rel" rel)) root)))
+    ($s (t--inline-data-element-p "link" '(("rel" . "Preload\tSTYLESHEET")) root))
+    ($s (t--inline-data-element-p "area" nil '("i" "map" snippet)))
+    ($n (t--inline-data-element-p "area" nil '("i" snippet)))
+    ($n (t--inline-data-element-p "track" nil '("picture" snippet)))
+    ($s (t--inline-data-element-p "option" nil '("div" "optgroup" "select" snippet)))
+    ($n (t--inline-data-element-p "optgroup" nil '("optgroup" "select" snippet)))
+    ($s (t--inline-data-element-p "legend" nil '("optgroup" "select" snippet)))
+    ($n (t--inline-data-element-p "selectedcontent" nil '("button" snippet)))))
+
+(ert-deftest t--sexp2html ()
+  "Tests for `org-w3ctr--sexp2html'."
+  ($l (t--sexp2html nil) "")
+  ;; Basic tag with no attributes
+  ($l (t--sexp2html '(p () "123")) "<p>123</p>")
+  ($l (t--sexp2html '(p t "123")) "<p>123</p>")
+  ;; Tag with attributes
+  ($l (t--sexp2html '(a ((href "https://example.com")) "link"))
+      "<a href=\"https://example.com\">link</a>")
+  ($l (t--sexp2html '(img ((src "../" "1.jpg") (alt "../1.jpg"))))
+      "<img src=\"../1.jpg\" alt=\"../1.jpg\">")
+  ;; Nested tags
+  ($l (t--sexp2html '(div () (p () "Hello") (p () "World")))
+      "<div><p>Hello</p><p>World</p></div>")
+  ;; Symbol as tag name
+  ($l (t--sexp2html '(my-tag () "content")) "<my-tag>content</my-tag>")
+  (dolist (tag '(area base br col embed hr img input
+                      link meta param source track wbr))
+    ($l (t--sexp2html (list tag nil)) (format "<%s>" tag)))
+  ($l (t--sexp2html '(BR)) "<br>")
+  (dolist (child '(nil "x" (nil)))
+    ($e!l (t--sexp2html (list 'BR nil child))
+          (list 'org-w3ctr-error
+                (format "Void element <br> cannot have children: %S"
+                        (list child)))))
+  ;; Symbol and number as content
+  ($l (t--sexp2html 'foo) "foo")
+  ($l (t--sexp2html '(p () a<b)) "<p>a&lt;b</p>")
+  ($l (t--sexp2html '(span () 42)) "<span>42</span>")
+  ;; Mixed content (text and elements)
+  ($l (t--sexp2html '(div () "Text " (span () "inside") " more text"))
+      "<div>Text <span>inside</span> more text</div>")
+  ($l (t--sexp2html '(p nil "A" nil "B")) "<p>AB</p>")
+  (dolist (data '([1 2] (p nil "A" [1 2] "B")))
+    ($e!l (t--sexp2html data)
+          '(org-w3ctr-error "Unsupported S-expression node: [1 2]")))
+  ;; Always downcase
+  ($l (t--sexp2html '(DIV () "123")) "<div>123</div>")
+  ;; Allow bare tags
+  ($l (t--sexp2html '(p)) "<p></p>")
+  ($l (t--sexp2html '(hr)) "<hr>")
+  ;; Escape
+  ($l (t--sexp2html '(p () "123<456>")) "<p>123&lt;456&gt;</p>")
+  ($l (t--sexp2html '(p () (b () "a&b"))) "<p><b>a&amp;b</b></p>")
+  ;; Tag and attribute validation errors propagate through the renderer.
+  ($e!l (t--sexp2html '(nil))
+        '(org-w3ctr-error "Invalid S-expression tag: nil"))
+  ($e!l (t--sexp2html '(p "text"))
+        '(org-w3ctr-error "Invalid S-expression attribute list: \"text\""))
+  ;; Improper outer forms must signal `org-w3ctr-error', not crash or
+  ;; iterate over string characters.
+  ($e!l (t--sexp2html '(p . "hi"))
+        '(org-w3ctr-error "Invalid S-expression form: (p . \"hi\")"))
+  ($e!l (t--sexp2html '(p () . "hi"))
+        '(org-w3ctr-error "Invalid S-expression form: (p nil . \"hi\")"))
+  ($e! (t--sexp2html '(p () "a" . "b")) 'org-w3ctr-error))
+
+(ert-deftest t--sexp2html-inline-data ()
+  "Reject non-phrasing HTML throughout a snippet, before publishing IDs."
+  (dolist (form '("(DIV)" "(p)" "(section)" "(h2)" "(details)" "(ul)"
+                  "(hr)" "(table)" "(style)" "(unknown)" "(font-face)"
+                  "(span nil (em nil (div)))" "(a nil (p))"
+                  "(x-badge nil (div))" "(span nil (template nil (p)) (div))"))
+    (let* ((doc (format "Intro.\nText @@d:%s@@ after." form))
+           (msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
+      (dolist (part '("@@d snippet at line 2" "phrasing" "#+D:" "LISP-DATA"))
+        ($s (string-search part msg)))))
+  (dolist (doc '("* Heading @@d:(div)@@\n"
+                 "#+CAPTION: Bad @@d:(div)@@\n|a|\n"
+                 "#+TOC: tables\n#+CAPTION[@@d:(div)@@]: Long\n|a|\n"
+                 "[[https://example.org][@@d:(div)@@]]"
+                 "@@D:(div)@@"))
+    (let ((msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
+      ($s (string-search "<div>" msg))))
+  (let ((info (list :back-end 'w3ctr))
+        (snippet (t-get-element "@@d:(i ((id free)) (p))@@" 'export-snippet)))
+    ($e! (t-export-snippet snippet nil info) 'org-w3ctr-error)
+    ($l (t--register-id 'other "free" info) "free"))
+  ;; Both block entry points still accept the same non-phrasing form.
+  (dolist (doc '("#+D: (div nil (p nil \"Text\"))\n"
+                 "#+begin_export lisp-data\n(div nil (p nil \"Text\"))\n#+end_export\n"))
+    ($s (string-search "<div><p>Text</p></div>"
+                       (org-export-string-as doc 'w3ctr t))))
+  ($s (string-search "<p>Text <x-badge><strong>OK</strong></x-badge> after.</p>"
+                     (org-export-string-as
+                      "Text @@d:(x-badge nil (STRONG nil \"OK\"))@@ after." 'w3ctr t))))
+
+(ert-deftest t--sexp2html-inline-data-children ()
+  "Allow specialized child elements only in the appropriate context."
+  (dolist (form '("(area)" "(source)" "(track)" "(rt)" "(rp)" "(option)"
+                  "(optgroup)" "(selectedcontent)" "(span nil (source))"
+                  "(meta ((itemprop nil)))" "(link ((rel canonical)))"
+                  "(link ((rel \"stylesheet canonical\")))"))
+    ($e! (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)
+         'org-w3ctr-error))
+  (dolist (form '("(picture nil (source) (img))" "(video nil (source) (track))"
+                  "(audio nil (track))" "(ruby nil \"x\" (rp) (rt nil \"y\"))"
+                  "(select nil (optgroup nil (option nil \"x\")))"
+                  "(select nil (button nil (selectedcontent)) (hr))"
+                  "(datalist nil (option))" "(map nil (span nil (area)))"
+                  "(link ((rel \"PRELOAD StyleSheet\")))" "(link ((itemprop x)))"
+                  "(meta ((ITEMPROP x)))" "(svg nil (path))" "(math nil (mi nil x))"
+                  "(template nil (section nil (p)))"))
+    ($s (string-search (concat "<" (symbol-name (car (read form))))
+                       (org-export-string-as (format "@@d:%s@@" form) 'w3ctr t)))))
+
+(ert-deftest t--sexp2html-ids ()
+  "Validate structured IDs and register each element across data entry points."
+  (let ((head "* Heading\n:PROPERTIES:\n:CUSTOM_ID: taken\n:END:\n")
+        (form "(span ((id first)) (b ((id taken)) \"X\"))"))
+    (dolist (template '("#+begin_export lisp-data\n%s\n#+end_export\n"
+                        "#+D: %s\n" "Text @@d:%s@@.\n"))
+      (dolist (attrs '("((id \"a b\"))" "((id \"\"))" "(id)"))
+        ($e! (org-export-string-as (format template (format "(i %s)" attrs))
+                                   'w3ctr t)
+             'org-w3ctr-error))
+      (let ((doc (format template form)))
+        (dolist (bad (list (concat doc "\n" head) (concat head "\n" doc)
+                           (concat doc "\n" doc)
+                           (format template "(span nil (i ((id x))) (b ((id x))))")))
+          (let ((err ($e! (org-export-string-as bad 'w3ctr t) 'org-w3ctr-error)))
+            ($s (string-search "Duplicate HTML id" (cadr err))))))
+      ($s (string-search "<i>X</i>"
+                         (org-export-string-as
+                          (format template "(i ((id nil)) \"X\")") 'w3ctr t))))
+    ;; Reading the same form twice creates fresh conses at the same positions.
+    (let ((info (list :parse-tree nil))
+          (source (org-element-create 'keyword (list :key "D" :value form))))
+      (dotimes (_ 2)
+        ($l (t-keyword source nil info)
+            "<span id=\"first\"><b id=\"taken\">X</b></span>"))
+      ;; A failed form must leave its other IDs available for a retry.
+      ($e! (t--sexp2html '(i ((id free)) (b ((id taken)))) 'other info)
+           'org-w3ctr-error)
+      ($l (t--register-id 'unrelated "free" info) "free")
+      (dolist (id '("first" "taken"))
+        ($e! (t--register-id 'other id info) 'org-w3ctr-error)))))
+
+(ert-deftest t--sexp2html-id-copies ()
+  "Keep IDs in the body while preserving markup in TOCs and caption lists."
+  (let ((doc (concat "#+OPTIONS: toc:nil num:nil\n#+TOC: headlines\n"
+                     "#+TOC: tables\n#+TOC: listings\n"
+                     "* Head @@d:(i ((id hpic)) \"H\")@@\n"
+                     ":PROPERTIES:\n:CUSTOM_ID: sec\n:END:\n"
+                     "#+name: tab\n#+caption: Table @@d:(i ((id tpic)) \"T\")@@\n| a |\n\n"
+                     "#+name: src\n#+caption[Short @@d:(b ((id only)) \"S\")@@]: Long\n"
+                     "#+begin_src text\nx\n#+end_src\n"
+                     "* Next\n:PROPERTIES:\n:CUSTOM_ID: next\n"
+                     ":ALT_TITLE: Alt @@d:(i ((id tpic)) \"A\")@@\n:END:\n"))
+        (org-export-use-babel nil))
+    (with-temp-buffer
+      (insert (org-export-string-as doc 'w3ctr t '(:html-fontify-method nil)))
+      (dolist (markup '("id=\"hpic\"" "id=\"tpic\"" "Head <i>H</i>"
+                        "Table <i>T</i>" "Short <b>S</b>" "Alt <i>A</i>"))
+        ($l (count-matches (regexp-quote markup) (point-min) (point-max)) 1))
+      ($n (string-search "id=\"only\"" (buffer-string))))))
+
+(ert-deftest t--sexp2html-toc-links ()
+  "Check only the structured markup used in a heading's TOC link."
+  (let* ((body "* See @@d:(span () (A ((href \"/\")) \"Home\"))@@\n")
+         (props ":PROPERTIES:\n:CUSTOM_ID: sec\n")
+         (doc (concat body props ":END:\n"))
+         (opts '(:with-toc nil :section-numbers nil)))
+    ($s (string-search "<a href=\"/\">Home</a>"
+                       (org-export-string-as doc 'w3ctr t opts)))
+    (dolist (source (list (concat "#+OPTIONS: toc:t\n" doc)
+                          (concat "#+TOC: headlines\n" doc)
+                          (concat "#+TOC: headlines\n* Visible\n" props
+                                  ":ALT_TITLE: @@d:(a)@@\n:END:\n")))
+      (let ((msg (cadr ($e! (org-export-string-as source 'w3ctr t opts)
+                            'org-w3ctr-error))))
+        ($s (string-search "@@d snippet" msg))
+        ($s (string-search "line 2" msg))
+        ($s (string-search "<a>" msg))
+        ($s (string-search "ALT_TITLE" msg))))
+    (let ((html (org-export-string-as
+                 (concat "#+TOC: headlines\n" body props
+                         ":ALT_TITLE: See Home\n:END:\n") 'w3ctr t opts)))
+      ($s (string-search "<a href=\"#sec\">See Home</a>" html))
+      ($s (string-search "<a href=\"/\">Home</a>" html)))
+    ;; A custom formatter may choose not to wrap the title in a link.
+    ($s (string-search
+         "<li>See <span><a href=\"/\">Home</a></span></li>"
+         (org-export-string-as
+          doc 'w3ctr t
+          (list :with-toc t :html-toc-headline-format-function
+                (lambda (h i) (org-export-data (org-element-property :title h) i))))))))
+
+(ert-deftest t--sexp2html-toc-link-context ()
+  "Omitted attributes, template contents and other exports stay independent."
+  (let* ((info (list :back-end t--toc-entry-backend))
+         (other (copy-sequence info))
+         (t--toc-link-context (cons info "ALT_TITLE")))
+    ($l (t--sexp2html '(span ((tabindex nil)) (img ((usemap nil)))
+                             (input ((type HiDdEn))) (video ((controls nil))))
+                      nil info)
+        "<span><img><input type=\"HiDdEn\"><video></video></span>")
+    ($l (t--sexp2html '(template nil (button)) nil info)
+        "<template><button></button></template>")
+    ($e! (t--sexp2html '(i nil (template nil (button)) (button)) nil info)
+         'org-w3ctr-error)
+    ($l (t--sexp2html '(button) nil other) "<button></button>")))
+
+(ert-deftest t--sexp2html-index-links ()
+  "Validate the chosen caption only when the index links to its block."
+  (let ((org-export-use-babel nil)
+        (opts '(:with-toc nil :html-fontify-method nil))
+        (button "@@d:(button () \"Go\")@@"))
+    (pcase-dolist (`(,request ,block)
+                   '(("#+TOC: tables\n" "| a |\n")
+                     ("#+TOC: listings\n" "#+begin_src text\nx\n#+end_src\n")))
+      (let ((caption (concat "#+CAPTION: " button "\n" block)))
+        (dolist (prefix '("#+NAME: test\n" "#+attr_html: :id test\n"))
+          (let ((msg (cadr ($e! (org-export-string-as
+                                 (concat request prefix caption) 'w3ctr t opts)
+                                'org-w3ctr-error))))
+            ($s (string-search "<button>" msg))
+            ($s (string-search "short caption" msg))))
+        (dolist (prefix '("" "#+NAME: test\n#+attr__: (id nil)\n"))
+          ($s (string-search
+               "<li><button>Go</button></li>"
+               (org-export-string-as (concat request prefix caption) 'w3ctr t opts))))
+        (let ((html (org-export-string-as
+                     (concat request "#+NAME: test\n#+CAPTION[Plain]: "
+                             button "\n" block) 'w3ctr t opts)))
+          ($s (string-search "<li><a href=\"#test\">Plain</a></li>" html))
+          ($s (string-search "<button>Go</button>" html)))
+        (let ((msg (cadr ($e! (org-export-string-as
+                               (concat request "#+NAME: test\n"
+                                       "#+CAPTION[@@d:(i ((TABINDEX -1)))@@]: Plain\n"
+                                       block) 'w3ctr t opts)
+                              'org-w3ctr-error))))
+          ($s (string-search "tabindex" msg)))))))
+
+(ert-deftest t--sexp2html-contract ()
+  "A form renders to a string or signals only `org-w3ctr-error'.
+Exhaustive over a small shape grammar: valid and invalid tags, every
+attribute-list shape, and both valid and invalid children.
+Anything else -- a leaked `wrong-type-argument', say
+-- fails the test."
+  (let ((tags '(t0 My\ Tag nil 1.5 "s"))
+        (attrs '(nil t ((id a)) ((id "a b") (class c))
+                     (open) [1] (a . b) ((a . b)) "s"))
+        (children '("" "a&b<c" 42 foo
+                    (nil ()) (t0 () (t0 ())) [1])))
+    (dolist (tag tags)
+      (dolist (a attrs)
+        (dolist (c children)
+          ($s (condition-case nil
+                  (stringp (t--sexp2html (list tag a c)))
+                (org-w3ctr-error t))))))))
+
+(ert-deftest t--eval-lisp ()
+  "Tests for `org-w3ctr--eval-lisp'."
+  (with-temp-buffer
+    (insert "\n#+begin_export emacs-lisp\nx\n#+end_export\n")
+    (org-mode)
+    (let ((el (t-parse1 'export-block))
+          (t-allow-eval t))
+      ;; TYPE `eval' reads, evals with lexical binding, and stringifies
+      ($l (t--eval-lisp el "(+ 1 2)" 'eval "CTX") "3")
+      ($l (t--eval-lisp el "'sym" 'eval "CTX") "sym")
+      ;; the eval result is inserted raw, never HTML-escaped
+      ($l (t--eval-lisp el "\"<b>a & b</b>\"" 'eval "CTX") "<b>a & b</b>")
+      ($l (t--eval-lisp
+           el "(let ((x 1)) (funcall (let ((x 2)) (lambda () x))))"
+           'eval "CTX")
+          "2")
+      ;; a result that is not a scalar is ""
+      ($l (t--eval-lisp el "nil" 'eval "CTX") "")
+      ($l (t--eval-lisp el "'(1 2)" 'eval "CTX") "")
+      ;; TYPE `sexp' renders through org-w3ctr--sexp2html
+      ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
+      ($l (t--eval-lisp el "nil" 'sexp "CTX") "")
+      ;; leading/trailing comments and whitespace around one form work;
+      ;; trailing forms or syntax errors fail loudly
+      ($l (t--eval-lisp el ";; note\n(+ 1 2)\n;; end\n" 'eval "CTX") "3")
+      ($l (t--eval-lisp el ";; note\n(br) ; end" 'sexp "CTX") "<br>")
+      ($e!l (t--eval-lisp el "(+ 1 2) (+ 3 4)" 'eval "CTX")
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
+      ($e!l (t--eval-lisp el "(+ 1 2) (broken" 'eval "CTX")
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
+      ($e!l (t--eval-lisp el "(br) )" 'sexp "CTX")
+            '(org-w3ctr-error
+              "CTX at line 2: Trailing content after Lisp form"))
+      ;; blank, form-feed-only, or comment-only VALUE yields "" unread
+      ($l (t--eval-lisp el "" 'eval "CTX") "")
+      ($l (t--eval-lisp el "   \f  " 'sexp "CTX") "")
+      ($l (t--eval-lisp el ";; commented out\n" 'sexp "CTX") "")
+      ($l (t--eval-lisp el ";; commented out\n" 'eval "CTX") "")
+      ;; errors carry CONTEXT and the line from ELEMENT
+      ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: End of file during parsing"))
+      ($e!l (t--eval-lisp el "(broken" 'sexp "CTX")
+            '(org-w3ctr-error "CTX at line 2: End of file during parsing"))
+      ;; an eval failure goes through error-message-string
+      ($e!l (t--eval-lisp el "(error \"boom\")" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: boom"))
+      ;; a well-formed nested org-w3ctr-error keeps its clean message;
+      ;; unusual payloads fall back to `error-message-string'
+      ($e!l (t--eval-lisp
+             el "(signal 'org-w3ctr-error (list \"inner\"))" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: inner"))
+      ($e!l (t--eval-lisp
+             el "(signal 'org-w3ctr-error nil)" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error"))
+      ($e!l (t--eval-lisp
+             el "(signal 'org-w3ctr-error '(\"a\" \"b\"))" 'eval "CTX")
+            '(org-w3ctr-error "CTX at line 2: ox-w3ctr-error: \"a\", \"b\""))
+      ($e!l (t--eval-lisp el "(123)" 'sexp "CTX")
+            '(org-w3ctr-error
+              "CTX at line 2: Invalid S-expression tag: 123"))
+      ;; A synthetic element has no source line.
+      ($e!l (t--eval-lisp '(export-block nil) "(broken" 'sexp "CTX")
+            '(org-w3ctr-error "CTX: End of file during parsing"))
+      ;; Evaluation restores buffer, point, and narrowing on both
+      ;; normal return and error so later lines stay intact.
+      (let ((orig (current-buffer))
+            (other (generate-new-buffer " *ox-w3ctr-eval-leak*")))
+        (unwind-protect
+            (progn
+              (goto-char (point-min))
+              ($l (t--eval-lisp
+                   el
+                   (format
+                    "(progn (narrow-to-region 1 2) (set-buffer %S) \"ok\")"
+                    (buffer-name other))
+                   'eval "CTX")
+                  "ok")
+              ($q (current-buffer) orig)
+              ($l (point) (point-min))
+              ($l (point-max) (1+ (buffer-size)))
+              ($e!l (t--eval-lisp
+                     el
+                     (format
+                      ($c "(progn (narrow-to-region 1 2) "
+                          "(set-buffer %S) (error \"boom\"))")
+                      (buffer-name other))
+                     'eval "CTX")
+                    '(org-w3ctr-error "CTX at line 2: boom"))
+              ($q (current-buffer) orig)
+              ($l (point) (point-min))
+              ($l (point-max) (1+ (buffer-size))))
+          (kill-buffer other)))
+      ;; an unknown TYPE signals directly even when VALUE is blank
+      ($e!l (t--eval-lisp el "" 'foo "CTX")
+            '(org-w3ctr-error "Unknown Lisp handling type: foo")))))
+
+(ert-deftest t--eval-lisp-eval-gate ()
+  "Evaluation is off by default and behind `org-w3ctr-allow-eval'."
+  ($n t-allow-eval)
+  ($s (risky-local-variable-p 't-allow-eval))
+  (let ((ran nil))
+    (cl-letf (((symbol-function 'eval-probe)
+               (lambda () (setq ran t) "")))
+      (let* ((doc "#+begin_export emacs-lisp\n(eval-probe)\n#+end_export")
+             (tail ($c " at line 1: Lisp evaluation is disabled; "
+                       "set `org-w3ctr-allow-eval' to enable it"))
+             (cases (list (cons "#+E: (eval-probe)" "#+E keyword")
+                          (cons "x @@e:(eval-probe)@@" "@@e snippet")
+                          (cons doc "EMACS-LISP block"))))
+        ;; The three entry points all signal with the option name and
+        ;; line context, and none runs the code.
+        (pcase-dolist (`(,org . ,ctx) cases)
+          ($e!l (org-export-string-as org 'w3ctr t)
+                (list 'org-w3ctr-error ($c ctx tail))))
+        ($n ran)
+        ;; With the option on, each document exports and runs the probe.
+        (let ((t-allow-eval t))
+          (pcase-dolist (`(,org . ,_ctx) cases)
+            (setq ran nil)
+            (org-export-string-as org 'w3ctr t)
+            ($s ran)))))
+    ;; `sexp' values are data, not code, and are not gated; blank `eval'
+    ;; values return "" before the gate, and non-blank ones fail at the
+    ;; gate before `read'.
+    (with-temp-buffer
+      (insert "\n#+begin_export lisp-data\n(br)\n#+end_export")
+      (org-mode)
+      (let ((el (t-parse1 'export-block)))
+        ($l (t--eval-lisp el "(br)" 'sexp "CTX") "<br>")
+        ($l (t--eval-lisp el "   " 'eval "CTX") "")
+        ($l (t--eval-lisp el ";; TODO\n" 'eval "CTX") "")
+        ($l (t--eval-lisp el "\f" 'eval "CTX") "")
+        ($e!l (t--eval-lisp el "(broken" 'eval "CTX")
+              (list 'org-w3ctr-error
+                    ($c "CTX at line 2: Lisp evaluation is disabled; "
+                        "set `org-w3ctr-allow-eval' to enable it")))))))
+
+(ert-deftest t-export-block ()
+  "Tests for `org-w3ctr-export-block'."
+  (let ((t-allow-eval t))
+    (t-check-element-values
+     #'t-export-block
+     `(;; HTML
+       ("#+begin_export html\nanythinghere\n#+end_export" "anythinghere\n")
+       ("#+begin_export html\n#+end_export" "")
+       ("#+begin_export html\n\n#+end_export" "\n")
+       ;; An unclosed block is parsed as a paragraph.
+       ("#+begin_export html\nunclosed")
+       ;; The value is used as written: list indentation is kept (stripping
+       ;; it would change a JS template literal or a multi-line Lisp string).
+       ("- item\n  #+begin_export html\n  <p>x</p>\n  #+end_export"
+        "  <p>x</p>\n")
+       ;; CSS
+       ("#+begin_export css\np {color: red;}\n#+end_export"
+        "<style>\np {color: red;}\n</style>")
+       ("#+begin_export css\n#+end_export" "<style></style>")
+       ("#+begin_export css\n\n#+end_export" "<style>\n\n</style>")
+       ("#+begin_export CSS\n.test {margin: auto;}\n#+end_export"
+        "<style>\n.test {margin: auto;}\n</style>")
+       ;; JS
+       ("#+begin_export js\nlet f = x => x + 1;\n#+end_export"
+        "<script>\nlet f = x => x + 1;\n</script>")
+       ("#+begin_export js\n#+end_export" "<script></script>")
+       ("#+begin_export js\n\n#+end_export" "<script>\n\n</script>")
+       ("#+begin_export javascript\nlet f = x => x + 1;\n#+end_export"
+        "<script>\nlet f = x => x + 1;\n</script>")
+       ;; Elisp
+       ("#+begin_export emacs-lisp\n(+ 1 2)\n#+end_export" "3")
+       ("#+begin_export emacs-lisp\n#+end_export" "")
+       ("#+begin_export elisp\n(+ 1 2)\n#+end_export" "3")
+       ;; Lisp data
+       ("#+begin_export lisp-data\n (p() \"123\")\n#+end_export"
+        "<p>123</p>")
+       ("#+begin_export lisp-data\n#+end_export" "")
+       ("#+BEGIN_EXPORT lisp-data\n (br)\n#+END_EXPORT" "<br>")
+       ;; Unsupported type
+       ("#+begin_export wtf\n no exported\n#+end_export" "")
+       ("#+begin_export\n not exported\n#+end_export" "")
+       ;; Attributes, names, and captions are ignored
+       (,($c "#+name: x\n#+attr__: [c]\n#+caption: Cap\n"
+             "#+begin_export css\np{}\n#+end_export")
+        "<style>\np{}\n</style>"))
+     t)
+    ;; A synthetic element with nil `:value' falls back to "".
+    ($l (t-export-block '(export-block (:type "HTML")) nil nil) "")
+    ;; A synthetic element must carry the parser-upcased `:type'; a
+    ;; lowercase one is not matched (the parser upcases in real documents).
+    ($l (t-export-block '(export-block (:type "html" :value "raw")) nil nil) "")
+    ;; Error context labels for EMACS-LISP/ELISP and LISP-DATA blocks.
+    ($e!l (org-export-string-as
+           "#+begin_export emacs-lisp\n(broken\n#+end_export\n" 'w3ctr t)
+          (list 'org-w3ctr-error
+                ($c "EMACS-LISP block at line 1: "
+                    "End of file during parsing")))
+    ($e!l (org-export-string-as
+           "#+begin_export elisp\n(broken\n#+end_export\n" 'w3ctr t)
+          (list 'org-w3ctr-error
+                ($c "EMACS-LISP block at line 1: "
+                    "End of file during parsing")))
+    ($e!l (org-export-string-as
+           ($c "#+name: example\n#+caption: Caption\n"
+               "#+begin_export lisp-data\n(broken\n"
+               "#+end_export\n") 'w3ctr t)
+          (list 'org-w3ctr-error
+                ($c "LISP-DATA block at line 3: "
+                    "End of file during parsing")))))
+
+;;;; Export Snippet
+
+(ert-deftest t-export-snippet ()
+  "Tests for `org-w3ctr-export-snippet'."
+  (let ((t-allow-eval t))
+    (t-check-element-values
+     #'t-export-snippet
+     '(("@@h:<span>123</span>@@" "<span>123</span>")
+       ("@@h:@@" "")
+       ("@@html:<span>123</span>@@" "<span>123</span>")
+       ("@@html:@@" "")
+       ("@@e:@@" "")
+       ("@@e:(+ 1 2)@@" "3")
+       ("@@e:'(1 2 3)@@" "")
+       ("@@d:@@" "")
+       ;; Missing closing @@: not parsed as an export snippet.
+       ("@@d:(span() \"nothing\")")
+       ("@@d:(wbr)@@" "<wbr>")
+       ;; the backend name is case-insensitive
+       ("@@H:<span>123</span>@@" "<span>123</span>")
+       ("@@HTML:<span>123</span>@@" "<span>123</span>")
+       ("@@E:(+ 1 2)@@" "3")
+       ("@@D:(wbr)@@" "<wbr>")
+       ;; Otherwise
+       ("@@wtf::hello@@" ""))
+     t)
+    (let ((html (org-export-string-as
+                 "A@@d:(em nil \"x & y\")@@, @@e:(+ 1 2)@@." 'w3ctr t)))
+      ($s (string-search "<p>A<em>x &amp; y</em>, 3.</p>" html)))
+    ;; A synthetic snippet with nil/non-string `:back-end' or nil `:value'
+    ;; falls back to "".
+    ($l (t-export-snippet '(export-snippet (:value "x")) nil nil) "")
+    ($l (t-export-snippet '(export-snippet (:back-end html :value "x")) nil nil)
+        "")
+    ($l (t-export-snippet '(export-snippet (:back-end "h")) nil nil) "")
+    ;; Title snippets have positions relative to the title text.
+    (dolist (backend '("e" "d"))
+      ($e!l (org-export-string-as
+             (format "\n\n\n\n#+TITLE: T @@%s:(broken@@\n\nBody." backend)
+             'w3ctr)
+            (list 'org-w3ctr-error
+                  (format "@@%s snippet: End of file during parsing"
+                          backend))))
+    ;; Body snippets report their source line.
+    ($e!l (org-export-string-as "@@e:(broken@@" 'w3ctr t)
+          (list 'org-w3ctr-error
+                "@@e snippet at line 1: End of file during parsing"))
+    ($e!l (org-export-string-as "text\n@@d:(broken@@" 'w3ctr t)
+          (list 'org-w3ctr-error
+                "@@d snippet at line 2: End of file during parsing"))))
+
+;;;; Fixed Width
+
+(ert-deftest t-fixed-width ()
+  "Tests for `org-w3ctr-fixed-width'."
+  (t-check-element-values
+   #'t-fixed-width
+   '(;; A colon without a following space or newline is a paragraph.
+     (":1")
+     (":" "<pre></pre>")
+     (":           " "<pre>          </pre>")
+     ;; HTML consumes the first newline after <pre>, leaving three.
+     (":\n:\n:\n:\n" "<pre>\n\n\n\n</pre>")
+     (":  \n:" "<pre> \n</pre>")
+     (": 1\n" "<pre>\n1\n</pre>")
+     (": 1\n: 2\n" "<pre>\n1\n2\n</pre>")
+     ;; leading spaces after the `: ' marker are content
+     (":  1\n:  2\n:   3\n" "<pre>\n 1\n 2\n  3\n</pre>")
+     (": 1\n: \n" "<pre>\n1\n\n</pre>")
+     ("#+name: t\n#+attr__: [test]\n: 1\n : 2\n: 3"
+      "<pre id=\"t\" class=\"test\">\n1\n2\n3\n</pre>")
+     ;; `:attr_html' goes through the same attribute builder
+     ("#+attr_html: :class foo\n: 1" "<pre class=\"foo\">\n1\n</pre>")
+     ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
+     ;; (quotes stay raw)
+     (": <b>a & \"b\"</b>"
+      "<pre>\n&lt;b&gt;a &amp; \"b\"&lt;/b&gt;\n</pre>")
+     ;; a caption is dropped: fixed-width has no W3C caption home
+     ("#+caption: Cap\n: 1" "<pre>\n1\n</pre>")
+     ;; a blank value keeps its spaces, id attached
+     ("#+name: t\n:  " "<pre id=\"t\"> </pre>"))
+   t)
+  ;; A named block gets its name as id, matching a link to it.
+  (let ((out (org-export-string-as "[[t][go]]\n\n#+name: t\n: 1" 'w3ctr t)))
+    ($s (string-match-p "href=\"#t\"" out))
+    ($s (string-match-p "<pre id=\"t\">\n1\n</pre>" out)))
+  ;; A synthetic element with nil `:value' falls back to "".
+  ($l (t-fixed-width '(fixed-width nil) nil nil) "<pre></pre>"))
+
+;;;; Horizontal Rule
+
+(ert-deftest t-horizontal-rule ()
+  "Tests for `org-w3ctr-horizontal-rule'."
+  (t-check-element-values
+   #'t-horizontal-rule
+   '(;; Fewer than five hyphens is a paragraph, not a horizontal rule.
+     ("----")
+     ("-----" "<hr>")
+     ("  -------  " "<hr>")
+     ("#+attr__: [thick]\n-----" "<hr class=\"thick\">")
+     ("#+attr_html: :class foo\n-----" "<hr class=\"foo\">")
+     ("#+attr__: (id foo)\n-----" "<hr id=\"foo\">")
+     ("#+name: nm\n-----" "<hr id=\"nm\">")
+     ;; a caption is dropped: the rule has no caption home
+     ("#+caption: Cap\n-----" "<hr>"))
+   t)
+  ;; A link to the Org name resolves to the rule's explicit HTML id.
+  (let ((out (org-export-string-as
+              "[[cut][go]]\n\n#+name: cut\n#+attr__: (id custom)\n-----" 'w3ctr t)))
+    ($s (string-search "<a href=\"#custom\">go</a>" out))
+    ($s (string-search "<hr id=\"custom\">" out))))
+
+;;;; Keyword
+
+(ert-deftest t-keyword ()
+  "Tests for `org-w3ctr-keyword'."
+  (let ((t-allow-eval t))
+    (t-check-element-values
+     #'t-keyword
+     '(;; H
+       ("#+h: " "")
+       ("#+h: <p>123</p>" "<p>123</p>")
+       ("#+h: <br>\n#+h: <br>" "<br>" "<br>")
+       ;; HTML
+       ("#+html: " "")
+       ("#+html: <p>123</p>" "<p>123</p>")
+       ;; the parser uppercases the key; uppercase input works alike
+       ("#+HTML: <b>x</b>" "<b>x</b>")
+       ;; E
+       ("#+e: " "")
+       ("#+e: (concat \"1\" nil \"2\")" "12")
+       ;; D
+       ("#+d: " "")
+       ("#+d: (br)" "<br>")
+       ("#+d: (p((data-x \"1\"))123)" "<p data-x=\"1\">123</p>")
+       ;; Otherwise
+       ("#+hello: world" nil)
+       ;; TOC with a value that selects nothing passes the nil through
+       ("#+TOC: garbage" nil))
+     t)
+    ;; A synthetic keyword with nil `:value' falls back to "".
+    ($l (t-keyword '(keyword (:key "H")) nil nil) "")
+    ;; A synthetic lowercase :key falls through (the parser upcases).
+    ($n (t-keyword '(keyword (:key "h" :value "x")) nil nil))
+    ;; Error handling: malformed Lisp signals `org-w3ctr-error' with line.
+    ($e!l (org-export-string-as "#+e: (broken" 'w3ctr t)
+          (list 'org-w3ctr-error
+                "#+E keyword at line 1: End of file during parsing"))
+    ($e!l (org-export-string-as "#+name: sample\n#+d: (broken" 'w3ctr t)
+          (list 'org-w3ctr-error
+                "#+D keyword at line 2: End of file during parsing"))
+    ;; TOC delegates to `org-w3ctr--keyword-toc' with KEYWORD, VALUE, INFO.
+    (let ((el (t-get-element "#+TOC: headlines 2" 'keyword))
+          got)
+      (cl-letf (((symbol-function 't--keyword-toc)
+                 (lambda (k v i) (setq got (list k v i)) "TOC-OUT")))
+        ($l (t-keyword el nil '(:k 1)) "TOC-OUT")
+        ($l got (list el "headlines 2" '(:k 1)))))))
+
+;;;; Verse Block
+
+(ert-deftest t-verse-block ()
+  "Tests for `org-w3ctr-verse-block'."
+  (t-check-element-values
+   #'t-verse-block
+   '(("#+begin_verse\n#+end_verse" "<p></p>")
+     ("#+BEGIN_VERSE\n#+END_VERSE" "<p></p>")
+     ("#+begin_verse\n1  2  3\n#+end_verse" "<p>\n1  2  3<br>\n</p>")
+     ;; an Org line break has already produced <br>; the newline must
+     ;; not add a second one
+     ("#+begin_verse\na\\\\\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
+     ;; trailing spaces and tabs before a newline are consumed
+     ("#+begin_verse\na \t\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
+     ;; whitespace-only lines collapse to <br> (no leading nbsp)
+     ("#+begin_verse\na\n   \nb\n#+end_verse"
+      "<p>\na<br>\n<br>\nb<br>\n</p>")
+     ("#+begin_verse\n 1\n  2\n \t 3\n#+end_verse"
+      "<p>\n1<br>\n&#xa0;2<br>\n&#xa0;&#xa0;3<br>\n</p>")
+     ("#+name: this\n#+begin_verse\n#+end_verse"
+      "<p id=\"this\"></p>")
+     ("#+attr__:[hi]\n#+begin_verse\n\n\n#+end_verse"
+      "<p class=\"hi\">\n<br>\n<br>\n</p>")
+     ;; `#+attr_html' is the fallback attribute syntax
+     ("#+attr_html: :class foo\n#+begin_verse\na\n#+end_verse"
+      "<p class=\"foo\">\na<br>\n</p>")
+     ;; a caption is dropped: a verse block has no W3C caption home
+     ("#+caption: Cap\n#+begin_verse\na\n#+end_verse"
+      "<p>\na<br>\n</p>")
+     ;; consecutive Org line breaks: one <br> each, none doubled
+     ("#+begin_verse\na\\\\\n\\\\\nb\n#+end_verse"
+      "<p>\na<br>\n<br>\nb<br>\n</p>")
+     ;; a line break as the block's last line is absorbed too
+     ("#+begin_verse\na\\\\\n#+end_verse" "<p>\na<br>\n</p>")
+     ;; a raw <br> at line end (with or without trailing space/tab) is absorbed
+     ("#+begin_verse\na@@h:<br>@@\nb\n#+end_verse" "<p>\na<br>\nb<br>\n</p>")
+     ("#+begin_verse\na@@h:<br>@@ \t\nb\n#+end_verse"
+      "<p>\na<br>\nb<br>\n</p>"))
+   t)
+  ;; A named verse block gets its name as id, matching a link to it.
+  (let ((out (org-export-string-as
+              "[[this][go]]\n\n#+name: this\n#+begin_verse\na\n#+end_verse"
+              'w3ctr t)))
+    ($s (string-match-p "href=\"#this\"" out))
+    ($s (string-match-p "<p id=\"this\">\na<br>\n</p>" out)))
+  ;; A synthetic element with nil CONTENTS falls back to "", and
+  ;; content without a trailing newline keeps leading spaces without
+  ;; adding a trailing <br>.
+  ($l (t-verse-block '(verse-block nil) nil nil) "<p></p>")
+  ($l (t-verse-block '(verse-block nil) "  a" nil) "<p>\n&#xa0;&#xa0;a</p>")
+  ;; Uppercase <BR> is not absorbed even under `case-fold-search' = t,
+  ;; and the inserted <br> stays lowercase.
+  (let ((case-fold-search t))
+    ($l (t-verse-block '(verse-block nil) "a<BR>\nb\n" nil)
+        "<p>\na<BR><br>\nb<br>\n</p>")))
+
+;;;; LaTeX
+
 (ert-deftest t-latex-fragment ()
   "Tests for `org-w3ctr-latex-fragment'."
   ;; NB: for `verbatim', Org expands the fragment itself (ox.el) and
@@ -5071,362 +5910,6 @@ Anything else -- a leaked `wrong-type-argument', say
              "<img src=\"img.png\" alt=\"A&amp;B\">\n"
              "<figcaption><b>Title</b></figcaption>\n</figure>")
          html))))
-
-;;;; Code references
-
-(ert-deftest t--coderef-regexp ()
-  "Tests for `org-w3ctr--coderef-regexp'."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    ;; A block without `-l' matches the default `(ref:NAME)' format only.
-    (let ((el (t-get-element "#+begin_example\nx (ref:a)\n#+end_example"
-                             'example-block)))
-      ($s (string-match-p (t--coderef-regexp el) "x (ref:a)"))
-      ($n (string-match-p (t--coderef-regexp el) "x ((a))")))
-    ;; The block's own `-l' switch sets the format and quotes regexp specials.
-    (let ((el (t-get-element
-               "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example"
-               'example-block)))
-      ($s (string-match-p (t--coderef-regexp el) "x ((a))"))
-      ($n (string-match-p (t--coderef-regexp el) "x (ref:a)")))
-    (let ((el (t-get-element "#+begin_example -l \"[%s]\"\nx [a]\n#+end_example"
-                             'example-block)))
-      ($s (string-match-p (t--coderef-regexp el) "x [a]"))
-      ($n (string-match-p (t--coderef-regexp el) "x a")))
-    ;; Format must be a string with exactly one literal `%s' placeholder.
-    (let ((case-fold-search t))
-      (dolist (bad '("foo" "(ref:%S)" "%s-%s" "%s%s" "" 42))
-        ($e!l (t--coderef-regexp `(example-block (:label-fmt ,bad)))
-              (list 'org-w3ctr-error
-                    (format "Invalid code reference label format: %S" bad)))))
-    (let ((org-coderef-label-format "bad"))
-      ($e!l (t--coderef-regexp '(example-block nil))
-            (list 'org-w3ctr-error
-                  "Invalid code reference label format: \"bad\"")))))
-
-(ert-deftest t--coderef-definition-line ()
-  "Tests for `org-w3ctr--coderef-definition-line'."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (with-temp-buffer
-      (insert "#+caption: (ref:other)\n#+begin_example\n\n"
-              "a (ref:x)\nb (ref:x)\n#+end_example\n\nText (ref:other)")
-      (org-mode)
-      (let ((block (t-parse1 'example-block)))
-        ($l (t--coderef-definition-line block "x") 4)
-        ($n (t--coderef-definition-line block "other"))
-        (with-temp-buffer
-          ($n (t--coderef-definition-line block "x")))))))
-
-(ert-deftest t--code-text ()
-  "Tests for `org-w3ctr--code-text'."
-  (let ((org-src-preserve-indentation nil)
-        (org-coderef-label-format "(ref:%s)"))
-    (cl-flet ((f (str type) (t--code-text (t-get-element str type))))
-      ;; Common indentation and only one final newline are removed.
-      ($l (f "#+begin_example\n  a\n   b\n#+end_example" 'example-block)
-          "a\n b")
-      ($l (f "#+begin_example\na\n\n#+end_example" 'example-block)
-          "a\n")
-      ;; `-i' preserves the indentation.
-      ($l (f "#+begin_example -i\n  a\n   b\n#+end_example" 'example-block)
-          "  a\n   b")
-      ;; Code-reference labels at line end are removed; mid-line labels stay.
-      ($l (f "#+begin_example\nx (ref:sc)\n#+end_example" 'example-block)
-          "x")
-      ($l (f "#+begin_example\nx (ref:a) y\n  (ref:b)\nz\n#+end_example"
-             'example-block)
-          "x (ref:a) y\n\nz")
-      ;; Matching is case-sensitive even under `case-fold-search' = t.
-      (let ((case-fold-search t))
-        ($l (f "#+begin_example\nx (REF:sc)\n#+end_example" 'example-block)
-            "x (REF:sc)"))
-      ;; The block's own `-l' format is removed, even when it starts
-      ;; with spaces that common-indentation stripping would drop.
-      ($l (f "#+begin_example -l \"((%s))\"\nx ((sc))\n#+end_example"
-             'example-block)
-          "x")
-      ($l (f "#+begin_example -l \"  (ref:%s)\"\n  (ref:a)\n#+end_example"
-             'example-block)
-          "")
-      ($l (f "#+begin_example\n    a\n  (ref:b)\n    c\n#+end_example"
-             'example-block)
-          "a\n\nc")
-      ;; Source blocks are handled the same way.
-      ($l (f "#+begin_src text\n  x (ref:sc)\n#+end_src" 'src-block) "x"))
-    ;; A synthetic element with nil `:value' yields "".
-    ($l (t--code-text '(example-block nil)) "")))
-
-(ert-deftest t--code-text-validates-before-stripping ()
-  "A source block's caption does not change its label syntax."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (dolist (caption '("" "#+CAPTION: Code\n"))
-      ($e!l (org-export-string-as
-             (concat caption "#+begin_src text\nx (ref:bad label)\n#+end_src")
-             'w3ctr t '(:html-fontify-method nil))
-            (list 'org-w3ctr-error
-                  (format "Invalid code reference label: bad label at line %d"
-                          (if (string-empty-p caption) 2 3)))))))
-
-(ert-deftest t--coderef-labels ()
-  "Tests for `org-w3ctr--coderef-labels'."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (cl-flet ((f (str type) (t--coderef-labels (t-get-element str type))))
-      ;; A block without labels has none.
-      ($n (f "#+begin_example\nx\n#+end_example" 'example-block))
-      ;; A label repeated on several lines is returned once (first order).
-      ($l (f "#+begin_example\nx (ref:a)\ny (ref:b)\nz (ref:a)\n#+end_example"
-             'example-block)
-          '("a" "b"))
-      ;; A label must end the line to count, and matching is case-sensitive.
-      ($n (f "#+begin_example\nx (ref:a) y\n#+end_example" 'example-block))
-      (let ((case-fold-search t))
-        ($n (f "#+begin_example\nx (REF:a)\n#+end_example" 'example-block)))
-      ;; The block's own `-l' switch sets the label format.
-      ($l (f "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example"
-             'example-block)
-          '("a"))
-      ;; Source blocks are scanned the same way.
-      ($l (f "#+begin_src text\nx (ref:sc)\n#+end_src" 'src-block)
-          '("sc"))
-      ;; Labels outside `[-a-zA-Z0-9_]+' fail loudly at definition time.
-      ($e!l (f "#+begin_example\nx (ref:my label)\n#+end_example" 'example-block)
-            '(org-w3ctr-error "Invalid code reference label: my label")))
-    ;; A synthetic element with nil `:value' has no labels.
-    ($n (t--coderef-labels '(example-block nil)))))
-
-(ert-deftest t--coderef-labels-format-isolation ()
-  "One block's `-l' format does not leak into another block."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    (with-temp-buffer
-      (insert ($c "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example\n\n"
-                  "#+begin_example\ny (ref:b)\n#+end_example\n"))
-      (org-mode)
-      (let* ((tree (org-element-parse-buffer))
-             (blocks (org-element-map tree 'example-block #'identity))
-             (second (cadr blocks)))
-        ;; Put point in the first block, which has a format of its own.
-        (goto-char (org-element-property :begin (car blocks)))
-        ($l (t--coderef-labels second) '("b"))
-        ($l (t--code-text second) "y")))
-    ;; The same document exports with both links resolving.
-    (let ((out (org-export-string-as
-                ($c "#+name: a\n#+begin_example -l \"((%s))\"\nx ((a))\n"
-                    "#+end_example\n\n#+name: b\n#+begin_example\ny (ref:b)\n"
-                    "#+end_example\n\nSee [[(a)]] and [[(b)]].")
-                'w3ctr t)))
-      ($s (string-match-p "<a href=\"#a\" class=\"coderef\">a</a>" out))
-      ($s (string-match-p "<a href=\"#b\" class=\"coderef\">b</a>" out)))))
-
-(ert-deftest t--coderef-table ()
-  "Tests for `org-w3ctr--coderef-table'."
-  (let ((org-coderef-label-format "(ref:%s)"))
-    ;; nil INFO returns a fresh empty hash table without writing cache.
-    (let ((empty (t--coderef-table nil)))
-      ($s (hash-table-p empty))
-      ($l (hash-table-count empty) 0)
-      ($nq (t--coderef-table nil) empty))
-    (let* ((tree (with-temp-buffer
-                   (insert
-                    ($c "#+begin_example\na (ref:a)\na2 (ref:a)\n"
-                        "#+end_example\n#+begin_src text\nb (ref:b)\n"
-                        "#+end_src\n"))
-                   (org-mode)
-                   (org-element-parse-buffer)))
-           (info (list :parse-tree tree))
-           (table (t--coderef-table info)))
-      ($q (t--coderef-table info) table)
-      ($q (t--pget info :html-coderef-cache) table)
-      ($q (org-element-type (t--coderef-block "a" info)) 'example-block)
-      ($q (org-element-type (t--coderef-block "b" info)) 'src-block)
-      ($n (t--coderef-block "missing" info)))
-    ;; Duplicate label across two non-ignored blocks signals `org-w3ctr-error'.
-    (let* ((tree (with-temp-buffer
-                   (insert ($c "#+begin_example\nx (ref:d)\n#+end_example\n"
-                               "#+begin_example\ny (ref:d)\n#+end_example\n"))
-                   (org-mode)
-                   (org-element-parse-buffer)))
-           (info (list :parse-tree tree)))
-      ($e!l (t--coderef-block "d" info)
-            '(org-w3ctr-error "Duplicate code reference label: d"))
-      ($n (t--pget info :html-coderef-cache))
-      (let ((first (car (org-element-map tree 'example-block #'identity))))
-        (t--pput info :ignore-list (list first))
-        ($l (org-element-property :value (t--coderef-block "d" info))
-            "y (ref:d)\n")))
-    ;; Duplicate labels across blocks fail even without coderef links.
-    ($e!l (org-export-string-as
-           ($c "#+begin_example\nx (ref:dup)\n#+end_example\n\n"
-               "#+begin_example\ny (ref:dup)\n#+end_example\n")
-           'w3ctr t)
-          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))
-    ($e!l (org-export-string-as
-           ($c "#+begin_src text\nx (ref:dup)\n#+end_src\n\n"
-               "#+begin_src text\ny (ref:dup)\n#+end_src\n")
-           'w3ctr t '(:html-fontify-method nil))
-          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))))
-
-(ert-deftest t--coderef-table-error-locations ()
-  "Report definition lines even when an earlier link triggers indexing."
-  (let ((org-coderef-label-format "(ref:%s)")
-        (org-export-use-babel nil))
-    (dolist (kind '("example" "src"))
-      (let* ((open (concat "#+begin_" kind (if (equal kind "src") " text" "")))
-             (end (concat "\n#+end_" kind "\n"))
-             (prefix "See [[(other)]].\n\n#+name: first\n#+caption: C\n"))
-        (dolist (case '((" -l \"bad\"\nx"
-                         "Invalid code reference label format: \"bad\" at line 5")
-                        ("\na\nb (ref:bad name)"
-                         "Invalid code reference label: bad name at line 7")))
-          ($e!l (org-export-string-as (concat prefix open (car case) end) 'w3ctr t)
-                (list 'org-w3ctr-error (cadr case))))
-        ($e!l (org-export-string-as
-               (concat prefix open " -l \"((%s))\"\nx\ny ((dup))\nz ((dup))" end
-                       "\n#+name: next\n" open "\na\nb (ref:dup)" end)
-               'w3ctr t)
-              '(org-w3ctr-error
-                "Duplicate code reference label: dup at line 14 (first defined at line 7)"))))))
-
-(ert-deftest t--coderef-table-footnotes ()
-  "Index a code block in a footnote only when the note is referenced."
-  (let ((link "See [[(line)]].\n")
-        (main "#+name: main\n#+begin_example\nx (ref:line)\n#+end_example\n\n")
-        (note "\n[fn:n] Details.\n\n#+name: sample\n#+begin_example\ny (ref:line)\n#+end_example")
-        (org-coderef-label-format "(ref:%s)"))
-    ($e!l (org-export-string-as (concat link note) 'w3ctr t)
-          '(org-w3ctr-error "No example or source block defines (ref:line) at line 1"))
-    (let ((html (org-export-string-as (concat main link note) 'w3ctr t)))
-      ($s (string-search "href=\"#main\" class=\"coderef\"" html))
-      ($n (string-search "id=\"sample\"" html)))
-    (let ((html (org-export-string-as (concat "Note[fn:n]. " link note) 'w3ctr t)))
-      ($s (string-search "href=\"#sample\" class=\"coderef\"" html))
-      ($s (string-search "id=\"sample\"" html)))
-    ($e!l (org-export-string-as (concat main "Note[fn:n]. " link note) 'w3ctr t)
-          '(org-w3ctr-error
-            "Duplicate code reference label: line at line 12 (first defined at line 3)"))))
-
-;;;; Example Block
-
-(defun t-test-numbered-line (html)
-  "Return the expected wrapper around one numbered line of HTML."
-  (concat "<span class=\"line\"><span class=\"line-content\">" html
-          "</span></span>"))
-
-(ert-deftest t--block-line-offset ()
-  "Tests for `org-w3ctr--block-line-offset'."
-  (dolist (header '("src text" "example"))
-    (with-temp-buffer
-      (insert "#+caption: Caption\n#+begin_" header " +n\nx\n#+end_"
-              (car (split-string header)) "\n")
-      (org-mode)
-      (let* ((tree (org-element-parse-buffer))
-             (block (org-element-map tree '(src-block example-block)
-                      #'identity nil t))
-             (err '(org-w3ctr-error
-                    "Cannot locate +n block in parse tree at line 2")))
-        ($l (t--block-line-offset block (list :parse-tree tree)) 0)
-        ($e!l (t--block-line-offset block nil) err)
-        ($e!l (t--block-line-offset
-               block (list :parse-tree (org-element-parse-buffer))) err)
-        (with-temp-buffer
-          ($e!l (t--block-line-offset block nil)
-                '(org-w3ctr-error "Cannot locate +n block in parse tree")))))))
-
-(ert-deftest t-example-block ()
-  "Tests for `org-w3ctr-example-block'."
-  (let ((org-src-preserve-indentation nil)
-        (org-coderef-label-format "(ref:%s)"))
-    (t-check-element-values
-     #'t-example-block
-     `(("#+name: t\n#+begin_example\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n" "<pre></pre>\n</div>"))
-       ("#+name: t\n#+begin_example\n1\n2\n3\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<pre>\n1\n2\n3\n</pre>\n</div>"))
-       ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
-       ;; (quotes stay raw)
-       ("#+begin_example\n<b>&\"x\"</b>\n#+end_example"
-        ,($c "<div class=\"example\">\n<pre>\n"
-             "&lt;b&gt;&amp;\"x\"&lt;/b&gt;\n</pre>\n</div>"))
-       ("#+name: t\n#+attr__: [my-example]\n#+BEGIN_EXAMPLE\n123\n#+END_EXAMPLE"
-        "<div id=\"t\" class=\"my-example\">\n<pre>\n123\n</pre>\n</div>")
-       ("#+attr_html: :id t\n#+begin_example\n1\n#+end_example"
-        "<div id=\"t\">\n<pre>\n1\n</pre>\n</div>")
-       ("#+name: t\n#+attr__: [compact example]\n#+begin_example\n1\n#+end_example"
-        ,($c "<div id=\"t\" class=\"compact example\">\n" "<pre>\n1\n</pre>\n</div>"))
-       ("#+name: t\n#+attr_html: :id nil\n#+begin_example\n1\n#+end_example"
-        "<div>\n<pre>\n1\n</pre>\n</div>")
-       ("#+name: t\n#+begin_example\n 1\n 2\n 3\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<pre>\n1\n2\n3\n</pre>\n</div>"))
-       ("#+name:t\n#+begin_example\n\n\n\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<pre>\n\n\n\n</pre>\n</div>"))
-       ;; `:attr_html' is a user attribute too: no class="example"
-       ("#+attr_html: :class foo\n#+begin_example\n1\n#+end_example"
-        "<div class=\"foo\">\n<pre>\n1\n</pre>\n</div>")
-       ;; an empty `#+attr__:' still counts as user control
-       ("#+attr__:\n#+begin_example\n1\n#+end_example"
-        "<div>\n<pre>\n1\n</pre>\n</div>")
-       ;; an empty `#+attr_html:' line is user control too
-       ("#+attr_html:\n#+begin_example\n1\n#+end_example"
-        "<div>\n<pre>\n1\n</pre>\n</div>")
-       ;; `#+attr__:' wins over `#+attr_html:'; they are not merged
-       (,($c "#+attr__: [a]\n#+attr_html: :class b\n"
-             "#+begin_example\n1\n#+end_example")
-        "<div class=\"a\">\n<pre>\n1\n</pre>\n</div>")
-       ;; `-n' wraps each line for CSS line numbers
-       ("#+begin_example -n\na\nb\n#+end_example"
-        ,($c "<div class=\"example\">\n<pre class=\"line-numbers\">\n"
-             (t-test-numbered-line "a") "\n"
-             (t-test-numbered-line "b") "\n</pre>\n</div>"))
-       ;; `-i' preserves the indentation, as in a source block
-       ("#+begin_example -i\n  a\n   b\n#+end_example"
-        "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
-       ;; code-reference labels are removed from the code, as in ox-html
-       ("#+name: t\n#+begin_example\nfoo (ref:sc)\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<pre>\nfoo\n</pre>\n</div>"))
-       ;; label removal uses the block's own `-l' format
-       ("#+name: t\n#+begin_example -l \"((%s))\"\nfoo ((sc))\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<pre>\nfoo\n</pre>\n</div>"))
-       ;; a non-blank caption becomes a bare span before the <pre>
-       ("#+name: t\n#+caption: Cap\n#+begin_example\nx\n#+end_example"
-        ,($c "<div id=\"t\" class=\"example\">\n"
-             "<span>Cap</span>\n<pre>\nx\n</pre>\n</div>"))
-       ;; caption markup is exported, not escaped
-       ("#+caption: *Bold* and /italic/\n#+begin_example\nx\n#+end_example"
-        ,($c "<div class=\"example\">\n"
-             "<span><b>Bold</b> and <i>italic</i></span>\n"
-             "<pre>\nx\n</pre>\n</div>"))
-       ;; an empty or blank caption is dropped
-       ("#+caption:\n#+begin_example\nx\n#+end_example"
-        "<div class=\"example\">\n<pre>\nx\n</pre>\n</div>")
-       ("#+caption:  \t\n#+begin_example\nx\n#+end_example"
-        "<div class=\"example\">\n<pre>\nx\n</pre>\n</div>")
-       ;; `:textarea' is not special here, just an ordinary attribute
-       ("#+attr_html: :textarea x\n#+begin_example\n1\n#+end_example"
-        "<div textarea=\"x\">\n<pre>\n1\n</pre>\n</div>"))
-     t)
-    ;; A synthetic element with nil `:value' falls back to "".
-    ($l (t-example-block '(example-block nil) nil nil)
-        "<div class=\"example\">\n<pre></pre>\n</div>")))
-
-(ert-deftest t-example-block-coderef-id ()
-  "An unnamed coderef example block gets an id, but no self-link."
-  (let ((out (org-export-string-as
-              "#+begin_example\nx (ref:sc)\n#+end_example" 'w3ctr t)))
-    ($s (string-match-p "<div id=\"org[0-9a-f]+\" class=\"example\">"
-                        out))
-    ($n (string-match-p "self-link" out)))
-  ;; Without a code reference there is no id.
-  (let ((out (org-export-string-as "#+begin_example\nx\n#+end_example"
-                                   'w3ctr t)))
-    ($n (string-match-p "<div id=" out)))
-  (let ((out (org-export-string-as
-              "[[(sc)]]\n\n#+attr_html: :id demo\n#+begin_example\nx (ref:sc)\n#+end_example"
-              'w3ctr t)))
-    ($s (string-search "href=\"#demo\" class=\"coderef\"" out))
-    ($s (string-search "<div id=\"demo\">\n<pre>" out))))
 
 ;;;; Fontify token IR
 
@@ -7481,6 +7964,362 @@ using `signal' for WINNER when the dispatcher signals an error."
             (cl-incf cases)))))
     ($l cases 324)))
 
+;;;; Code references
+
+(ert-deftest t--coderef-regexp ()
+  "Tests for `org-w3ctr--coderef-regexp'."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    ;; A block without `-l' matches the default `(ref:NAME)' format only.
+    (let ((el (t-get-element "#+begin_example\nx (ref:a)\n#+end_example"
+                             'example-block)))
+      ($s (string-match-p (t--coderef-regexp el) "x (ref:a)"))
+      ($n (string-match-p (t--coderef-regexp el) "x ((a))")))
+    ;; The block's own `-l' switch sets the format and quotes regexp specials.
+    (let ((el (t-get-element
+               "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example"
+               'example-block)))
+      ($s (string-match-p (t--coderef-regexp el) "x ((a))"))
+      ($n (string-match-p (t--coderef-regexp el) "x (ref:a)")))
+    (let ((el (t-get-element "#+begin_example -l \"[%s]\"\nx [a]\n#+end_example"
+                             'example-block)))
+      ($s (string-match-p (t--coderef-regexp el) "x [a]"))
+      ($n (string-match-p (t--coderef-regexp el) "x a")))
+    ;; Format must be a string with exactly one literal `%s' placeholder.
+    (let ((case-fold-search t))
+      (dolist (bad '("foo" "(ref:%S)" "%s-%s" "%s%s" "" 42))
+        ($e!l (t--coderef-regexp `(example-block (:label-fmt ,bad)))
+              (list 'org-w3ctr-error
+                    (format "Invalid code reference label format: %S" bad)))))
+    (let ((org-coderef-label-format "bad"))
+      ($e!l (t--coderef-regexp '(example-block nil))
+            (list 'org-w3ctr-error
+                  "Invalid code reference label format: \"bad\"")))))
+
+(ert-deftest t--coderef-definition-line ()
+  "Tests for `org-w3ctr--coderef-definition-line'."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (with-temp-buffer
+      (insert "#+caption: (ref:other)\n#+begin_example\n\n"
+              "a (ref:x)\nb (ref:x)\n#+end_example\n\nText (ref:other)")
+      (org-mode)
+      (let ((block (t-parse1 'example-block)))
+        ($l (t--coderef-definition-line block "x") 4)
+        ($n (t--coderef-definition-line block "other"))
+        (with-temp-buffer
+          ($n (t--coderef-definition-line block "x")))))))
+
+(ert-deftest t--code-text ()
+  "Tests for `org-w3ctr--code-text'."
+  (let ((org-src-preserve-indentation nil)
+        (org-coderef-label-format "(ref:%s)"))
+    (cl-flet ((f (str type) (t--code-text (t-get-element str type))))
+      ;; Common indentation and only one final newline are removed.
+      ($l (f "#+begin_example\n  a\n   b\n#+end_example" 'example-block)
+          "a\n b")
+      ($l (f "#+begin_example\na\n\n#+end_example" 'example-block)
+          "a\n")
+      ;; `-i' preserves the indentation.
+      ($l (f "#+begin_example -i\n  a\n   b\n#+end_example" 'example-block)
+          "  a\n   b")
+      ;; Code-reference labels at line end are removed; mid-line labels stay.
+      ($l (f "#+begin_example\nx (ref:sc)\n#+end_example" 'example-block)
+          "x")
+      ($l (f "#+begin_example\nx (ref:a) y\n  (ref:b)\nz\n#+end_example"
+             'example-block)
+          "x (ref:a) y\n\nz")
+      ;; Matching is case-sensitive even under `case-fold-search' = t.
+      (let ((case-fold-search t))
+        ($l (f "#+begin_example\nx (REF:sc)\n#+end_example" 'example-block)
+            "x (REF:sc)"))
+      ;; The block's own `-l' format is removed, even when it starts
+      ;; with spaces that common-indentation stripping would drop.
+      ($l (f "#+begin_example -l \"((%s))\"\nx ((sc))\n#+end_example"
+             'example-block)
+          "x")
+      ($l (f "#+begin_example -l \"  (ref:%s)\"\n  (ref:a)\n#+end_example"
+             'example-block)
+          "")
+      ($l (f "#+begin_example\n    a\n  (ref:b)\n    c\n#+end_example"
+             'example-block)
+          "a\n\nc")
+      ;; Source blocks are handled the same way.
+      ($l (f "#+begin_src text\n  x (ref:sc)\n#+end_src" 'src-block) "x"))
+    ;; A synthetic element with nil `:value' yields "".
+    ($l (t--code-text '(example-block nil)) "")))
+
+(ert-deftest t--code-text-validates-before-stripping ()
+  "A source block's caption does not change its label syntax."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (dolist (caption '("" "#+CAPTION: Code\n"))
+      ($e!l (org-export-string-as
+             (concat caption "#+begin_src text\nx (ref:bad label)\n#+end_src")
+             'w3ctr t '(:html-fontify-method nil))
+            (list 'org-w3ctr-error
+                  (format "Invalid code reference label: bad label at line %d"
+                          (if (string-empty-p caption) 2 3)))))))
+
+(ert-deftest t--coderef-labels ()
+  "Tests for `org-w3ctr--coderef-labels'."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (cl-flet ((f (str type) (t--coderef-labels (t-get-element str type))))
+      ;; A block without labels has none.
+      ($n (f "#+begin_example\nx\n#+end_example" 'example-block))
+      ;; A label repeated on several lines is returned once (first order).
+      ($l (f "#+begin_example\nx (ref:a)\ny (ref:b)\nz (ref:a)\n#+end_example"
+             'example-block)
+          '("a" "b"))
+      ;; A label must end the line to count, and matching is case-sensitive.
+      ($n (f "#+begin_example\nx (ref:a) y\n#+end_example" 'example-block))
+      (let ((case-fold-search t))
+        ($n (f "#+begin_example\nx (REF:a)\n#+end_example" 'example-block)))
+      ;; The block's own `-l' switch sets the label format.
+      ($l (f "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example"
+             'example-block)
+          '("a"))
+      ;; Source blocks are scanned the same way.
+      ($l (f "#+begin_src text\nx (ref:sc)\n#+end_src" 'src-block)
+          '("sc"))
+      ;; Labels outside `[-a-zA-Z0-9_]+' fail loudly at definition time.
+      ($e!l (f "#+begin_example\nx (ref:my label)\n#+end_example" 'example-block)
+            '(org-w3ctr-error "Invalid code reference label: my label")))
+    ;; A synthetic element with nil `:value' has no labels.
+    ($n (t--coderef-labels '(example-block nil)))))
+
+(ert-deftest t--coderef-labels-format-isolation ()
+  "One block's `-l' format does not leak into another block."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    (with-temp-buffer
+      (insert ($c "#+begin_example -l \"((%s))\"\nx ((a))\n#+end_example\n\n"
+                  "#+begin_example\ny (ref:b)\n#+end_example\n"))
+      (org-mode)
+      (let* ((tree (org-element-parse-buffer))
+             (blocks (org-element-map tree 'example-block #'identity))
+             (second (cadr blocks)))
+        ;; Put point in the first block, which has a format of its own.
+        (goto-char (org-element-property :begin (car blocks)))
+        ($l (t--coderef-labels second) '("b"))
+        ($l (t--code-text second) "y")))
+    ;; The same document exports with both links resolving.
+    (let ((out (org-export-string-as
+                ($c "#+name: a\n#+begin_example -l \"((%s))\"\nx ((a))\n"
+                    "#+end_example\n\n#+name: b\n#+begin_example\ny (ref:b)\n"
+                    "#+end_example\n\nSee [[(a)]] and [[(b)]].")
+                'w3ctr t)))
+      ($s (string-match-p "<a href=\"#a\" class=\"coderef\">a</a>" out))
+      ($s (string-match-p "<a href=\"#b\" class=\"coderef\">b</a>" out)))))
+
+(ert-deftest t--coderef-table ()
+  "Tests for `org-w3ctr--coderef-table'."
+  (let ((org-coderef-label-format "(ref:%s)"))
+    ;; nil INFO returns a fresh empty hash table without writing cache.
+    (let ((empty (t--coderef-table nil)))
+      ($s (hash-table-p empty))
+      ($l (hash-table-count empty) 0)
+      ($nq (t--coderef-table nil) empty))
+    (let* ((tree (with-temp-buffer
+                   (insert
+                    ($c "#+begin_example\na (ref:a)\na2 (ref:a)\n"
+                        "#+end_example\n#+begin_src text\nb (ref:b)\n"
+                        "#+end_src\n"))
+                   (org-mode)
+                   (org-element-parse-buffer)))
+           (info (list :parse-tree tree))
+           (table (t--coderef-table info)))
+      ($q (t--coderef-table info) table)
+      ($q (t--pget info :html-coderef-cache) table)
+      ($q (org-element-type (t--coderef-block "a" info)) 'example-block)
+      ($q (org-element-type (t--coderef-block "b" info)) 'src-block)
+      ($n (t--coderef-block "missing" info)))
+    ;; Duplicate label across two non-ignored blocks signals `org-w3ctr-error'.
+    (let* ((tree (with-temp-buffer
+                   (insert ($c "#+begin_example\nx (ref:d)\n#+end_example\n"
+                               "#+begin_example\ny (ref:d)\n#+end_example\n"))
+                   (org-mode)
+                   (org-element-parse-buffer)))
+           (info (list :parse-tree tree)))
+      ($e!l (t--coderef-block "d" info)
+            '(org-w3ctr-error "Duplicate code reference label: d"))
+      ($n (t--pget info :html-coderef-cache))
+      (let ((first (car (org-element-map tree 'example-block #'identity))))
+        (t--pput info :ignore-list (list first))
+        ($l (org-element-property :value (t--coderef-block "d" info))
+            "y (ref:d)\n")))
+    ;; Duplicate labels across blocks fail even without coderef links.
+    ($e!l (org-export-string-as
+           ($c "#+begin_example\nx (ref:dup)\n#+end_example\n\n"
+               "#+begin_example\ny (ref:dup)\n#+end_example\n")
+           'w3ctr t)
+          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))
+    ($e!l (org-export-string-as
+           ($c "#+begin_src text\nx (ref:dup)\n#+end_src\n\n"
+               "#+begin_src text\ny (ref:dup)\n#+end_src\n")
+           'w3ctr t '(:html-fontify-method nil))
+          '(org-w3ctr-error "Duplicate code reference label: dup at line 6 (first defined at line 2)"))))
+
+(ert-deftest t--coderef-table-error-locations ()
+  "Report definition lines even when an earlier link triggers indexing."
+  (let ((org-coderef-label-format "(ref:%s)")
+        (org-export-use-babel nil))
+    (dolist (kind '("example" "src"))
+      (let* ((open (concat "#+begin_" kind (if (equal kind "src") " text" "")))
+             (end (concat "\n#+end_" kind "\n"))
+             (prefix "See [[(other)]].\n\n#+name: first\n#+caption: C\n"))
+        (dolist (case '((" -l \"bad\"\nx"
+                         "Invalid code reference label format: \"bad\" at line 5")
+                        ("\na\nb (ref:bad name)"
+                         "Invalid code reference label: bad name at line 7")))
+          ($e!l (org-export-string-as (concat prefix open (car case) end) 'w3ctr t)
+                (list 'org-w3ctr-error (cadr case))))
+        ($e!l (org-export-string-as
+               (concat prefix open " -l \"((%s))\"\nx\ny ((dup))\nz ((dup))" end
+                       "\n#+name: next\n" open "\na\nb (ref:dup)" end)
+               'w3ctr t)
+              '(org-w3ctr-error
+                "Duplicate code reference label: dup at line 14 (first defined at line 7)"))))))
+
+(ert-deftest t--coderef-table-footnotes ()
+  "Index a code block in a footnote only when the note is referenced."
+  (let ((link "See [[(line)]].\n")
+        (main "#+name: main\n#+begin_example\nx (ref:line)\n#+end_example\n\n")
+        (note "\n[fn:n] Details.\n\n#+name: sample\n#+begin_example\ny (ref:line)\n#+end_example")
+        (org-coderef-label-format "(ref:%s)"))
+    ($e!l (org-export-string-as (concat link note) 'w3ctr t)
+          '(org-w3ctr-error "No example or source block defines (ref:line) at line 1"))
+    (let ((html (org-export-string-as (concat main link note) 'w3ctr t)))
+      ($s (string-search "href=\"#main\" class=\"coderef\"" html))
+      ($n (string-search "id=\"sample\"" html)))
+    (let ((html (org-export-string-as (concat "Note[fn:n]. " link note) 'w3ctr t)))
+      ($s (string-search "href=\"#sample\" class=\"coderef\"" html))
+      ($s (string-search "id=\"sample\"" html)))
+    ($e!l (org-export-string-as (concat main "Note[fn:n]. " link note) 'w3ctr t)
+          '(org-w3ctr-error
+            "Duplicate code reference label: line at line 12 (first defined at line 3)"))))
+
+;;;; Example Block
+
+(defun t-test-numbered-line (html)
+  "Return the expected wrapper around one numbered line of HTML."
+  (concat "<span class=\"line\"><span class=\"line-content\">" html
+          "</span></span>"))
+
+(ert-deftest t--block-line-offset ()
+  "Tests for `org-w3ctr--block-line-offset'."
+  (dolist (header '("src text" "example"))
+    (with-temp-buffer
+      (insert "#+caption: Caption\n#+begin_" header " +n\nx\n#+end_"
+              (car (split-string header)) "\n")
+      (org-mode)
+      (let* ((tree (org-element-parse-buffer))
+             (block (org-element-map tree '(src-block example-block)
+                      #'identity nil t))
+             (err '(org-w3ctr-error
+                    "Cannot locate +n block in parse tree at line 2")))
+        ($l (t--block-line-offset block (list :parse-tree tree)) 0)
+        ($e!l (t--block-line-offset block nil) err)
+        ($e!l (t--block-line-offset
+               block (list :parse-tree (org-element-parse-buffer))) err)
+        (with-temp-buffer
+          ($e!l (t--block-line-offset block nil)
+                '(org-w3ctr-error "Cannot locate +n block in parse tree")))))))
+
+(ert-deftest t-example-block ()
+  "Tests for `org-w3ctr-example-block'."
+  (let ((org-src-preserve-indentation nil)
+        (org-coderef-label-format "(ref:%s)"))
+    (t-check-element-values
+     #'t-example-block
+     `(("#+name: t\n#+begin_example\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n" "<pre></pre>\n</div>"))
+       ("#+name: t\n#+begin_example\n1\n2\n3\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<pre>\n1\n2\n3\n</pre>\n</div>"))
+       ;; content is HTML-escaped via `org-w3ctr--encode-plain-text'
+       ;; (quotes stay raw)
+       ("#+begin_example\n<b>&\"x\"</b>\n#+end_example"
+        ,($c "<div class=\"example\">\n<pre>\n"
+             "&lt;b&gt;&amp;\"x\"&lt;/b&gt;\n</pre>\n</div>"))
+       ("#+name: t\n#+attr__: [my-example]\n#+BEGIN_EXAMPLE\n123\n#+END_EXAMPLE"
+        "<div id=\"t\" class=\"my-example\">\n<pre>\n123\n</pre>\n</div>")
+       ("#+attr_html: :id t\n#+begin_example\n1\n#+end_example"
+        "<div id=\"t\">\n<pre>\n1\n</pre>\n</div>")
+       ("#+name: t\n#+attr__: [compact example]\n#+begin_example\n1\n#+end_example"
+        ,($c "<div id=\"t\" class=\"compact example\">\n" "<pre>\n1\n</pre>\n</div>"))
+       ("#+name: t\n#+attr_html: :id nil\n#+begin_example\n1\n#+end_example"
+        "<div>\n<pre>\n1\n</pre>\n</div>")
+       ("#+name: t\n#+begin_example\n 1\n 2\n 3\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<pre>\n1\n2\n3\n</pre>\n</div>"))
+       ("#+name:t\n#+begin_example\n\n\n\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<pre>\n\n\n\n</pre>\n</div>"))
+       ;; `:attr_html' is a user attribute too: no class="example"
+       ("#+attr_html: :class foo\n#+begin_example\n1\n#+end_example"
+        "<div class=\"foo\">\n<pre>\n1\n</pre>\n</div>")
+       ;; an empty `#+attr__:' still counts as user control
+       ("#+attr__:\n#+begin_example\n1\n#+end_example"
+        "<div>\n<pre>\n1\n</pre>\n</div>")
+       ;; an empty `#+attr_html:' line is user control too
+       ("#+attr_html:\n#+begin_example\n1\n#+end_example"
+        "<div>\n<pre>\n1\n</pre>\n</div>")
+       ;; `#+attr__:' wins over `#+attr_html:'; they are not merged
+       (,($c "#+attr__: [a]\n#+attr_html: :class b\n"
+             "#+begin_example\n1\n#+end_example")
+        "<div class=\"a\">\n<pre>\n1\n</pre>\n</div>")
+       ;; `-n' wraps each line for CSS line numbers
+       ("#+begin_example -n\na\nb\n#+end_example"
+        ,($c "<div class=\"example\">\n<pre class=\"line-numbers\">\n"
+             (t-test-numbered-line "a") "\n"
+             (t-test-numbered-line "b") "\n</pre>\n</div>"))
+       ;; `-i' preserves the indentation, as in a source block
+       ("#+begin_example -i\n  a\n   b\n#+end_example"
+        "<div class=\"example\">\n<pre>\n  a\n   b\n</pre>\n</div>")
+       ;; code-reference labels are removed from the code, as in ox-html
+       ("#+name: t\n#+begin_example\nfoo (ref:sc)\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<pre>\nfoo\n</pre>\n</div>"))
+       ;; label removal uses the block's own `-l' format
+       ("#+name: t\n#+begin_example -l \"((%s))\"\nfoo ((sc))\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<pre>\nfoo\n</pre>\n</div>"))
+       ;; a non-blank caption becomes a bare span before the <pre>
+       ("#+name: t\n#+caption: Cap\n#+begin_example\nx\n#+end_example"
+        ,($c "<div id=\"t\" class=\"example\">\n"
+             "<span>Cap</span>\n<pre>\nx\n</pre>\n</div>"))
+       ;; caption markup is exported, not escaped
+       ("#+caption: *Bold* and /italic/\n#+begin_example\nx\n#+end_example"
+        ,($c "<div class=\"example\">\n"
+             "<span><b>Bold</b> and <i>italic</i></span>\n"
+             "<pre>\nx\n</pre>\n</div>"))
+       ;; an empty or blank caption is dropped
+       ("#+caption:\n#+begin_example\nx\n#+end_example"
+        "<div class=\"example\">\n<pre>\nx\n</pre>\n</div>")
+       ("#+caption:  \t\n#+begin_example\nx\n#+end_example"
+        "<div class=\"example\">\n<pre>\nx\n</pre>\n</div>")
+       ;; `:textarea' is not special here, just an ordinary attribute
+       ("#+attr_html: :textarea x\n#+begin_example\n1\n#+end_example"
+        "<div textarea=\"x\">\n<pre>\n1\n</pre>\n</div>"))
+     t)
+    ;; A synthetic element with nil `:value' falls back to "".
+    ($l (t-example-block '(example-block nil) nil nil)
+        "<div class=\"example\">\n<pre></pre>\n</div>")))
+
+(ert-deftest t-example-block-coderef-id ()
+  "An unnamed coderef example block gets an id, but no self-link."
+  (let ((out (org-export-string-as
+              "#+begin_example\nx (ref:sc)\n#+end_example" 'w3ctr t)))
+    ($s (string-match-p "<div id=\"org[0-9a-f]+\" class=\"example\">"
+                        out))
+    ($n (string-match-p "self-link" out)))
+  ;; Without a code reference there is no id.
+  (let ((out (org-export-string-as "#+begin_example\nx\n#+end_example"
+                                   'w3ctr t)))
+    ($n (string-match-p "<div id=" out)))
+  (let ((out (org-export-string-as
+              "[[(sc)]]\n\n#+attr_html: :id demo\n#+begin_example\nx (ref:sc)\n#+end_example"
+              'w3ctr t)))
+    ($s (string-search "href=\"#demo\" class=\"coderef\"" out))
+    ($s (string-search "<div id=\"demo\">\n<pre>" out))))
+
 ;;;; Source Block
 
 (ert-deftest t--fontify-default-info ()
@@ -9062,133 +9901,6 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 ;;;; Link
 
-(ert-deftest t-inline-image-path-regexp ()
-  "Tests for `org-w3ctr-inline-image-path-regexp'."
-  (let ((case-fold-search t))
-    (dolist (p '("img.png" "img.PNG" "img.jpeg" "img.jpg" "img.jfif"
-                 "img.gif" "img.svg" "img.webp" "img.avif" "img.jxl"
-                 "img.bmp" "img.ico" "img.apng"
-                 "img.png?x=1" "img.png#frag"))
-      ($s (string-match-p t-inline-image-path-regexp p)))
-    (dolist (p '("img.png.txt" "img.tiff" "img.heic" "img.jp2"))
-      ($n (string-match-p t-inline-image-path-regexp p)))))
-
-(ert-deftest t--get-inline-image-rules ()
-  "Tests for `org-w3ctr--get-inline-image-rules'."
-  ($n (t--get-inline-image-rules nil))
-  (let* ((rules '(("file" . "\\.svg\\'") ("https" . ".")))
-         (info (list :html-inline-image-rules rules :back-end 'w3ctr)))
-    ($q (t--get-inline-image-rules info) rules)
-    ($q (t--pget info :html-inline-image-rules-checked) rules)
-    ;; A replacement list must be checked, even if the first rule matches.
-    (t--pput info :html-inline-image-rules '(("file" . ".") ("https" . "[")))
-    ($e! (t--get-inline-image-rules info) 'org-w3ctr-error)
-    ($q (t--pget info :html-inline-image-rules-checked) rules))
-  (dolist (bad '(42 ("file") ((file . ".")) (("file" . 42))
-                    (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
-    (let ((err ($e! (t--get-inline-image-rules
-                     (list :html-inline-image-rules bad)) 'org-w3ctr-error)))
-      ($s (string-search ":html-inline-image-rules" (cadr err))))))
-
-(ert-deftest t--get-inline-image-rules-consumers ()
-  "Validate the configured rules before expanding or rendering an image."
-  (let ((bad '(:html-inline-image-rules (("file" . "[")))))
-    (dolist (input '("[[file:a.png]]" "[[https://example.com][file:a.png]]"))
-      (let ((err ($e! (org-export-string-as input 'w3ctr t bad)
-                      'org-w3ctr-error)))
-        ($s (string-search ":html-inline-image-rules" (cadr err)))
-        ($s (string-search "[" (cadr err)))))
-    (let ((link (t-get-element "[[file:a.png]]" 'link)))
-      ($e! (t-inline-image-p link bad) 'org-w3ctr-error)
-      ($e! (t--link-image-p link (cons :html-inline-images (cons t bad)))
-           'org-w3ctr-error)
-      ($n (t--link-image-p link bad)))))
-
-(ert-deftest t--sole-image-link-p ()
-  "Tests for `org-w3ctr--sole-image-link-p'."
-  (let ((img-p (lambda (l)
-                 (string-suffix-p ".png" (org-element-property :path l)))))
-    (cl-flet ((objs (s) (org-element-contents (t-get-element s 'paragraph))))
-      ($s (t--sole-image-link-p (objs "[[file:a.png]]") img-p))
-      ($s (t--sole-image-link-p (objs "  [[file:a.png]] \t") img-p))
-      ;; Non-blank text, another object, zero links, two links, or a
-      ;; non-image link all fail.
-      ($n (t--sole-image-link-p (objs "[[file:a.png]] trailing text") img-p))
-      ($n (t--sole-image-link-p (objs "*b* [[file:a.png]]") img-p))
-      ($n (t--sole-image-link-p
-           (objs "text [[file:a.png]]")
-           (lambda (_) (ert-fail "Reached link after disqualifying text"))))
-      ($n (t--sole-image-link-p nil img-p))
-      ($n (t--sole-image-link-p (objs "[[file:a.png]] [[file:b.png]]") img-p))
-      ($n (t--sole-image-link-p (objs "[[file:a.txt]]") img-p)))))
-
-(ert-deftest t--link-description-image-p ()
-  "Tests for `org-w3ctr--link-description-image-p'."
-  (let ((rules '(("file" . "\\.png\\'"))))
-    (with-temp-buffer
-      (org-mode)
-      (insert "[[https://example.com][file:a.png]]\n"
-              "[[https://example.com][file:a.txt]]\n")
-      (let ((tree (org-element-parse-buffer)))
-        (t--expand-image-links tree (list :html-inline-image-rules rules))
-        (let ((links (org-element-map tree 'link #'identity nil nil 'link)))
-          ($s (t--link-description-image-p (nth 0 links) rules))
-          ;; Recheck the expanded PNG link with a rule that rejects it.
-          ($n (t--link-description-image-p (nth 0 links)
-                                           '(("file" . "\\.txt\\'"))))
-          ($n (t--link-description-image-p (nth 1 links) rules)))))))
-
-(ert-deftest t-inline-image-p ()
-  "Tests for `org-w3ctr-inline-image-p'."
-  (let* ((info '(:html-inline-image-rules (("file" . "\\.png\\'"))))
-         (p (lambda (s) (t-inline-image-p (t-get-element s 'link) info))))
-    ($s (funcall p "[[file:img.png]]"))
-    ($s (funcall p "[[file:img.png][]]"))
-    ($n (funcall p "[[file:img.png][ ]]"))
-    ($n (funcall p "[[https://example.com][ ]]"))
-    ($n (funcall p "[[https://example.com][  x  ]]"))
-    ($n (funcall p "[[https://example.com][]]"))
-    ;; Description = white space + exactly one image link.
-    ($s (with-temp-buffer
-          (org-mode)
-          (insert "[[https://example.com][file:img.png]]")
-          (let ((tree (org-element-parse-buffer)))
-            (t--expand-image-links tree info)
-            (let ((link (car (org-element-map tree 'link #'identity))))
-              (apply #'org-element-set-contents link " " (org-element-contents link))
-              (t-inline-image-p link info)))))))
-
-(ert-deftest t-standalone-image-p ()
-  "Tests for `org-w3ctr-standalone-image-p'."
-  (let ((info '( :html-inline-images t
-                 :html-inline-image-rules (("file" . "\\.png\\'")))))
-    (with-temp-buffer
-      (org-mode)
-      (insert "[[file:a.png]]\n\ntext [[file:b.png]]\n\n"
-              "[[https://example.com][file:c.png]]\n")
-      (let* ((tree (t--expand-image-links (org-element-parse-buffer) info))
-             (paragraphs (org-element-map tree 'paragraph #'identity))
-             (outer-links (org-element-map tree 'link #'identity nil nil 'link))
-             (inner (car (org-element-contents (nth 2 outer-links)))))
-        ;; Both the paragraph and its sole link qualify.
-        ($s (t-standalone-image-p (nth 0 paragraphs) info))
-        ($s (t-standalone-image-p (nth 0 outer-links) info))
-        ($n (t-standalone-image-p (nth 1 paragraphs) info))
-        ($n (t-standalone-image-p (nth 1 outer-links) info))
-        ;; Clickable image: paragraph and outer link qualify, inner does not.
-        ($s (t-standalone-image-p (nth 2 paragraphs) info))
-        ($s (t-standalone-image-p (nth 2 outer-links) info))
-        ($n (t-standalone-image-p inner info))
-        ;; PREDICATE receives the containing paragraph and gates the result.
-        ($s (t-standalone-image-p (nth 0 outer-links) info
-                                  (lambda (p) (eq p (nth 0 paragraphs)))))
-        ($n (t-standalone-image-p (nth 0 outer-links) info #'ignore))
-        ;; Disabled `:html-inline-images' turns standalone detection off.
-        ($n (t-standalone-image-p (nth 0 paragraphs)
-                                  (cons :html-inline-images (cons nil info))))
-        ;; Non-paragraph/link elements return nil.
-        ($n (t-standalone-image-p tree info))))))
-
 (ert-deftest t--link-image-p ()
   "Tests for `org-w3ctr--link-image-p'."
   (let ((link (t-get-element "[[file:a.png]]" 'link))
@@ -9200,79 +9912,6 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($n (t--link-image-p (t-get-element "[[file:a.png][desc]]" 'link)
                          (list :html-inline-images t
                                :html-inline-image-rules rules)))))
-
-(ert-deftest t--img-attr-names ()
-  "Tests for `org-w3ctr--img-attr-names'."
-  ;; Drift check: the routing list is pinned here.  Change it only with
-  ;; the WHATWG source (img and obsolete sections) in hand.
-  ($l t--img-attr-names
-      '("alt" "srcset" "sizes" "crossorigin" "usemap" "ismap" "controls"
-        "width" "height" "referrerpolicy" "decoding" "loading"
-        "fetchpriority"
-        "align" "border" "hspace" "vspace" "name" "longdesc" "lowsrc"
-        "datasrc" "datafld"))
-  ;; `src' is never routed to the <img>: the link owns the URL.
-  ($n (member "src" t--img-attr-names)))
-
-(ert-deftest t--split-img-attrs ()
-  "Tests for `org-w3ctr--split-img-attrs'."
-  ($l (t--split-img-attrs nil) '(nil . nil))
-  ;; Every image name goes to the <img> half, alone.
-  (dolist (name t--img-attr-names)
-    ($l (t--split-img-attrs (list (cons name "v")))
-        (cons (list (cons name "v")) nil)))
-  ;; Global names stay on the <figure> half, alone.
-  (dolist (name '("class" "id" "style" "title" "lang" "dir" "data-x"
-                  "aria-label" "onclick"))
-    ($l (t--split-img-attrs (list (cons name "v")))
-        (cons nil (list (cons name "v")))))
-  ;; Input order holds within each half; nil and t values pass through.
-  ($l (t--split-img-attrs
-       '(("class" . "a") ("width" . "48") ("ismap" . t)
-         ("id" . "x") ("alt" . "y") ("loading" . nil)))
-      '((("width" . "48") ("ismap" . t) ("alt" . "y") ("loading" . nil))
-        . (("class" . "a") ("id" . "x")))))
-
-(ert-deftest t--check-img-attrs ()
-  "Tests for `org-w3ctr--check-img-attrs'."
-  (let ((para (t-get-element "test" 'paragraph)))
-    ;; Historical image names are kept, not rejected.
-    ($l (t--check-img-attrs '(("alt" . "a") ("border" . "0")) para)
-        '(("alt" . "a") ("border" . "0")))
-    ($l (t--check-img-attrs nil para) nil))
-  ;; `src' is rejected with its offending value and source line.
-  (with-temp-buffer
-    (insert "#+attr_html: :src b.png\n[[file:a.png]]")
-    (let ((para (t-parse1 'paragraph)))
-      ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
-            (list 'org-w3ctr-error
-                  ($c "Image attribute :src (\"b.png\") is not allowed "
-                      "at line 1; the link sets the image URL, "
-                      "so write another link instead")))
-      ;; A node from another buffer must not report a line here.
-      (with-temp-buffer
-        (insert "unrelated buffer content\nline 2\n")
-        ($e!l (t--check-img-attrs '(("src" . "b.png")) para)
-              (list 'org-w3ctr-error
-                    ($c "Image attribute :src (\"b.png\") is not allowed; "
-                        "the link sets the image URL, "
-                        "so write another link instead")))))))
-
-(ert-deftest t--standalone-img-attrs ()
-  "Tests for `org-w3ctr--standalone-img-attrs'."
-  ($l (t--standalone-img-attrs
-       (t-get-element
-        "#+attr_html: :alt Tile :width 48 :class foo\n[[./1.png]]"
-        'paragraph))
-      '((("alt" . "Tile") ("width" . "48")) . (("class" . "foo"))))
-  ($l (t--standalone-img-attrs
-       (t-get-element
-        "#+attr__: [foo] (alt \"Tile\") ismap\n[[./1.png]]"
-        'paragraph))
-      '((("alt" . "Tile") ("ismap" . t)) . (("class" . "foo"))))
-  ($e! (t--standalone-img-attrs
-        (t-get-element "#+attr_html: :src b.png\n[[./1.png]]" 'paragraph))
-       'org-w3ctr-error))
 
 (ert-deftest t--format-image ()
   "Tests for `org-w3ctr--format-image'."
@@ -10759,66 +11398,6 @@ using `signal' for WINNER when the dispatcher signals an error."
             "<title>Test</title>\n"
             "<meta name=\"generator\" content=\"Org Mode\">\n"))))
 
-;;;; Default CSS export.
-
-(ert-deftest t-style-file-custom-set ()
-  "Tests for `org-w3ctr-style-file' custom setter."
-  (let ((setter (get 't-style-file 'custom-set))
-        (orig t-style-file)
-        (orig-cache t--style-cache))
-    (unwind-protect
-        (progn
-          (setq t--style-cache "cached")
-          (funcall setter 't-style-file nil)
-          ($n t-style-file)
-          ($n t--style-cache)
-          (setq t--style-cache "cached")
-          (funcall setter 't-style-file orig)
-          ($l t-style-file orig)
-          ($n t--style-cache)
-          ($e! (funcall setter 't-style-file "relative/style.css")))
-      (setq t-style-file orig
-            t--style-cache orig-cache))))
-
-(ert-deftest t--load-css ()
-  "Tests for `org-w3ctr--load-css'."
-  (let ((t-style nil) (t-style-file nil) (t--style-cache nil))
-    ($q (t--load-css nil) nil))
-  (let ((t-style "123") (t--style-cache nil))
-    ($l (t--load-css nil) "123"))
-  (let ((t-style "")
-        (t-style-file nil)
-        (t--style-cache nil))
-    ($l (t--load-css nil) nil))
-  (let ((t-style "    \t")
-        (t-style-file nil)
-        (t--style-cache nil))
-    ($l (t--load-css nil) nil))
-  ;; user CSS takes precedence over the cache
-  (let ((t-style "user") (t--style-cache (cons t-style-file "cached")))
-    ($l (t--load-css nil) "user"))
-  ;; nil style file ignores a stale cache
-  (let ((t-style nil) (t-style-file nil)
-        (t--style-cache (cons "/old.css" "<style>old</style>")))
-    ($q (t--load-css nil) nil))
-  ;; a matching cache entry is returned without touching `org-w3ctr--load-file'
-  (let ((t-style nil)
-        (t--style-cache (cons t-style-file "<style>cached</style>")))
-    ($l (t--load-css nil) "<style>cached</style>"))
-  ;; a mismatched cache entry reloads the current style file
-  (cl-letf (((symbol-function 't--load-file) #'identity)
-            (t-style "")
-            (t--style-cache (cons "/other.css" "<style>old</style>")))
-    (let ((expected (format "<style>\n%s\n</style>\n" t-style-file)))
-      ($l (t--load-css nil) expected)
-      ($l t--style-cache (cons t-style-file expected)))))
-
-(ert-deftest t-clear-css ()
-  "Tests for `org-w3ctr-clear-css'."
-  (let ((t--style-cache (cons "/a.css" "<style>x</style>")))
-    (t-clear-css)
-    ($q t--style-cache nil)))
-
 ;;;; Math config
 
 (ert-deftest t-math-head-default-function ()
@@ -11045,204 +11624,6 @@ using `signal' for WINNER when the dispatcher signals an error."
             "<script src=\"mjx.js\"></script>\n"
             "<script src=\"hl.js\"></script>\n"
             "</head>\n"))))
-
-;;;; Navbar
-
-(ert-deftest t--format-home/up ()
-  "Tests for `org-w3ctr--format-home/up'."
-  ;; The first %s is UP, the second HOME.
-  ($l (t--format-home/up "%s|%s" "u" "h") "u|h")
-  ;; Links go in verbatim, without HTML escaping.
-  ($l (t--format-home/up "%s %s" "<u>" "&h") "<u> &h")
-  ;; A literal %% survives.
-  ($l (t--format-home/up "100%% %s" "u" "h") "100% u")
-  ;; A non-string FMT signals `org-w3ctr-error' with our own message.
-  ($e!l (t--format-home/up nil "u" "h")
-        '(org-w3ctr-error "Invalid :html-home/up-format: nil"))
-  ($e!l (t--format-home/up 'foo "u" "h")
-        '(org-w3ctr-error "Invalid :html-home/up-format: foo"))
-  ;; `format' rejections are wrapped in `org-w3ctr-error' too.  Assert
-  ;; the symbol only: the message text is `format''s own and may drift.
-  ($e! (t--format-home/up "100%" "u" "h") 'org-w3ctr-error)
-  ($e! (t--format-home/up "%q%s" "u" "h") 'org-w3ctr-error))
-
-(ert-deftest t--format-legacy-navbar ()
-  "Tests for `org-w3ctr--format-legacy-navbar'."
-  ;; Missing and blank links both mean "no bar".
-  ($n (t--format-legacy-navbar '(:html-home/up-format "%s|%s")))
-  ($n (t--format-legacy-navbar '(:html-link-up " " :html-link-home "\t")))
-  (let ((info '(:html-link-up "" :html-link-home "")))
-    ($n (t--format-legacy-navbar info)))
-  (let ((info `( :html-link-up "1" :html-link-home "2"
-                 :html-home/up-format ,t-home/up-format)))
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
- <a href=\"2\"> HOME </a>\n</nav>\n")
-    (setq info (plist-put info :html-link-home ""))
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
- <a href=\"1\"> HOME </a>\n</nav>\n")
-    (setq info (plist-put info :html-link-up ""))
-    (setf (plist-get info :html-link-home) "2")
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"2\"> UP </a>
- <a href=\"2\"> HOME </a>\n</nav>\n"))
-  ;; A custom format string: UP first, HOME second, and the result
-  ;; normalized to exactly one trailing newline.
-  ($l (t--format-legacy-navbar
-       '(:html-link-up "u" :html-link-home "h"
-                       :html-home/up-format "[%s][%s]"))
-      "[u][h]\n")
-  ($l (t--format-legacy-navbar
-       '(:html-link-up "u" :html-link-home "h"
-                       :html-home/up-format "<%s %s>\n\n\n"))
-      "<u h>\n")
-  ;; A bad format string errors when the bar is built, and goes
-  ;; unnoticed when it is not.
-  ($e! (t--format-legacy-navbar
-        '(:html-link-up "u" :html-home/up-format "100%"))
-       'org-w3ctr-error)
-  ($n (t--format-legacy-navbar '(:html-home/up-format nil)))
-  (t-check-element-values
-   #'t--format-legacy-navbar
-   `(("#+html_link_up: https://example.com"
-      ,($c "<nav id=\"navbar\">\n <a href=\"https://example.com\"> UP "
-           "</a>\n <a href=\"https://example.com\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: https://a.com"
-      ,($c "<nav id=\"navbar\">\n <a href=\"https://a.com\"> UP "
-           "</a>\n <a href=\"https://a.com\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: a\n#+html_link_up:b"
-      ,($c "<nav id=\"navbar\">\n <a href=\"b\"> UP "
-           "</a>\n <a href=\"a\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: \n#+html_link_up:"
-      nil)
-     ;; The HTML_HOME/UP_FORMAT keyword, ox-html compatible: one line,
-     ;; or several lines joined with newlines.
-     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
-           "#+html_home/up_format: [%s][%s]")
-      "[u][h]\n")
-     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
-           "#+html_home/up_format: <nav>\n"
-           "#+html_home/up_format: %s %s\n"
-           "#+html_home/up_format: </nav>")
-      "<nav>\nu h\n</nav>\n"))
-   nil `( :html-link-up "" :html-link-home ""
-          :html-link-navbar nil
-          :html-home/up-format ,t-home/up-format)))
-
-(ert-deftest t--wrap-navbar ()
-  "Tests for `org-w3ctr--wrap-navbar'."
-  ($l (t--wrap-navbar "") "<nav id=\"navbar\">\n</nav>\n")
-  ($l (t--wrap-navbar "1") "<nav id=\"navbar\">\n1\n</nav>\n")
-  ;; Content passes through verbatim; the wrapper only adds the
-  ;; element and its surrounding newlines.
-  ($l (t--wrap-navbar "<a href=\"u\">U</a>\n<a href=\"h\">H</a>")
-      ($c "<nav id=\"navbar\">\n<a href=\"u\">U</a>\n"
-          "<a href=\"h\">H</a>\n</nav>\n"))
-  ;; Surrounding whitespace and newlines are trimmed: the block shape
-  ;; does not depend on how the caller formats its input.  Internal
-  ;; newlines are kept.
-  ($l (t--wrap-navbar "a\n") "<nav id=\"navbar\">\na\n</nav>\n")
-  ($l (t--wrap-navbar "\n  a\nb  \n\n") "<nav id=\"navbar\">\na\nb\n</nav>\n")
-  ;; Blank input is wrapped as an empty shell.
-  ($l (t--wrap-navbar "  \n ") "<nav id=\"navbar\">\n</nav>\n"))
-
-(ert-deftest t--format-navbar-vector ()
-  "Tests for `org-w3ctr--format-navbar-vector'."
-  ($l "" (t--format-navbar-vector []))
-  ($l (t--format-navbar-vector [("a" . "b")]) "\
-<nav id=\"navbar\">
-<a href=\"a\">b</a>
-</nav>\n")
-  ($l (t--format-navbar-vector [("a" . "b") ("c" . "d")]) "\
-<nav id=\"navbar\">
-<a href=\"a\">b</a>
-<a href=\"c\">d</a>
-</nav>\n")
-  ;; Link and name go in verbatim, without HTML escaping.
-  ($l (t--format-navbar-vector [("<u>" . "N")])
-      "<nav id=\"navbar\">\n<a href=\"<u>\">N</a>\n</nav>\n")
-  ;; An entry that is not a (URL . NAME) cons of strings is an error.
-  ($e! (t--format-navbar-vector [(a . "b")]) 'org-w3ctr-error)
-  ($e! (t--format-navbar-vector [("a" . b)]) 'org-w3ctr-error))
-
-(ert-deftest t--format-navbar-list ()
-  "Tests for `org-w3ctr--format-navbar-list'."
-  ;; A nil list and an all-blank list both mean "no links".
-  ($l (t--format-navbar-list nil nil) "")
-  (cl-letf (((symbol-function 'org-export-data)
-             (lambda (x _info) x))
-            ((symbol-function 't--wrap-navbar)
-             (lambda (x) x)))
-    ($l (t--format-navbar-list '("a") nil) "a")
-    ($l (t--format-navbar-list '("a" "b" "c") nil) "a\nb\nc")
-    ($l (t--format-navbar-list '("a" " " "\t" "\n" "e") nil) "a\ne")
-    ($l (t--format-navbar-list '(" " "\t") nil) "")))
-
-(ert-deftest t-navbar-default-format-function ()
-  "Tests for `org-w3ctr-navbar-default-format-function'."
-  ($it t-navbar-default-format-function
-    (let ((info '(:html-link-navbar [("a" . "b")])))
-      ($l (it info) "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n</nav>\n"))
-    (let ((info '(:html-link-navbar [("a" . "b") ("c" . "d")])))
-      ($l (it info)
-          ($c "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n"
-              "<a href=\"c\">d</a>\n</nav>\n")))
-    ;; An entry that is not a (URL . NAME) cons of strings is an error.
-    ($e! (it '(:html-link-navbar [(a . "b")])) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar [("a" . b)])) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar [(a . b)])) 'org-w3ctr-error)
-    ;; Neither a vector nor a proper list is an error.
-    ($e! (it '(:html-link-navbar "str")) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar ("a" . "b"))) 'org-w3ctr-error)
-    ;; No links anywhere is "".
-    ($l (it '(:html-link-navbar [])) "")
-    ;; An empty vector and a blank link list fall back to the legacy bar.
-    ($l (it '( :html-link-navbar [] :html-link-up "u" :html-link-home "h"
-               :html-home/up-format "%s|%s"))
-        "u|h\n")
-    (cl-letf (((symbol-function 'org-export-data) (lambda (x _info) x)))
-      ($l (it '( :html-link-navbar (" " "\t") :html-link-up "u"
-                 :html-link-home "h" :html-home/up-format "%s|%s"))
-          "u|h\n")))
-  (t-check-element-values
-   #'t-navbar-default-format-function
-   `(("" ,($c "<nav id=\"navbar\">\n<a href=\"https://example.com\">"
-              "example</a>\n</nav>\n")))
-   nil '( :html-link-navbar [("https://example.com" . "example")]
-          :html-navbar-format-function
-          t-navbar-default-format-function))
-  (t-check-element-values
-   #'t-navbar-default-format-function
-   `(("#+html_link_navbar: [[https://a.com][b]]"
-      "<nav id=\"navbar\">\n<a href=\"https://a.com\">b</a>\n</nav>\n")
-     ("#+html_link_navbar: [[https://a.com]]"
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n</nav>\n"))
-     (,($c "#+html_link_navbar: [[https://a.com]]\n"
-           "#+html_link_navbar: [[https://b.com]]")
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n<a href=\"https://b.com\">"
-           "https://b.com</a>\n</nav>\n"))
-     ("#+html_link_navbar: [[https://a.com]] [[https://b.com]]"
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n<a href=\"https://b.com\">"
-           "https://b.com</a>\n</nav>\n"))
-     ("#+html_link_navbar: 1 2 3"
-      "<nav id=\"navbar\">\n1 2 3\n</nav>\n")
-     ("#+html_link_navbar: \n#+html_link_home: 123"
-      ,($c "<nav id=\"navbar\">\n <a href=\"123\"> UP </a>\n"
-           " <a href=\"123\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_up: 456"
-      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
-           " <a href=\"456\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: 123\n#+html_link_up: 456"
-      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
-           " <a href=\"123\"> HOME </a>\n</nav>\n")))
-   nil `(:html-navbar-format-function
-         t-navbar-default-format-function
-         :html-link-up "" :html-link-home ""
-         :html-home/up-format ,t-home/up-format)))
 
 ;;;; CC license badges
 
@@ -11651,381 +12032,6 @@ using `signal' for WINNER when the dispatcher signals an error."
              (lambda (_h _i) t)))
     ($l (t-toc-headline-default-format-function nil nil)
         "<a href=\"#id\">TITLE</a>")))
-
-(ert-deftest t--get-info-toc-element ()
-  "Tests for `org-w3ctr--get-info-toc-element'."
-  ($l (t--get-info-toc-element '(:html-toc-element ul)) "ul")
-  ($l (t--get-info-toc-element '(:html-toc-element ol)) "ol")
-  ($e! (t--get-info-toc-element '(:html-toc-element dl)) 'org-w3ctr-error))
-
-(ert-deftest t--toc-alist-to-text ()
-  "Tests for `org-w3ctr--toc-alist-to-text'."
-  (let ((info '(:html-toc-element ul)))
-    ;; A flat list at the top level.
-    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 1)) info t)
-        "\n<ul class=\"toc\">\n<li>a</li>\n<li>b</li>\n</ul>\n")
-    ;; Entering a deeper level nests a list.
-    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 2)) info t)
-        ($c "\n<ul class=\"toc\">\n<li>a\n<ul class=\"toc\">\n<li>b"
-            "</li>\n</ul>\n</li>\n</ul>\n"))
-    ;; Leaving a level closes it before the entry.
-    ($l (t--toc-alist-to-text '(("a" . 1) ("b" . 2) ("c" . 1)) info t)
-        ($c "\n<ul class=\"toc\">\n<li>a\n<ul class=\"toc\">\n<li>b"
-            "</li>\n</ul>\n</li>\n<li>c</li>\n</ul>\n"))
-    ;; The two cases of Org commit 332695e85, where the scope semantics
-    ;; was fixed upstream.
-    ($l (t--toc-alist-to-text '(("1" . 1) ("1.1" . 2) ("2" . 1)) info t)
-        ($c "\n<ul class=\"toc\">\n<li>1\n<ul class=\"toc\">\n"
-            "<li>1.1</li>\n</ul>\n</li>\n<li>2</li>\n</ul>\n"))
-    ;; A first entry below the top level wraps in empty lists.
-    ($l (t--toc-alist-to-text '(("1" . 2) ("1.1" . 3) ("2" . 1)) info t)
-        ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n<li>1\n"
-            "<ul class=\"toc\">\n<li>1.1</li>\n</ul>\n</li>\n</ul>\n"
-            "</li>\n<li>2</li>\n</ul>\n"))
-    ;; Without top, the shallowest entry's level sets the base depth.
-    ($l (t--toc-alist-to-text '(("a" . 3)) info)
-        "\n<ul class=\"toc\">\n<li>a</li>\n</ul>\n")
-    ;; A later entry shallower than the first stays balanced.
-    ($l (t--toc-alist-to-text '(("Deep" . 3) ("Shallow" . 2)) info)
-        ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
-            "<li>Deep</li>\n</ul>\n</li>\n<li>Shallow</li>\n</ul>\n"))))
-
-;;;; TOC entry backend
-
-(ert-deftest t--toc-latex-fragment ()
-  "Tests for `org-w3ctr--toc-latex-fragment'."
-  ($l (t--toc-latex-fragment '(latex-fragment nil) nil
-                             '(:with-latex svg-by-mathjax))
-      "")
-  ;; Delimited server math strips SVG <a> wrappers and MathML hrefs
-  ;; while preserving <use xlink:href> and literal text.
-  (let* ((frag '(latex-fragment (:value "\\(\\eqref{eq1}\\)")))
-         (svg ($c "<svg><g><a href=\"#mjx-eqn%3Aeq1\">"
-                  "<use xlink:href=\"#MJX-1-A\"></use></a></g></svg>"))
-         (mml ($c "<math><mrow href=\"#mjx-eqn%3Aeq1\">"
-                  "<mtext>href=\"keep\"</mtext></mrow></math>"))
-         (cache (make-hash-table :test #'eq)))
-    (puthash frag svg cache)
-    ($l (t--toc-latex-fragment frag nil
-                               (list :with-latex 'svg-by-mathjax
-                                     :parse-tree '(org-data nil)
-                                     :html-latex-cache cache))
-        "<svg><g><use xlink:href=\"#MJX-1-A\"></use></g></svg>")
-    (puthash frag mml cache)
-    ($l (t--toc-latex-fragment frag nil
-                               (list :with-latex 'mathml-by-mathjax
-                                     :parse-tree '(org-data nil)
-                                     :html-latex-cache cache))
-        "<math><mrow><mtext>href=\"keep\"</mtext></mrow></math>")))
-
-(ert-deftest t--toc-entry-channel-assumptions ()
-  "The TOC-entry swap in `org-w3ctr--build-toc' leans on ox.el internals.
-
-Guard the cheap properties the swap relies on, so an Org version bump
-that changes them fails here instead of corrupting a TOC silently."
-  ;; Org reads the three swapped slots directly from INFO.  Keep them
-  ;; uncached so both Org and the TOC renderer see the same values
-  ;; throughout the temporary backend switch.
-  ($n (memq :back-end t--oinfo-cache-props))
-  ($n (memq :translate-alist t--oinfo-cache-props))
-  ($n (memq :exported-data t--oinfo-cache-props))
-  ;; The TOC-entry backend is unnamed, so filters get nil -- the same
-  ;; as through `org-export-data-with-backend'.
-  ($n (org-export-backend-name t--toc-entry-backend))
-  ;; Its full table puts the overrides before the inherited transcoders,
-  ;; which `org-export-transcoder' picks with `assq'.  The link override
-  ;; is a compiled function here, not a symbol, so check it is a function
-  ;; and not the w3ctr link transcoder.
-  ($s (functionp (cdr (assq 'link t--toc-entry-translate-alist))))
-  ($nq (cdr (assq 'link t--toc-entry-translate-alist)) 't-link)
-  ($l (cdr (assq 'footnote-reference t--toc-entry-translate-alist))
-      'ignore)
-  ($l (cdr (assq 'target t--toc-entry-translate-alist))
-      'ignore)
-  ($s (functionp (cdr (assq 'radio-target t--toc-entry-translate-alist))))
-  ;; The w3ctr transcoders still follow the overrides.
-  ($l (cdr (assq 'plain-text t--toc-entry-translate-alist))
-      't-plain-text))
-
-;;;; TOC assembly
-
-(ert-deftest t--build-toc ()
-  "Tests for `org-w3ctr--build-toc'."
-  (cl-letf (((symbol-function 'org-export-collect-headlines)
-             (lambda (_i _d &optional _s) '(h1 h2)))
-            ((symbol-function 'org-export-get-relative-level)
-             (lambda (h _i) (if (eq h 'h1) 1 2))))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul
-                              :html-toc-headline-format-function
-                              (lambda (h _i) (symbol-name h))))
-        ($c "\n<ul class=\"toc\">\n<li>h1\n<ul class=\"toc\">\n<li>h2"
-            "</li>\n</ul>\n</li>\n</ul>\n")))
-  ;; No headline in range, no table.
-  (cl-letf (((symbol-function 'org-export-collect-headlines)
-             (lambda (_i _d &optional _s) nil)))
-    ($n (t--build-toc 2 (list :html-toc-element 'ul))))
-  ;; A formatter is required only when there are entries.
-  (cl-letf (((symbol-function 'org-export-collect-headlines)
-             (lambda (_i _d &optional _s) '(h1)))
-            ((symbol-function 'org-export-get-relative-level)
-             (lambda (_h _i) 1)))
-    ($e!l (t--build-toc 2 (list :html-toc-element 'ul))
-          '(org-w3ctr-error "Invalid :html-toc-headline-format-function: nil"))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul
-                              :html-toc-headline-format-function
-                              (lambda (h _i) (format "HOOK %s" h))))
-        "\n<ul class=\"toc\">\n<li>HOOK h1</li>\n</ul>\n"))
-  ;; SCOPE also shifts the nesting start: a scoped table begins one
-  ;; level below its first entry, a full one at level zero.
-  (cl-letf (((symbol-function 'org-export-collect-headlines)
-             (lambda (_i _d &optional _s) '(h1)))
-            ((symbol-function 'org-export-get-relative-level)
-             (lambda (_h _i) 2)))
-    (let ((info (list :html-toc-element 'ul
-                      :html-toc-headline-format-function
-                      (lambda (h _i) (symbol-name h)))))
-      ($l (t--build-toc 2 info)
-          ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
-              "<li>h1</li>\n</ul>\n</li>\n</ul>\n"))
-      ($l (t--build-toc 2 info 'scope-el)
-          "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n"))
-    ;; Invalid hook or non-string entry result signals org-w3ctr-error.
-    ($e! (t--build-toc 2 (list :html-toc-element 'ul
-                               :html-toc-headline-format-function "bad"))
-         'org-w3ctr-error)
-    ($e! (t--build-toc 2 (list :html-toc-element 'ul
-                               :html-toc-headline-format-function
-                               (lambda (_h _i) nil)))
-         'org-w3ctr-error)
-    ($e! (t--build-toc 2 (list :html-toc-element 'ul
-                               :html-toc-headline-format-function
-                               (lambda (_h _i) 42)))
-         'org-w3ctr-error)))
-
-(ert-deftest t--build-toc-restores-channel-slots ()
-  "`org-w3ctr--build-toc' restores the swapped channel slots."
-  (with-temp-buffer
-    (insert "* One\n")
-    (org-mode)
-    (let* ((env (org-export-get-environment 'w3ctr))
-           (tree (org-element-parse-buffer))
-           (backend (org-export-get-backend 'w3ctr))
-           (alist (org-export-get-all-transcoders 'w3ctr))
-           (make-info
-            (lambda ()
-              (org-combine-plists
-               env
-               (list :parse-tree tree
-                     :back-end backend
-                     :translate-alist alist
-                     :exported-data (make-hash-table :test 'eq)
-                     :internal-references nil)))))
-      ;; Normal return: the three slots come back unchanged.
-      (let* ((info (funcall make-info))
-             (hash (plist-get info :exported-data)))
-        (t--build-toc 1 info)
-        ($q (plist-get info :back-end) backend)
-        ($q (plist-get info :translate-alist) alist)
-        ($q (plist-get info :exported-data) hash))
-      ;; A signal mid-loop still restores them.
-      (let* ((info (funcall make-info))
-             (hash (plist-get info :exported-data)))
-        (plist-put info :html-toc-headline-format-function
-                   (lambda (_h _i) (error "boom")))
-        ($e! (t--build-toc 1 info))
-        ($q (plist-get info :back-end) backend)
-        ($q (plist-get info :translate-alist) alist)
-        ($q (plist-get info :exported-data) hash)))))
-
-(ert-deftest t--build-toc-keeps-oinfo-pid ()
-  "`org-w3ctr--build-toc' keeps INFO's identity, so OINFO pids stay put.
-
-A title rendered for the TOC reads cached keys through the same INFO
-plist, so the cache hits and the oclosure's pid does not flip."
-  (skip-unless t--oinfo-cache-p)
-  (with-temp-buffer
-    (insert "* One\n")
-    (org-mode)
-    (let* ((info (org-combine-plists
-                  (org-export-get-environment 'w3ctr)
-                  (list :parse-tree (org-element-parse-buffer)
-                        :back-end (org-export-get-backend 'w3ctr)
-                        :translate-alist (org-export-get-all-transcoders 'w3ctr)
-                        :exported-data (make-hash-table :test 'eq)
-                        :internal-references nil)))
-           (o (t--oinfo-oget :with-smart-quotes)))
-      (t--pget info :with-smart-quotes)
-      ($q (t--oinfo--pid o) info)
-      (t--build-toc 1 info)
-      ($q (t--oinfo--pid o) info))))
-
-(ert-deftest t--build-table-of-contents ()
-  "Tests for `org-w3ctr--build-table-of-contents'."
-  (let (seen)
-    (cl-letf (((symbol-function 't--build-toc)
-               (lambda (d _i &optional _s) (setq seen d) "TOC")))
-      ;; The depth comes from :with-toc; t passes nil (unlimited).
-      ($l (t--build-table-of-contents
-           '( :with-toc 2 :html-toplevel-hlevel 3
-              :html-toc-title "Table of Contents"))
-          "<nav id=\"toc\">\n<h3>Table of Contents</h3>TOC</nav>\n")
-      ($l seen 2)
-      ($l (t--build-table-of-contents
-           '(:with-toc t :html-toplevel-hlevel 2 :html-toc-title "TOC"))
-          "<nav id=\"toc\">\n<h2>TOC</h2>TOC</nav>\n")
-      ($n seen)
-      ;; Invalid :html-toplevel-hlevel signals org-w3ctr-error.
-      ($e! (t--build-table-of-contents
-            '(:with-toc 2 :html-toplevel-hlevel 1))
-           'org-w3ctr-error)))
-  ;; A missing title falls back to `org-w3ctr-toc-title'.
-  (cl-letf (((symbol-function 't--build-toc)
-             (lambda (_d _i &optional _s) "TOC")))
-    ($l (t--build-table-of-contents '(:with-toc 2 :html-toplevel-hlevel 3))
-        "<nav id=\"toc\">\n<h3>Table of Contents</h3>TOC</nav>\n"))
-  ;; No entries, no block.
-  (cl-letf (((symbol-function 't--build-toc) (lambda (_d _i &optional _s) nil)))
-    ($n (t--build-table-of-contents
-         '( :with-toc 2 :html-toplevel-hlevel 3
-            :html-toc-title "Table of Contents"))))
-  ;; A nil :with-toc means no table at all: the builder is not even
-  ;; asked (its nil depth means "unlimited" instead).
-  (cl-letf (((symbol-function 't--build-toc)
-             (lambda (_d _i &optional _s) "TOC")))
-    ($n (t--build-table-of-contents
-         '( :with-toc nil :html-toplevel-hlevel 3
-            :html-toc-title "Table of Contents")))))
-
-(ert-deftest t--list-of-elements ()
-  "Tests for `org-w3ctr--list-of-elements'."
-  (cl-letf (((symbol-function 'org-export-get-caption)
-             (lambda (_e &optional _s) "CAP"))
-            ((symbol-function 'org-export-data) (lambda (c _i) c))
-            ((symbol-function 't--element-id)
-             (lambda (_e _i &optional _n) "id")))
-    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
-        "<ul class=\"index\">\n<li><a href=\"#id\">CAP</a></li>\n</ul>"))
-  ;; Without a label the entry is plain text.
-  (cl-letf (((symbol-function 'org-export-get-caption)
-             (lambda (_e &optional _s) "CAP"))
-            ((symbol-function 'org-export-data) (lambda (c _i) c))
-            ((symbol-function 't--element-id)
-             (lambda (_e _i &optional _n) nil)))
-    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
-        "<ul class=\"index\">\n<li>CAP</li>\n</ul>"))
-  ;; The short caption wins over the full one.
-  (cl-letf (((symbol-function 'org-export-get-caption)
-             (lambda (_e &optional short) (if short "SHORT" "FULL")))
-            ((symbol-function 'org-export-data) (lambda (c _i) c))
-            ((symbol-function 't--element-id)
-             (lambda (_e _i &optional _n) nil)))
-    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
-        "<ul class=\"index\">\n<li>SHORT</li>\n</ul>"))
-  ;; Without a short caption, the full one is used.
-  (cl-letf (((symbol-function 'org-export-get-caption)
-             (lambda (_e &optional short) (unless short "FULL")))
-            ((symbol-function 'org-export-data) (lambda (c _i) c))
-            ((symbol-function 't--element-id)
-             (lambda (_e _i &optional _n) nil)))
-    ($l (t--list-of-elements (lambda (_i) '(e1)) nil)
-        "<ul class=\"index\">\n<li>FULL</li>\n</ul>"))
-  ;; No entries, no list.
-  ($n (t--list-of-elements (lambda (_i) nil) nil))
-  ;; End-to-end: a table with an explicit id attribute is linked in
-  ;; #+TOC: tables, matching the id on <table>.
-  (let ((out (org-export-string-as
-              "#+TOC: tables\n\n#+caption: My Table\n#+attr__: (id tbl1)\n| a |"
-              'w3ctr t)))
-    ($s (string-match-p "<li><a href=\"#tbl1\">My Table</a></li>" out))
-    ($s (string-match-p "<table id=\"tbl1\">" out))))
-
-(ert-deftest t--list-of-elements-fragment-links ()
-  "Encode fragments in heading self-links, the TOC and both block indexes."
-  (let* ((org-export-use-babel nil)
-         (doc (concat "#+OPTIONS: toc:nil num:nil\n"
-                      "#+TOC: headlines\n#+TOC: tables\n#+TOC: listings\n"
-                      "* Heading\n:PROPERTIES:\n:CUSTOM_ID: h%41\u00e9\n:END:\n"
-                      "#+caption: Table\n#+attr_html: :id t%41\u00e9\n| a |\n\n"
-                      "#+caption: Listing\n#+attr_html: :id s%41\u00e9\n"
-                      "#+begin_src text\na\n#+end_src\n\n"
-                      "#+caption: Anonymous\n#+begin_src text\nb\n#+end_src\n"))
-         (opts '(:html-fontify-method nil :html-self-link-headlines t))
-         (out (org-export-string-as doc 'w3ctr t opts)))
-    (dolist (markup '("id=\"h%41\u00e9\"" "id=\"t%41\u00e9\"" "id=\"s%41\u00e9\""
-                      "<a class=\"self-link\" href=\"#h%2541%C3%A9\""
-                      "<li><a href=\"#h%2541%C3%A9\">Heading</a></li>"
-                      "<li><a href=\"#t%2541%C3%A9\">Table</a></li>"
-                      "<li><a href=\"#s%2541%C3%A9\">Listing</a></li>"
-                      "<li>Anonymous</li>"))
-      ($s (string-search markup out)))))
-
-(ert-deftest t--list-of-elements-math ()
-  "Index links flatten reference text and leave equation ids in the caption."
-  (let ((doc (concat "#+TOC: tables\n#+TOC: listings\n"
-                     "#+NAME: tbl\n#+CAPTION: Ref \\eqref{x}\n| a |\n\n"
-                     "#+NAME: src\n#+CAPTION: Eq \\(x\\)\n"
-                     "#+begin_src text\na\n#+end_src")))
-    (cl-letf (((symbol-function 't--render-math-document)
-               (lambda (entries _mode _info)
-                 (vconcat
-                  (mapcar (lambda (entry)
-                            (if (eq t (plist-get entry :reference))
-                                "<a href=\"#mjx-eqn:x\">(1)</a>"
-                              "<math id=\"mjx-eqn:x\">x</math>"))
-                          entries)))))
-      (let ((html (org-export-string-as doc 'w3ctr nil '(:with-latex mathml-by-mathjax))))
-        ($s (string-search "<a href=\"#tbl\">Ref (1)</a>" html))
-        ($s (string-search "<a href=\"#src\">Eq <math>x</math></a>" html))
-        ($s (string-search "<caption>Ref <a href=\"#mjx-eqn:x\">(1)</a></caption>" html))
-        ($s (string-search "<math id=\"mjx-eqn:x\">x</math>" html))))))
-
-(ert-deftest t--list-of-listings ()
-  "Tests for `org-w3ctr--list-of-listings'."
-  (let (seen)
-    (cl-letf (((symbol-function 't--list-of-elements)
-               (lambda (fn _i) (setq seen fn) "X")))
-      ($l (t--list-of-listings nil) "X")
-      ($q seen #'org-export-collect-listings))))
-
-(ert-deftest t--list-of-tables ()
-  "Tests for `org-w3ctr--list-of-tables'."
-  (let (seen)
-    (cl-letf (((symbol-function 't--list-of-elements)
-               (lambda (fn _i) (setq seen fn) "X")))
-      ($l (t--list-of-tables nil) "X")
-      ($q seen #'org-export-collect-tables))))
-
-(ert-deftest t--keyword-toc ()
-  "Tests for `org-w3ctr--keyword-toc'."
-  (cl-letf (((symbol-function 't--list-of-tables) (lambda (_i) "TABLES"))
-            ((symbol-function 't--list-of-listings) (lambda (_i) "LISTINGS"))
-            ((symbol-function 't--build-toc)
-             (lambda (d _i &optional s) (format "TOC %S %S" d s))))
-    ($l (t--keyword-toc nil "tables" nil) "TABLES")
-    ($l (t--keyword-toc nil "listings" nil) "LISTINGS")
-    ($l (t--keyword-toc nil "headlines" nil) "TOC nil nil")
-    ($l (t--keyword-toc nil "headlines 3" nil) "TOC 3 nil")
-    ;; Case is not significant for the list kinds or "headlines".
-    ($l (t--keyword-toc nil "Tables" nil) "TABLES")
-    ($l (t--keyword-toc nil "HEADLINES 2" nil) "TOC 2 nil")
-    ;; :target resolves the link; local scopes to KEYWORD.
-    (cl-letf (((symbol-function 'org-export-resolve-link)
-               (lambda (l _i) (format "RESOLVED %s" l))))
-      ($l (t--keyword-toc 'kw "headlines 2 :target \"file:foo.org\"" nil)
-          "TOC 2 \"RESOLVED file:foo.org\"")
-      ($l (t--keyword-toc 'kw "headlines :target file:foo.org" nil)
-          "TOC nil \"RESOLVED file:foo.org\"")
-      ($l (t--keyword-toc 'kw "headlines local" nil) "TOC nil kw")
-      ;; The depth is the number right after "headlines", not any
-      ;; number in the value (a :target path may carry some).
-      ($l (t--keyword-toc nil "headlines :target \"report-2.org\"" nil)
-          "TOC nil \"RESOLVED report-2.org\"")
-      ;; A :target takes precedence over local.
-      ($l (t--keyword-toc 'kw "headlines local :target \"x\"" nil)
-          "TOC nil \"RESOLVED x\""))
-    ;; No match (including prefix-only "headlinesfoo"), no output.
-    ($n (t--keyword-toc nil "headlinesfoo" nil))
-    ($n (t--keyword-toc nil "nothing" nil))))
 
 ;;;; Template
 
