@@ -13,7 +13,7 @@ description: Verify changes to ox-w3ctr beyond the ERT suite — build the shipp
 - A new definition-time switch or feature flag exists.
 - The request is "check the exports", "does it still work", "全局检查一个".
 
-Unit tests cannot see any of this; they assert single elements.
+The ERT suite includes fixed same-process fixtures. Use the corpus scripts to check the same properties on real documents.
 
 ## The four layers
 
@@ -21,7 +21,7 @@ Unit tests cannot see any of this; they assert single elements.
 |---|---|---|---|
 | ERT unit tests | element output, contracts | `ox-w3ctr-tests.el` | yes |
 | Source-scanning tests | drift between lists and code (a cached key never read, a test namespace colliding with production) | same file | yes |
-| Corpus harness | global invariants: cache transparency, HTML validity, anchor integrity, retention, timings | this skill's `scripts/` (builds and outputs under `scratch/build`, gitignored) | no |
+| Corpus harness | cache transparency, HTML structure, anchor integrity, repeatability, retention and timings | this skill's `scripts/` | scripts only |
 | Load-time assertions | platform preconditions (`plist-put` writes in place) | head of `ox-w3ctr.el` | yes |
 
 ## Workflow
@@ -37,11 +37,15 @@ Unit tests cannot see any of this; they assert single elements.
    pass (per-document `hash=`/`norm=`/`refs=`, HTML and anchor checks in the
    same export).  Compare the `norm=` columns; both scripts export the corpus
    once each, so run them once, at the end.
-3. **Differential check**: for an optional layer, the layer-on and layer-off
+3. **Same-process comparisons** use `scripts/verify-metamorphic.el` for
+   repeatability, cross-document leakage and batch fast-path changes.
+   Follow [the recipe](references/harness.md#same-process-comparisons)
+   for one DOC, a DOC/OTHER_DOC pair or DRAFTS. Keep generated IDs intact.
+4. **Differential check**: for an optional layer, the layer-on and layer-off
    builds must produce byte-identical output.  Normalize only what is
    environmental (the export-timestamp comment, Org's random reference ids),
    and *prove* a difference is environmental by re-running the same build.
-4. **Report numbers, not adjectives** — hashes, counts, seconds, and the
+5. **Report numbers, not adjectives** — hashes, counts, seconds, and the
    command that produced them.
 
 ## Source-level checks (refactors, reorders)

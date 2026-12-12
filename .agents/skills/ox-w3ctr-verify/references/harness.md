@@ -9,9 +9,58 @@ whole exports against a corpus of real documents.
 | `verify-oinfo.el` | cache transparency (ON vs OFF hashes), per-key lookup counts, keys never touched, retention (a full export leaves no INFO in the caches, an aborted one does, the opt-in `org-w3ctr-oinfo-cleanup-before-export` hook clears it), 20 single-run timings |
 | `verify-html.el` | Check one trusted Org file with `DOC` or a corpus with `DRAFTS`. Uses the same structural checks as `verify-corpus.el` and omits the hashes. |
 | `verify-corpus.el` | Export once per document, check the original HTML, report raw and normalized hashes, and fail on any error. |
+| `verify-metamorphic.el` | Compare repeated exports, A → B → A and the raw-read fast path in one Emacs process. Save differing HTML pairs. |
 | `bench-oinfo.el` | `t--pget` vs `plist-get` on a real INFO plist captured from an export: it times `(funcall 'closure info)`, which is what the inlined call site compiles into, so no compilation step is needed |
 | `dump-export.el` | export one document to a file, for diffing two builds |
 | `e2e.el` | a real `org-export-string-as` through MathJax, expecting `<math>`; needs the node helper |
+
+## Same-process comparisons
+
+Run [verify-metamorphic.el](../scripts/verify-metamorphic.el) from the
+repository root or a complete build with the assets and optional engines
+needed by the documents. Use a fresh batch Emacs. The following examples
+assume the repository root and use paths relative to it.
+
+```bash
+SKILLDIR="$PWD/.agents/skills/ox-w3ctr-verify/scripts"
+DOC=doc/element-spec.org \
+  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+DOC=doc/element-spec.org OTHER_DOC=doc/lisp-export.org \
+  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+DRAFTS=../drafts \
+  "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-metamorphic
+```
+
+`DOC` selects A and takes precedence over `DRAFTS`. Set `OTHER_DOC` to
+a different file for B. Corpus mode takes each visible child directory
+with an `index.org` file, excluding `node_modules`. In directory-name
+order, each A gets the next file as B and the last gets the first.
+A single file exercises repeat and fast-path checks only.
+
+| Summary field | Exports compared in one process |
+|---|---|
+| `repeat` | Visit A twice in fresh Org buffers and compare both results. |
+| `after-B` | Export B, then revisit A and compare with A immediately before B. |
+| `fast` | Read A into a temporary buffer, set its file name and directory, skip Org mode and compare with the first A. |
+
+Each field counts equal pairs. A complete corpus with N > 1 documents
+performs 5N exports and 3N comparisons. Each B is a real export. If
+it fails, the harness records an error and still checks A for leakage.
+The runner exits unsuccessfully on any error, mismatch or empty input.
+
+The runner compares complete pages as UTF-8 bytes with LF line endings.
+It disables file-local settings, Babel, W3CTR Lisp evaluation and the
+export timestamp, including an explicit `timestamp:t`. It preserves
+generated IDs and fragments. Use trusted inputs whose output is
+independent of mode hooks and local variables. A difference can also
+indicate that an input depends on Org mode initialization.
+
+For a mismatch, the preceding `CASE` line gives the input paths.
+`MISMATCH` reports the stage, zero-based first byte offset, both lengths
+and a fresh directory under `scratch/build/metamorphic/`. Compare the
+saved `expected.html` and `actual.html` before rebuilding. No HTML is
+saved for matching pairs. Use `verify-corpus.el` separately for structural
+validation. Equal bytes alone do not establish valid HTML.
 
 ## Independent HTML checks
 
@@ -67,9 +116,8 @@ grep '^RESULT' scratch/build/corpus-on.txt   # expect zero errors, duplicate IDs
 diff <(grep '^BATCH ' scratch/build/corpus-on.txt | awk '{print $2, $4}' | sort) \
      <(grep '^BATCH ' /tmp/corpus-on-2.txt     | awk '{print $2, $4}' | sort)
 
-# `hash=' is the raw export and moves between runs for a document that holds
-# anonymous elements — the `refs=' column says which ones (4 of the 57 today).
-# Never diff raw hashes; diff `norm=' (timestamp and those ids normalized).
+# Compare norm= for historical corpus baselines. Use verify-metamorphic
+# to detect changes in generated IDs with timestamps disabled.
 
 # the micro benchmark (best of three runs per key; it compares the cache
 # against plist-get inside one build, so the shipped build is enough)
@@ -108,32 +156,19 @@ diff <(grep '^BATCH ' scratch/build/corpus-on.txt  | awk '{print $2, $4}' | sort
 path works — the shell converts it for the native Emacs).  Documents
 are only read.
 
-## Normalize before comparing
+## Comparing builds
 
-Two things in the output are not part of its meaning:
+`verify-corpus.el` keeps the historical `norm=` hash for revision and
+cache comparisons. It masks export timestamps and strings matching
+the Org reference pattern. `refs=` counts matches, including repeated
+uses of the same ID. Current W3CTR generates deterministic references,
+so masking them could hide a regression. The same-process checks above
+compare the original IDs.
 
-- the export-timestamp comment (`<!-- 2026-…Z -->`) — a fresh time per export;
-- **Org's random reference ids** (`orgXXXXXXX`, 7 or 8 random hex digits).
-  Org's `org-export-new-reference` (ox.el) hands one to every element that
-  reaches `(t (org-export-get-reference datum info))` in `t--reference`, i.e.
-  elements without `CUSTOM_ID`/`#+NAME`/`ID` — an unnamed `#+begin_example`,
-  for instance.  This makes such exports **unreproducible** (same flavour, two
-  runs, different ids); the fix is an explicit id in the document, and the
-  back-end-side item is the "explicit anchors instead of random reference ids"
-  note in AGENTS.md.  `verify-corpus.el` normalizes them into `norm=` and
-  counts them in `refs=` (4 of the 57 documents today, and the affected set
-  varies with the run) — never diff the raw `hash=`.
-- a **stale saved baseline**.  `cp scratch/build/*.txt /tmp/` keeps the last
-  run, but if that run predates a change to shared output (v0.2.12 rewrote
-  headlines, so every document's `norm=` moved), the diff flags all 57
-  documents.  Compare against the parent revision instead:
-  `git show HEAD~1:ox-w3ctr.el`, build it, run `verify-corpus` once, and
-  diff the two `norm=` columns.
-
-So: normalize both, then compare.  When a document still differs, dump both
-builds (`dump-export.el`) and diff the *raw* HTML — a difference must be
-explained (a real one, or another environmental source), not normalized away
-by reflex.
+Use a baseline from the intended parent revision. If two hashes differ,
+repeat the same build and inspect the first differing output. Check
+whether the input, export settings or environment changed before
+attributing the difference to the code.
 
 ## What the corpus has established (2026-09, 57 documents, 4.0 MB of HTML)
 
