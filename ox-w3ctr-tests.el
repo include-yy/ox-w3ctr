@@ -2528,6 +2528,15 @@ int a = 1;</code></p>\n</details>")
              "[<a href=\"#fn-3\">3</a>], [<a href=\"#fn-4\">4</a>].</p>")
          html))))
 
+(ert-deftest t-footnote-reference-fragment ()
+  "Encode repeated footnote fragments once and keep the label and ID literal."
+  (let ((html (org-export-string-as
+               "A[fn:中文%41] B[fn:中文%41].\n\n[fn:中文%41] Note."
+               'w3ctr t '(:html-footnote-wrapper ("[" . "]"))))
+        (ref "[<a href=\"#fn-%E4%B8%AD%E6%96%87%2541\">中文%41</a>]"))
+    ($s (string-search ($c "A" ref " B" ref) html))
+    ($s (string-search "<dt id=\"fn-中文%41\">[中文%41]</dt>" html))))
+
 (ert-deftest t--footnote-definition ()
   "Tests for `org-w3ctr--footnote-definition'."
   (cl-letf (((symbol-function 'org-export-data)

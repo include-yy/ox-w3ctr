@@ -2982,7 +2982,7 @@ separated by `:html-footnote-separator'; wrapping uses
           (key (or (t--footnote-named-label label)
                    (org-export-get-footnote-number footnote-reference info))))
      (t--footnote-wrap
-      (format "<a href=\"#%s\">%s</a>" (t--footnote-id key) key)
+      (format "<a href=\"#%s\">%s</a>" (url-hexify-string (t--footnote-id key)) key)
       info))))
 
 (defun t--footnote-definition (definition info)
