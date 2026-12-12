@@ -933,23 +933,33 @@ such as file:a.png in `[[URL][file:a.png]]' then remains text."
 These are the formats modern browsers render natively in an
 <img> element.")
 
-(defconst t-inline-image-path-regexp
-  (concat (regexp-opt t-inline-image-extensions)
+(defconst t--inline-image-url-tail
+  (concat "[^?#]*" (regexp-opt t-inline-image-extensions)
           "\\(?:[?#].*\\)?\\'")
-  "Regexp matching a link path that points to an inlinable image.
+  "Regexp matching an image path and optional URL query and fragment.
+Anchor it at the start of the path so a suffix in the query or
+fragment cannot match on its own.")
 
-The extension must end the path, optionally followed by a query
-string or a fragment, so that for example \"img.png.txt\" is not
-mistaken for an image.")
+(defconst t-inline-image-path-regexp
+  (concat "\\`" t--inline-image-url-tail)
+  "Regexp matching an image URL path, optionally with a query or fragment.
+For example, \"a.png?v=1\" matches and \"article?name=a.png\" does not.")
 
 (defcustom t-inline-image-rules
-  `(("file" . ,t-inline-image-path-regexp)
-    ("http" . ,t-inline-image-path-regexp)
-    ("https" . ,t-inline-image-path-regexp))
+  ;; Org includes the //authority in the path of HTTP and HTTPS links.
+  (let ((http (concat "\\`//[^/?#]+/" t--inline-image-url-tail)))
+    `(("file" . ,(concat (regexp-opt t-inline-image-extensions) "\\'"))
+      ("http" . ,http)
+      ("https" . ,http)))
   "Alist of (TYPE . REGEXP) rules for recognizing inline images.
 TYPE is a link type string.  Match REGEXP against the parsed link path,
 ignoring case.  A nil alist uses `org-export-default-inline-image-rule'.
 Set `org-w3ctr-inline-images' to nil to disable inline images.
+
+By default, HTTP and HTTPS links need an image extension at the end
+of the URL path, before any query or fragment.  For file links, the
+extension must end the file name.  Both ? and # are literal file
+name characters, and Org separates any ::search option beforehand.
 
 Data-URI images are supported explicitly, without automatic encoding:
 evaluate (org-link-set-parameters \"data\") once and add

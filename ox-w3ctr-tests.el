@@ -1581,8 +1581,47 @@ must be classified here so the exclusion list cannot drift silently."
                  "img.bmp" "img.ico" "img.apng"
                  "img.png?x=1" "img.png#frag"))
       ($s (string-match-p t-inline-image-path-regexp p)))
-    (dolist (p '("img.png.txt" "img.tiff" "img.heic" "img.jp2"))
+    (dolist (p '("img.png.txt" "img.tiff" "img.heic" "img.jp2"
+                 "article?name=a.png" "article#demo.svg"))
       ($n (string-match-p t-inline-image-path-regexp p)))))
+
+(ert-deftest t-inline-image-rules ()
+  "Check default image recognition on direct links and link descriptions."
+  (pcase-dolist
+      (`(,path ,imagep ,url)
+       '(("https://example.org/article?name=a.png" nil)
+         ("http://example.org/article#demo.svg" nil)
+         ("https://example.org?next=/a.png" nil)
+         ("https://example.png" nil)
+         ("https://example.org/a.PNG?size=1#top" t)
+         ("http://example.org/a.svg#demo" t)
+         ("file:a.png#b" nil "a.png%23b")
+         ("file:a.png?b" nil "a.png%3Fb")
+         ("file:a#b.png" t "a%23b.png")
+         ("file:a?b.png" t "a%3Fb.png")
+         ("file:a.png::#target" t "a.png#target")))
+    (let* ((dest (or url path))
+           (img (format "<img src=\"%s\" alt=\"\">" dest))
+           (direct (org-export-string-as (format "[[%s]]" path) 'w3ctr t))
+           (linked (org-export-string-as
+                    (format "[[https://outer.org][%s]]" path) 'w3ctr t)))
+      (should (string-search (if imagep img (format "<a href=\"%s\">" dest))
+                             direct))
+      (should (string-search (format "<a href=\"https://outer.org\">%s</a>"
+                                     (if imagep img path))
+                             linked))
+      (dolist (html (list direct linked))
+        (should (eq imagep (and (string-search "<figure>" html) t))))))
+  ;; A custom rule can still select a resource by its query string.
+  (let ((out (org-export-string-as
+              "[[https://example.org/image?id=42]]" 'w3ctr t
+              '(:html-inline-image-rules (("https" . "[?]id=42\\'"))))))
+    ($s (string-search "<img src=\"https://example.org/image?id=42\"" out)))
+  ;; An explicit nil selects Org's rules instead of the W3CTR defaults.
+  (let* ((org-export-default-inline-image-rule '(("file" . "\\.custom\\'")))
+         (out (org-export-string-as "[[file:a.custom]]" 'w3ctr t
+                                    '(:html-inline-image-rules nil))))
+    ($s (string-search "<img src=\"a.custom\"" out))))
 
 (ert-deftest t--get-inline-image-rules ()
   "Tests for `org-w3ctr--get-inline-image-rules'."

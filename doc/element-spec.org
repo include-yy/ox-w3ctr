@@ -660,7 +660,11 @@ A date without a clock is [2026-12-13 Sun].
   =:html-external-link-function=.  W3CTR does not prepend the navigation
   home URL to file links.
 - Images :: With =html-inline-images:t=, a matching undescribed link
-  uses =img=.  An image path used as a link description can become a
+  uses =img=.  The default HTTP and HTTPS rules check the extension
+  at the end of the URL path, ignoring the host, query and fragment.
+  The default file rule checks the full file name, including any
+  literal =?= or =#=, after Org separates the search option.
+  An image path used as a link description can become a
   clickable image.  Default alternative text is empty.  With the switch
   off, image links are ordinary links.  See [[#el-paragraph][figure placement]].
 - Reject :: Invalid image rules, missing descriptions for local headline
