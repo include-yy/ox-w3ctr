@@ -11800,6 +11800,58 @@ plist, so the cache hits and the oclosure's pid does not flip."
         ($s (string-search cmt hoisted))
         ($s (string-search scr hoisted))))))
 
+(ert-deftest t--latex-finalize-body-emitted-targets ()
+  "Register only surviving equation targets, once per row of a formula."
+  (let ((opts '(:with-latex mathml-by-mathjax))
+        (heading "* A\n:PROPERTIES:\n:CUSTOM_ID: mjx-eqn:a\n:END:\n")
+        (formula "Text \\(x\\).\n")
+        info)
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (_entries _mode export-info)
+                 (setq info export-info)
+                 ["<math><mtd id=\"mjx-eqn:a\"/><mtd id=\"mjx-eqn:b\"/></math>"])))
+      ;; A callback can change how an id is escaped or repeat the formula.
+      (let ((org-export-filter-latex-fragment-functions
+             (list (lambda (html _backend _info)
+                     (concat (string-replace "mjx-eqn:a" "mjx-eqn&colon;a" html)
+                             html)))))
+        (let ((out (org-export-string-as formula 'w3ctr t opts)))
+          ($s (string-search "mjx-eqn&colon;a" out))
+          ($n (string-search "data-org-eqtarget" out))
+          (dolist (id '("mjx-eqn:a" "mjx-eqn:b"))
+            ($e!l (t--register-id 'other id info)
+                  (list 'org-w3ctr-error (format "Duplicate HTML id %S" id)))))
+        ($e!l (org-export-string-as (concat heading formula) 'w3ctr t opts)
+              '(org-w3ctr-error "Duplicate HTML id \"mjx-eqn:a\"")))
+      ;; The batch still contains the formula when a filter drops its HTML.
+      (let ((org-export-filter-latex-fragment-functions
+             (list (lambda (_html _backend _info) ""))))
+        ($s (string-search "id=\"mjx-eqn:a\""
+                           (org-export-string-as (concat heading formula)
+                                                 'w3ctr t opts)))
+        ($l (t--register-id 'other "mjx-eqn:b" info) "mjx-eqn:b")))))
+
+(ert-deftest t--latex-finalize-body-collisions-live ()
+  "Reject real MathML and SVG targets that collide with author IDs."
+  (t-test-with-jstools "mathjax"
+    (let ((math (concat "\\begin{align}\n"
+                        "x &= 1 \\label{foo}\\\\\n"
+                        "y &= 2 \\label{例}\n"
+                        "\\end{align}\n"))
+          (heading "* A\n:PROPERTIES:\n:CUSTOM_ID: mjx-eqn:foo\n:END:\n")
+          (block "#+NAME: mjx-eqn:例\n#+begin_example\nx\n#+end_example\n"))
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let ((opts (list :with-latex mode)))
+          ($e!l (org-export-string-as (concat heading math) 'w3ctr nil opts)
+                '(org-w3ctr-error "Duplicate HTML id \"mjx-eqn:foo\""))
+          ($e!l (org-export-string-as (concat math "\n" block) 'w3ctr t opts)
+                '(org-w3ctr-error "Duplicate HTML id \"mjx-eqn:例\""))
+          ($s (string-search
+               "id=\"mjx-eqn:free\""
+               (org-export-string-as
+                (concat (string-replace "foo" "free" heading) math)
+                'w3ctr nil opts))))))))
+
 (ert-deftest t-inner-template ()
   "Tests for `org-w3ctr-inner-template'."
   ;; Assembly order: zeroth section, TOC, <main>, footnote section.

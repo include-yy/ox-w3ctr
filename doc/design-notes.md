@@ -156,6 +156,14 @@ how the id is escaped. TOC copies drop both attributes. Finalization
 removes the marker and keeps the first remaining id for each number
 in output order, preserving its spelling.
 
+The export stores the original MathJax ids and their marker numbers
+in `:html-latex-targets`. Finalization registers only the targets that
+survive in the output. It decodes character references in the original
+id before checking for collisions, so a numeric MathML reference and
+the same literal character in a `CUSTOM_ID` compare equal. Each row of
+an `align` environment owns its own id. Authors can use `mjx-eqn:`
+for any id that does not conflict with an emitted target.
+
 The helper loads `ui/safe` to filter attributes produced by TeX macros.
 SVGs use local glyph definitions during rendering. Once the complete
 body is available, repeated glyphs move into one hidden SVG and their

@@ -93,6 +93,7 @@
 (require 'time-date)
 (require 'jsonrpc)
 (require 'url-util)
+(require 'xml)
 (require 'ox)
 
 ;;;; Fundamental utilities
@@ -4089,12 +4090,12 @@ match.  Do nothing for ordinary tags or self-closing opaque tags."
          (re-search-forward
           (concat "</" token "[ \t\r\n\f]*>") nil 'move))))))
 
-(defun t--latex-equation-targets (html action &optional numbers)
+(defun t--latex-equation-targets (html action &optional table)
   "Return HTML with ACTION applied to equation targets in document order.
 
-For `mark', pass the same NUMBERS table for every fragment in the
-render batch.  Use `omit' for TOC copies and `finalize' for the body.
-Finalization only changes tags with a data-org-eqtarget attribute."
+For `mark', TABLE maps MathJax ids to numbers across the render batch.
+Use `omit' for TOC copies.  For `finalize', record the marker strings
+of retained ids in a fresh TABLE.  Only marked tags are finalized."
   (declare (ftype (function (string symbol &optional (or null hash-table))
                             string))
            (important-return-value t))
@@ -4107,9 +4108,8 @@ Finalization only changes tags with a data-org-eqtarget attribute."
       (with-temp-buffer
         (insert html)
         (goto-char (point-min))
-        (let ((table (if (eq action 'finalize)
-                         (make-hash-table :test #'equal)
-                       numbers)))
+        (let ((table (or table (and (eq action 'finalize)
+                                    (make-hash-table :test #'equal)))))
           (while (re-search-forward t--latex-markup-regexp nil t)
             (let* ((beg (match-beginning 0))
                    (end (point))
@@ -4134,6 +4134,7 @@ Finalization only changes tags with a data-org-eqtarget attribute."
   "Return the rendered math keyed by source node for this export INFO.
 On first use collect metadata, the body, and referenced footnotes in
 reading order and render them in one isolated MathJax document.
+Keep the batch's id-to-number map in :html-latex-targets for finalization.
 Signal `org-w3ctr-error' if index-only math produces an equation target."
   (declare (ftype (function (list) hash-table))
            (important-return-value t))
@@ -4156,6 +4157,8 @@ Signal `org-w3ctr-error' if index-only math produces an equation target."
                         (plist-get entry :tex)))
              (puthash node marked cache)))
          entries out)
+        (when (> (hash-table-count numbers) 0)
+          (t--pput info :html-latex-targets numbers))
         (t--pput info :html-latex-cache cache))))
 
 (defun t--latex-server-output (split kind mode info node)
@@ -9013,13 +9016,26 @@ return HTML unchanged when fewer than two MathJax <defs> blocks exist."
 
 (defun t--latex-finalize-body (body info)
   "Apply document-wide math setup to the complete HTML BODY using INFO.
-Hoist repeated SVG glyphs, or prepend the TeX setup for client MathJax."
+Register surviving server-side equation ids and hoist repeated SVG
+glyphs, or prepend the TeX setup for client MathJax.  Signal
+`org-w3ctr-error' if an equation id conflicts with another HTML id."
   (declare (ftype (function (string list) string)) (important-return-value t))
   (if (not (t--has-math-p info)) body
     (pcase (t--pget info :with-latex)
-      ('svg-by-mathjax
-       (t--hoist-svg-defs (t--latex-equation-targets body 'finalize)))
-      ('mathml-by-mathjax (t--latex-equation-targets body 'finalize))
+      ((or 'svg-by-mathjax 'mathml-by-mathjax)
+       (let* ((seen (make-hash-table :test #'equal))
+              (html (t--latex-equation-targets body 'finalize seen)))
+         ;; A copy may spell the same id with different HTML entities.
+         ;; Use the original MathJax attribute as each row's distinct
+         ;; owner, and its decoded value as the global HTML id.
+         (when-let* ((targets (t--pget info :html-latex-targets)))
+           (maphash (lambda (id number)
+                      (when (gethash (number-to-string number) seen)
+                        (t--register-id id (xml-substitute-special id) info)))
+                    targets))
+         (if (eq (t--pget info :with-latex) 'svg-by-mathjax)
+             (t--hoist-svg-defs html)
+           html)))
       ((or 'mathjax 't)
        (if-let* ((tex (t--nw-p (t--pget info :html-latex-preamble))))
            (progn

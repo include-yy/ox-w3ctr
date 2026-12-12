@@ -20,10 +20,6 @@
 - **Spec ↔ Test 闭环**：借填表过程暴露边界模糊点与未覆盖分支，反向驱动下方组合扫描、负面契约与 HTML 嵌套审计补齐测试。
 - **外部参照系**：起草规范与作者文档时，可参考 Djot 官方语法规范（https://djot.net/）的清晰分类与正交属性视角，对照审视 Org 元素边界及未来的 `inline-special-block` 扩展点。
 
-#### 方程目标 ID 与全局 ID 注册体系 `review` `math`
-
-服务端 MathJax 生成的方程目标（`mjx-eqn:*`）目前绕过了 `org-w3ctr--register-id`，因此带有 `:CUSTOM_ID: mjx-eqn:foo` 的标题或块会与 `\label{foo}` 静默冲突。需决定生成的数学目标 ID 如何纳入导出级全局唯一 ID 注册表（例如注册非 `index-only` 目标，或保留 `mjx-eqn:` 命名空间）。
-
 #### 嵌套导出场景与副作用梳理 `review`
 
 明确哪些 handler、filter 或其他调用方会在一次导出尚未结束时启动第二次导出。追踪外层导出恢复时可能受影响的各个部分，包括单次导出状态（per-export state）与 OINFO 缓存项。
