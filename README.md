@@ -95,6 +95,21 @@ the `shiki` engine. It needs `node` on `exec-path` and its packages:
 cd jstools && npm ci
 ```
 
+## Check an export
+
+From the repository root, use Emacs with libxml support to check a
+saved HTML file or to export and check the [element specification](doc/element-spec.org).
+
+```sh
+emacs --batch -Q -l doc/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
+emacs --batch -L . -l doc/check-element-spec.el
+```
+
+The [checker](doc/w3ctr-html-check.el) checks duplicate IDs, same-document
+fragment links, explicit end tags and selected nesting rules. It reads
+the serialized HTML without running scripts. The second command writes
+`scratch/_demos/element-spec.html` after verifying the live examples.
+
 ## `TODO` list
 
 - [x] Totally Refactor from ox-html.

@@ -12,7 +12,8 @@
 (setq load-prefer-newer t)
 (require 'dom)
 (require 'seq)
-(require 'url-util)
+(require 'w3ctr-html-check
+         (expand-file-name "w3ctr-html-check.el" (file-name-directory load-file-name)))
 (require 'ox-w3ctr)
 (load "ox-w3ctr-tests.el" nil t)
 
@@ -48,24 +49,15 @@
 (defun w3spec--check (html entries)
   "Check the rendered HTML against the registered back-end ENTRIES."
   (declare (ftype (function (string list) null)))
-  (unless (libxml-available-p)
-    (error "Checking the rendered specification requires Emacs with libxml"))
-  (let* ((tree (with-temp-buffer
-                 (insert html)
-                 (libxml-parse-html-region (point-min) (point-max))))
-         (ids (make-hash-table :test #'equal))
+  (let* ((tree (w3ctr-html-assert html))
          (groups '((center-block . "greater-elements")
                    (export-block . "lesser-elements")
                    (entity . "objects")
                    (section . "headline-and-template")))
          (expected (mapcar #'car entries)))
-    (dolist (node (dom-by-id tree "."))
-      (let ((id (dom-attr node 'id)))
-        (when (gethash id ids) (error "Duplicate HTML id %s" id))
-        (puthash id node ids)))
     ;; A description list can absorb a following ordered example while
     ;; still exercising both the item and plain-list transcoders.
-    (let* ((item (gethash "el-item" ids))
+    (let* ((item (car (dom-by-id tree "^el-item$")))
            (ordered (car (dom-by-tag item 'ol)))
            (first (car (dom-by-tag ordered 'li))))
       (unless (and first (equal (dom-attr first 'value) "4"))
@@ -79,17 +71,12 @@
                                  (equal (dom-text a) (cdr pair))))
                           (dom-by-tag tree 'a))
           (error "Missing example link %s to %s" (cdr pair) href))))
-    (let ((toc (gethash "toc" ids)))
+    (let ((toc (car (dom-by-id tree "^toc$"))))
       (unless toc (error "Missing table of contents"))
       (let ((links (mapcar (lambda (a) (dom-attr a 'href)) (dom-by-tag toc 'a))))
         (dolist (entry entries)
           (unless (member (format "#el-%s" (car entry)) links)
             (error "TOC omits %s" (car entry))))))
-    (dolist (a (dom-by-tag tree 'a))
-      (let ((href (dom-attr a 'href)))
-        (when (and href (string-prefix-p "#" href)
-                   (not (gethash (url-unhex-string (substring href 1)) ids)))
-          (error "Unresolved link %s" href))))
     ;; Check the actual outline, including group boundaries.  Keep the
     ;; back-end as the single source of the element list.
     (dolist (node (dom-by-tag (car (dom-by-tag tree 'main)) 'section))

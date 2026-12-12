@@ -7,10 +7,36 @@ whole exports against a corpus of real documents.
 | Script | Checks |
 |---|---|
 | `verify-oinfo.el` | cache transparency (ON vs OFF hashes), per-key lookup counts, keys never touched, retention (a full export leaves no INFO in the caches, an aborted one does, the opt-in `org-w3ctr-oinfo-cleanup-before-export` hook clears it), 20 single-run timings |
-| `verify-html.el` | `libxml-parse-html-region` parses each export, no `id` twice, every internal `#...` link resolves (`RAW=1` keeps Org's random ids) |
+| `verify-html.el` | Check one trusted Org file with `DOC` or a corpus with `DRAFTS`. Uses the same structural checks as `verify-corpus.el` and omits the hashes. |
+| `verify-corpus.el` | Export once per document, check the original HTML, report raw and normalized hashes, and fail on any error. |
 | `bench-oinfo.el` | `t--pget` vs `plist-get` on a real INFO plist captured from an export: it times `(funcall 'closure info)`, which is what the inlined call site compiles into, so no compilation step is needed |
 | `dump-export.el` | export one document to a file, for diffing two builds |
 | `e2e.el` | a real `org-export-string-as` through MathJax, expecting `<math>`; needs the node helper |
+
+## Independent HTML checks
+
+The [checker](../../../../doc/w3ctr-html-check.el) runs in Emacs with
+libxml support. From the repository root, check a saved UTF-8 document
+or run the standalone tests.
+
+```sh
+emacs --batch -Q -l doc/w3ctr-html-check.el -f w3ctr-html-check-batch page.html
+emacs --batch -Q -L doc -l w3ctr-html-check-tests -f ert-run-tests-batch-and-exit
+```
+
+The HTML parser supplies element attributes, including decoded entities.
+The XML parser reads a tag-only projection with explicit closures for
+HTML void elements. This preserves relationships that HTML recovery can
+erase, such as a second anchor inside a link or a div inside a paragraph.
+The checker expects W3CTR's explicit closing tags. It checks selected
+nesting rules and ignores scripts' runtime effects, including client
+MathJax. Use original IDs for validation. Normalization applies to the
+comparison hash only.
+
+`PARSE`, `DUPID`, `UNRESOLVED`, `NESTING` and `ERROR` identify failed
+documents. Line numbers refer to the generated HTML. The harness prints
+the summary and exits with a nonzero status for any failure. It also
+fails on an empty corpus or a missing input file.
 
 ## Recipe (bash; `$EMACS` = your emacs)
 
@@ -33,7 +59,7 @@ DRAFTS=/path/to/drafts/ TARGET=2026-01-01-gv-history/index.org
    "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-oinfo > ../oinfo-on.txt 2>/dev/null)
 (cd scratch/build/on && DRAFTS="$DRAFTS" OINFO=on \
    "$EMACS" --batch -L . -L "$SKILLDIR" -l verify-corpus > ../corpus-on.txt 2>/dev/null)
-grep '^RESULT' scratch/build/corpus-on.txt   # 0 errors, 0 parse errors, 0 dup ids, 0 unresolved
+grep '^RESULT' scratch/build/corpus-on.txt   # expect zero errors, duplicate IDs, unresolved links and nesting violations
 
 # Self-check on the checker: the same build twice must agree on norm=.
 (cd scratch/build/on && DRAFTS="$DRAFTS" OINFO=on \
