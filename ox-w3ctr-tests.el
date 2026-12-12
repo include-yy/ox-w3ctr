@@ -132,7 +132,7 @@ mismatch, and removes the advice in either case."
   ($e!l (t-error "Bad value: %s (%d)" "foo" 42)
         '(org-w3ctr-error "Bad value: foo (42)"))
   ($e!l (signal '(t-error 1)) '(t-error 1)))
-
+
 ;;; Basic utilities
 
 ;;;; OINFO helpers
@@ -1896,7 +1896,7 @@ versa (excluding the test-only `echo' and `add' methods)."
       ($l (nreverse steps)
           (list (cons 'shutdown t--jstools)
                 (cons 'ensure t--jstools))))))
-
+
 ;;; Greater elements
 
 ;;;; Center Block
@@ -3266,7 +3266,7 @@ int a = 1;</code></p>\n</details>")
   ;; Direct nil CONTENTS (ox itself sends "" here) emits no rows.
   ($l (t-table (t-get-element "| a |" 'table) nil nil)
       "<table>\n<colgroup span=\"1\"></colgroup></table>"))
-
+
 ;;; Lesser elements
 
 ;;;; Export Block
@@ -5428,7 +5428,6 @@ Anything else -- a leaked `wrong-type-argument', say
     ($s (string-search "href=\"#demo\" class=\"coderef\"" out))
     ($s (string-search "<div id=\"demo\">\n<pre>" out))))
 
-
 ;;;; Fontify token IR
 
 (defun t-test-default-fontify-faces ()
@@ -7949,7 +7948,6 @@ using `signal' for WINNER when the dispatcher signals an error."
            doc))
       ($s (string-search "<!-- INLINE-CLIENT -->" doc)))))
 
-
 ;;; Objects
 
 ;;;; Entity
@@ -9840,7 +9838,6 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($s (string-search "BROKEN LINK" html))
     ($s (string-search "<a href=\"https://example.org\">OK</a>" html))))
 
-
 ;;; Headline and Section
 
 ;;;; Section
@@ -10544,7 +10541,7 @@ using `signal' for WINNER when the dispatcher signals an error."
        "* Footnotes\n\n[fn:1] note\n"
        'w3ctr t '(:with-toc nil :with-footnotes nil))
       "<main>\n</main>\n"))
-
+
 ;;; Template and Inner Template
 
 ;;;; <meta> tags export.
@@ -11246,7 +11243,7 @@ using `signal' for WINNER when the dispatcher signals an error."
          t-navbar-default-format-function
          :html-link-up "" :html-link-home ""
          :html-home/up-format ,t-home/up-format)))
-
+
 ;;;; CC license badges
 
 (ert-deftest t--load-cc-svg ()
@@ -11419,7 +11416,7 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($e! (t-format-public-license
         (list :html-license-format-function (lambda (_info) 42)))
        'org-w3ctr-error))
-
+
 ;;;; Preamble and Postamble
 
 (ert-deftest t--build-pre/postamble ()
@@ -11583,7 +11580,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (string-search "MAKER" (org-export-string-as
                                   doc 'w3ctr nil
                                   '(:with-date nil :with-creator nil)))))))
-
+
 (ert-deftest t-postamble-default-function ()
   "Tests for `org-w3ctr-postamble-default-function'."
   (let ((link (concat "<p role=\"navigation\" id=\"back-to-top\">"
@@ -12627,7 +12624,6 @@ plist, so the cache hits and the oclosure's pid does not flip."
     ($l (cdr (assq :filter-parse-tree filters)) 't-image-link-filter)
     ($l (cdr (assq :filter-final-output filters)) 't-final-function)))
 
-
 ;;; End-user functions
 
 (ert-deftest t--file-extension ()

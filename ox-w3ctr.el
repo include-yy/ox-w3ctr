@@ -28,9 +28,9 @@
 
 ;;; Commentary:
 
-;;   /\_/\*    ___ __  __    __    __  ___   ___ _____ ___
-;;  ( o.o )   / _ \\ \/ / __ \ \/\/ /   __| / __|_   _| _ \
-;;  /|   |\   \___//_/\_\     \_/\_/   ___| \___| |_| |_|_\
+;;   /\_/\*    ___ __  __    __    __  ___   ___ _____ ___    ,___,
+;;  ( o.o )   / _ \\ \/ / __ \ \/\/ /   __| / __|_   _| _ \   (o,o)
+;;  /|   |\   \___//_/\_\     \_/\_/   ___| \___| |_| |_|_\   /)__)
 ;;
 ;; This library implements an HTML5 export back-end for Org mode styled
 ;; after W3C Technical Reports, originally based on `ox-html.el'.
@@ -67,7 +67,7 @@
 ;;   (https://mimo.mi.com/)
 ;; - Gemini 4 Hydrogen, ***Gemini 4 Neon***, Gemini 4 Carbon
 ;;   (https://gemini.google.com/)
-;; - **GPT 6.2 Astra**, GPT 6.2 Sol (https://openai.com/)
+;; - **GPT 6.2 Astra**, GPT 6.2 Sol, ***GPT 6.3 Astra*** (https://openai.com/)
 ;; - Grok 4.7 (https://x.ai/)
 ;;
 ;; And to the coding agents that drove the workflow:
@@ -299,7 +299,7 @@
     (:subtitle "SUBTITLE" nil nil parse)
     ;; Misc
     (:html-indent nil nil t-indent)))
-
+
 ;;; User Configuration Variables.
 
 (defgroup org-export-w3ctr nil
@@ -1568,7 +1568,7 @@ Warning: non-nil may break indentation of source code blocks."
 This option overrides `org-export-use-babel'."
   :group 'org-export-w3ctr
   :type 'boolean)
-
+
 ;;; Basic utilities
 
 ;;;; OINFO oclosure
@@ -2520,7 +2520,7 @@ script is readable, and `node_modules' exists next to the entry script
   (interactive)
   (t--jrpc-shutdown t--jstools)
   (t--jrpc-ensure t--jstools))
-
+
 ;;; Greater elements
 
 ;;;; Center Block
@@ -3360,7 +3360,7 @@ produces from the ASCII table in TABLE."
               (or caption "")
               specs
               (t--prepend-newline contents)))))
-
+
 ;;; Lesser elements
 
 ;;;; Export Block
@@ -4754,7 +4754,7 @@ before <pre>."
     (format "<div%s>\n%s%s\n</div>" html-attrs
             (if caption (format "<span>%s</span>\n" caption) "")
             pre)))
-
+
 ;;;; Fontify token IR
 
 ;; Highlighting engines return raw (CLASS . TEXT) tokens and never emit
@@ -6191,7 +6191,7 @@ A missing `:value' gives an empty body."
          (attrs `(("class" . ,(when lang (concat "language-" lang)))
                   ("data-fontify" . ,(when (eq (car res) 'client) "client")))))
     (format "<code%s>%s</code>" (t--format-attrs attrs) (cdr res))))
-
+
 ;;; Objects
 
 ;;;; Entity
@@ -7464,7 +7464,7 @@ Org handles unresolved internal links according to `:with-broken-links'."
             (t--link-coderef (org-element-property :path link) desc info link))
            (t (t--link-external (t--link-path link info) desc)))
         (when desc (t--check-link-description link info)))))))
-
+
 ;;; Headline and Section
 
 ;;;; Section
