@@ -145,8 +145,9 @@ To try it, evaluate this in Emacs with the trusted Org document current:
   (org-w3ctr-export-as-html))
 #+end_src
 
-The binding enables arbitrary Lisp evaluation for this export.  The
-default is =nil=, and =LISP-DATA= works with that default.
+The binding enables arbitrary Lisp evaluation for this export.
+Leave =org-w3ctr-allow-eval= (default =nil=) disabled for untrusted
+input.  =LISP-DATA= works with evaluation disabled.
 
 The exporter inserts a string result as raw HTML.  In the example,
 the browser displays the version in a paragraph.  If the string should display

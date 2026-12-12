@@ -1,6 +1,6 @@
 # 路线图（Roadmap）
 
-当前重点是 **Tier 1B 的用户文档防漂移检查**。随后做 0.4 发布前通读与语料库回归。零散问题见文末的待办小项。
+当前重点是 **0.4 冻结前全库审阅**。Tier 1B 按源码顺序分七轮通读，再做终版回归。
 
 ## Tier 1：0.4 稳定化
 
@@ -16,15 +16,31 @@
 
 [Element Spec](doc/element-spec.org) · [自举检查](doc/check-element-spec.el) · [独立 HTML 结构检查](doc/w3ctr-html-check.el) · [检查器测试](doc/w3ctr-html-check-tests.el) · [语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md)
 
-#### 1. 用户文档与代码防漂移检查 `review` `doc`
+[用户文档防漂移检查](doc/check-user-docs.el) · [检查器回归测试](doc/check-user-docs-tests.el)
 
-复用 1A 的选项清单，核对 [README](README.md)、[高亮指南](doc/fontify.org)、[Lisp 导出指南](doc/lisp-export.org) 和 Element Spec 中提到的选项名、默认值、`#+KEYWORD:` 与 `#+OPTIONS:`。用故意改错的示例确认检查能发现差异。
+#### 0.4 冻结前全库审阅 `review`
 
-#### 2. 发布前通读与语料库回归 `review`
+按 [ox-w3ctr.el](ox-w3ctr.el) 的 `;;;` 大章顺序通读，保留现有分类。重点回看 0.3.0 以后的改动，尤其是 `2d6b548..5a693a2` 及后续的选项校验、状态隔离和 HTML 嵌套修复。
 
-- 通读 `ox-w3ctr.el`，重点复查 0.3.0 以来的确定性引用、严格 `NAME` 校验、全局 ID 注册、CSS 行号和特殊块注册表（`2d6b548..5a693a2`），以及后续的选项校验和 HTML 嵌套边界。检查边界条件与冗余抽象。
-- 处理本地语料中的**已知嵌套错误**。2022-10-19 的《在 emacs 里写 JS —— 对 JS 的简单介绍》第 35 行用 `@@html:` 插入 `<div>`，导出后嵌在 `<p>` 内。临时副本改用 `#+HTML:` 已通过单篇检查。原稿尚待处理，整库检查仍会返回非零退出码。
-- 按回归指南重跑源码和编译版 [ERT](ox-w3ctr-tests.el)（含同进程蜕变测试和确定性组合扫描）、Element Spec 自举、检查器测试与真实文稿导出。核对两轮归一化哈希，并在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。客户端 MathJax 排版后的 DOM 需另行验证。
+每轮对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。每轮记录发现、处理结论和未决项后再勾选。
+
+- [ ] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
+- [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
+  - [ ] **`jstools` 分包可用性** `js`。`org-w3ctr--jstools-available-p` 在进程存活时直接返回真，同名 ERT 也锁定了此行为。隔离复现 MathJax 先启动、缺少 Shiki 时 `org-w3ctr--shiki-available-p` 的误报，再交换两者。对照冷启动、运行中和重启后的检测结果与首次 RPC 结果，比较逐次检查 `node_modules/<package>` 和向 helper 查询能力两种方案。若调整契约，同步更新 ERT 和受影响的 Node 测试。
+- [ ] **3. Greater elements**。复查脚注收集与重复引用、列表项和表格的内容结构，以及特殊块注册表、处理函数、属性覆盖和资源注入之间的关系。
+- [ ] **4. Lesser elements，导出块至段落**。复查原始 HTML、Lisp 求值和结构化数据的责任边界。检查目录副本、公式编号与引用、服务端方程 ID、图片和段落包装。
+- [ ] **5. Lesser elements，代码引用至源码块**。沿示例块、源码块和行内源码检查标签剥离、行号续排、自链接、Fontify 引擎切换及报告归属。核对 [jstools](jstools/) 与 [样式表](assets/style.css) 的约定。
+  - [ ] **CSS 行号槽宽度** `css`。对比 `-n` 和 `+n` 跨越第 99、100 行的示例，检查普通文本和带制表符的代码起始位置。若当前 `min-width: 2.5ch` 造成明显跳动，再比较 `3ch` 的效果，记录是否值得调整。
+- [ ] **6. Objects**。复查行内标记的字符串对、纯文本转义、时间戳与时区，以及普通链接、跨文件链接、数学引用和自定义协议的分派与报错。
+- [ ] **7. Headline and Section、Template and Inner Template、End-user functions**。从标题层级和目录条目追到整页组装及导出命令，核对脚注节与低级标题的列表开合、前后言开关、头部资源和整页与正文导出的差异。
+  - [ ] **`;;; Objects` 之后的格式与 docstring** `doc`。按 [elisp-docstring](.agents/skills/elisp-docstring/SKILL.md) 逐节核对上述三章的排版、节头注释、函数签名与说明。回查对应的 `defcustom`，确认默认值、可禁用条件、回调参数、返回值和错误说明与调用点一致。
+
+#### 终版回归 `test` `html`
+
+- [ ] **处理已知语料问题**。2022-10-19 的《在 emacs 里写 JS —— 对 JS 的简单介绍》第 35 行用 `@@html:` 插入 `<div>`，导出后嵌在 `<p>` 内。临时副本改用 `#+HTML:` 已通过单篇检查。原稿尚未修改，整库检查仍会返回非零退出码。
+- [ ] **运行本地检查**。执行 [静态检查](.agents/skills/ox-w3ctr-lint/SKILL.md)、源码与编译版 ERT、Element Spec 自举、用户文档与 HTML 检查器测试，以及 `jstools` 的 `npm test`。记录非预期失败、跳过项和环境警告。
+- [ ] **复核真实文稿**。按[语料库回归指南](.agents/skills/ox-w3ctr-verify/references/harness.md) 比较两轮导出的归一化哈希，在原始 HTML 上检查重复 ID、悬空引用和非法嵌套。另跑[同进程蜕变测试](.agents/skills/ox-w3ctr-verify/scripts/verify-metamorphic.el)，保留原始 ID 逐字节比较。逐项解释差异。
+- [ ] **复核浏览器排版**。用含公式引用和方程标签的标题、短标题及图表或代码清单，检查客户端 MathJax 排版后的 DOM。核对目录链接、方程目标和正文跳转，并验证 `ALT_TITLE` 与短 caption 示例。
 
 ## Tier 2：文档
 
@@ -81,6 +97,4 @@
 
 # 待办小项（Tasks）
 
-- **CSS 行号槽宽度**：若第 99 行与第 100 行之间的宽度跳动显得突兀，可考虑将 CSS 行号槽的 `min-width` 增大到 `3ch`。
-- **`jstools` 分包可用性检查**（`js`）：`org-w3ctr--jstools-available-p` 目前在共享 helper 进程已启动后会直接返回 `t`，跳过 `node_modules/<package>` 存在性检查；若缺少 `shiki` 而 MathJax 已先拉起 helper，则 `org-w3ctr--shiki-available-p` 会误报可用直至首次 RPC 才失败。需决定是始终校验 `node_modules/<package>`，还是向 helper 查询已安装能力。
-- **`;;; Objects` 之后代码的格式与 docstring 复查**（`doc`）：0.4 冻结前集中过一遍 `;;; Headline and Section`、`;;; Template and Inner Template`、`;;; End-user functions` 的排版格式、节头注释以及各函数/选项的 docstring 规范度（对照 `elisp-docstring` 要求）。
+暂无独立小项。新发现的局部问题记在这里。

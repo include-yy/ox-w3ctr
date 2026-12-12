@@ -90,7 +90,7 @@ The method is chosen, from the most specific:
    #+end_src
    The value is read as Lisp (never evaluated): a name, =nil=, or a
    parenthesized list.
-2. per file, with =#+OPTIONS: fontify:METHOD=;
+2. per file, with =fontify:= on the =#+OPTIONS:= line;
 3. globally, with =org-w3ctr-fontify-method= (default =font-lock=).
 
 An unknown engine name is an error, reported with the block's line
@@ -119,8 +119,8 @@ grammar is not installed.  It never offers to install a grammar.
 
 Major modes run with their hooks delayed, so your own mode hooks
 (LSP clients, linters, minor modes adding faces) neither slow the
-export nor change its output; set =org-w3ctr-fontify-run-mode-hooks=
-to run them.
+export nor change its output.  Set =org-w3ctr-fontify-run-mode-hooks=
+(default =nil=) to t to run them.
 
 * Faces, slugs and colours
 
@@ -140,7 +140,8 @@ maps each to a short /slug/, the CSS class =tok-SLUG=, through
 A face without an entry is looked up through its =:inherit= chain:
 =font-lock-function-call-face= inherits from
 =font-lock-function-name-face=, so it gets =f= without an entry of
-its own.  =org-w3ctr-fontify-face-fallback= controls this:
+its own.  The option =org-w3ctr-fontify-face-fallback= (default =inherit=)
+selects the policy shown below.
 
 | Value     | A face without an entry ...                                 |
 |-----------+-------------------------------------------------------------|
@@ -230,8 +231,8 @@ set to =error=.
 
 Setup: =node= on =exec-path=, then =npm ci= in =jstools/=.  Without
 them the engine is /unavailable/: it is skipped, with one warning per
-export (see below).  =org-w3ctr-fontify-shiki-timeout= (10 s) bounds
-each request.
+export (see below).  =org-w3ctr-fontify-shiki-timeout= (default =10=)
+sets the timeout in seconds for each request.
 
 * When something goes wrong
 
@@ -366,7 +367,8 @@ character, or names an unknown slug, is a failure of the engine.
 * Changes from 0.2.17
 
 - =org-w3ctr-fontify-method= also accepts a list of engines, and a
-  file can set it with =#+OPTIONS: fontify:=; a block with =:fontify=.
+  file can set it with =fontify:= on the =#+OPTIONS:= line.  A block
+  can override the method with =:fontify=.
   An unknown value is now an error instead of no highlighting.
 - Derived faces get their ancestor's colour; operators (=tok-op=) and
   numbers (=tok-n=) have their own slug.  JSON blocks are highlighted

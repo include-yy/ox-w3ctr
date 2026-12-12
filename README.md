@@ -32,8 +32,9 @@ Client and server MathJax both read the new keyword in source order.
 The point \(p \in \RR\) lies in the plane.
 ```
 
-W3CTR now reads two more `ox-html` switches. Both are on by default.
-To export images as links and omit heading self-links, use
+W3CTR now reads two more `ox-html` switches, `html-inline-images:` (default `t`)
+and `html-self-link-headlines:` (default `t`). To export images as links
+and omit heading self-links, use
 
 ```org
 #+OPTIONS: html-inline-images:nil html-self-link-headlines:nil
@@ -42,10 +43,11 @@ To export images as links and omit heading self-links, use
 You can set either switch independently. Heading IDs and table of
 contents links still work when heading self-links are off.
 
-`html-preamble:` and `html-postamble:` on a `#+OPTIONS:` line now accept
-only `t` and `nil`. Omit a switch or use `t` to keep the Lisp configuration.
-Use `nil` to suppress that part of the page. Set the rendering functions
-in Lisp through `org-w3ctr-preamble` and `org-w3ctr-postamble`.
+`html-preamble:` (default `t`) and `html-postamble:` (default `t`) on a
+`#+OPTIONS:` line now accept only `t` and `nil`. Omit a switch or use `t`
+to keep the Lisp configuration. Use `nil` to suppress that part of the
+page. Set the rendering functions in Lisp through `org-w3ctr-preamble`
+and `org-w3ctr-postamble`.
 
 `org-w3ctr-text-markup-alist` now uses literal HTML prefix and suffix
 pairs, like `org-w3ctr-footnote-wrapper`. Change `(bold . "<strong>%s</strong>")`
@@ -53,8 +55,8 @@ to `(bold . ("<strong>" . "</strong>"))`. Write a literal percent sign
 as `%`. See [inline markup](doc/option-compatibility.md#inline-markup)
 for an example that preserves the other defaults.
 
-The default preamble now honors Org's `date:` and `creator:` switches.
-Org shows the publication date and hides the creation tools by default.
+In the default preamble, `date:` (default `t`) controls the publication
+date and `creator:` (default `nil`) controls the creation tools row.
 Use `#+OPTIONS: creator:t` to restore the creation tools row, or set
 `org-export-with-creator` to `t` for all documents.
 
@@ -72,8 +74,11 @@ The link uses the block's exported id. Example blocks still accept
 
 ## Install and Use
 
-Please use Emacs 31 or above. Download this repo and add it to
-`load-path`, or use `package-vc` like this:
+For the development branch, use Emacs 32.0.50 or later with an Org
+build that provides `org-export-file-relative-name-maybe`. See the
+[package header](ox-w3ctr.el) for the current Emacs requirement.
+
+Download this repo and add it to `load-path`, or use `package-vc`.
 
 ```text
 M-x package-vc-install https://github.com/include-yy/ox-w3ctr RET
@@ -109,6 +114,23 @@ The [checker](doc/w3ctr-html-check.el) checks duplicate IDs, same-document
 fragment links, explicit end tags and selected nesting rules. It reads
 the serialized HTML without running scripts. The second command writes
 `scratch/_demos/element-spec.html` after verifying the live examples.
+
+## Check the user guides
+
+Run the [documentation checker](doc/check-user-docs.el) in a fresh
+Emacs process. It checks the INFO contract and option comparison first,
+then the names, option examples and marked defaults in this README,
+the [highlighting guide](doc/fontify.org), the [Lisp export guide](doc/lisp-export.org)
+and the [element specification](doc/element-spec.org).
+
+```sh
+emacs --batch -L . -l doc/check-user-docs.el
+emacs --batch -L . -l doc/check-user-docs-tests.el -f ert-run-tests-batch-and-exit
+```
+
+Use a trailing colon for switch names. Mark the name and the default
+separately, as in `fontify:` (default `font-lock`). The checker reads
+examples as data. Free-form descriptions still need review.
 
 ## `TODO` list
 

@@ -43,9 +43,9 @@ contracts it describes.
   for URLs.  Authors manage IDs in raw HTML.
 - Options :: A leading colon denotes an export property or a block
   parameter.  File switches appear as written on =#+OPTIONS:=.  Before parsing,
-  reject values other than t and nil for =html-inline-images=,
-  =html-self-link-headlines=, =html-style=, =cc-badges=, =html-preamble=,
-  =html-postamble= and =fixup-js=.  This also applies to body-only output.
+  reject values other than t and nil for =html-inline-images:=,
+  =html-self-link-headlines:=, =html-style:=, =cc-badges:=, =html-preamble:=,
+  =html-postamble:= and =fixup-js:=.  This also applies to body-only output.
 
 * Greater elements
 :PROPERTIES:
@@ -121,7 +121,8 @@ Two references[fn:reuse] share one definition[fn:reuse].
 :END:
 
 - Input :: The parent list type, term, counter, checkbox and item body.
-  =:html-checkbox-type= selects =unicode=, =ascii= or =html=.
+  =:html-checkbox-type= (default =unicode=) selects =unicode=, =ascii=
+  or =html=.
 - Output :: Use =li= in ordinary lists.  An explicit ordered counter
   sets its =value=.  Place a checkbox before the item text.  A descriptive
   item emits a =dt= with the checkbox and term, followed by a =dd= with
@@ -338,8 +339,8 @@ First line
 :END:
 
 - Input :: Inline or display TeX and bare equation references.  The
-  =tex= switch selects =:with-latex=.  In MathJax modes join repeated
-  =#+HTML_LATEX:= values in source order.
+  =tex:= switch selects =:with-latex= (default =mathjax=).
+  In MathJax modes join repeated =#+HTML_LATEX:= values in source order.
 - Output :: Org handles omission and verbatim text.  Client MathJax
   receives escaped TeX with normalized delimiters.  Server modes emit
   MathML or SVG and resolve forward references.  The custom mode calls
@@ -429,7 +430,7 @@ The reference [[(sample-step)]] points to the example.
 :END:
 
 - Input :: Source text, language, block switches, caption and attributes.
-  A local =:fontify= argument overrides the document's =fontify= setting.
+  A local =:fontify= argument overrides the document's =fontify:= setting.
 - Output :: A =div= contains the optional self-link, optional caption
   =span= and =pre= containing =code=.  Keep attributes on the outer
   element.  A nonblank caption qualifies the block for an ID and gives
@@ -700,14 +701,14 @@ A date without a clock is [2026-12-13 Sun].
   before its contents.  =HTML_CONTAINER_CLASS= and =HTML_HEADLINE_CLASS=
   style the two elements independently.  The default heading includes
   its number when numbered and a self-link when
-  =html-self-link-headlines= is enabled.  Disabling the self-link
+  =html-self-link-headlines:= is enabled.  Disabling the self-link
   preserves the target.
-- Depth :: Start at =:html-toplevel-hlevel=.  Beyond h6 use list items.
-  When =:html-honor-ox-headline-levels= is enabled, =:headline-levels=
-  can lower that cutoff.  Consecutive visible siblings at the same
-  level share an =ol= when numbered or a =ul= otherwise.  Skip footnote
-  sections when deciding where lists begin and end.  The item owns
-  the ID.
+- Depth :: Start at =:html-toplevel-hlevel= (default =2=).  Beyond h6 use list items.
+  When =:html-honor-ox-headline-levels= (default =nil=) is enabled,
+  =:headline-levels= can lower that cutoff.  Consecutive visible siblings
+  at the same level share an =ol= when numbered or a =ul= otherwise.
+  Skip footnote sections when deciding where lists begin and end.  The
+  item owns the ID.
 - Reject :: A starting level outside the integers 2 through 6, an
   invalid container tag or class token, or a required formatter that
   is missing or returns a non-string.
@@ -718,8 +719,8 @@ A date without a clock is [2026-12-13 Sun].
 :END:
 
 - Input :: The introduction, outline, rendered body and referenced
-  footnotes.  =toc= selects the automatic table of contents and its
-  depth.  =:html-toc-element= selects =ul= or =ol=.
+  footnotes.  =toc:= selects the automatic table of contents and its
+  depth.  =:html-toc-element= (default =ul=) selects =ul= or =ol=.
 - Output :: In reading order, emit the introduction, optional TOC,
   =main= and optional references section.  This order also holds for
   body-only export.  The default TOC links to the heading ID using
@@ -748,9 +749,9 @@ A date without a clock is [2026-12-13 Sun].
   visible title is disabled.  The head includes the selected style,
   metadata and requested rendering resources.  Finalize document math
   across the whole body, keeping one ID for each emitted equation target.
-- Controls :: =html-preamble= and =html-postamble= gate the configured
+- Controls :: =html-preamble:= and =html-postamble:= gate the configured
   functions.  A nil function stays disabled.  The default preamble
-  respects =date= and =creator=.  W3CTR uses functions for these
+  respects =date:= and =creator:=.  W3CTR uses functions for these
   regions.  The =ox-html= back-end also accepts string templates.
 - Reject :: Invalid values or return types for the selected hooks,
   malformed logo input, invalid navigation settings, unsupported
