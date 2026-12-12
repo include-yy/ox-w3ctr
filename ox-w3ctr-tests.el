@@ -11201,16 +11201,20 @@ using `signal' for WINNER when the dispatcher signals an error."
                "<dt>Creation Tools:</dt> <dd>[Not Specified]</dd>\n"
                "<dt>Public License:</dt> <dd></dd>\n"
                "</dl>\n</details>\n<hr>")))
-      ;; Every row falls back to the placeholder.
-      ($l (t-preamble-default-function nil) expected)
+      ;; Enabled rows keep their placeholders when metadata is missing.
+      ($l (t-preamble-default-function '(:with-date t :with-creator t))
+          expected)
       ;; A blank creator is missing too.
-      ($l (t-preamble-default-function '(:creator "   ")) expected)))
+      ($l (t-preamble-default-function
+           '(:with-date t :with-creator t :creator "   "))
+          expected)))
   ;; The rows fill in when the values exist.
   (cl-letf (((symbol-function 't--get-info-date) (lambda (_i) "DATE"))
             ((symbol-function 't--get-info-mtime) (lambda (_i) "MTIME"))
             ((symbol-function 't-format-public-license)
              (lambda (_i) "LICENSE")))
-    ($l (t-preamble-default-function '(:creator "MAKER"))
+    ($l (t-preamble-default-function
+         '(:with-date t :with-creator t :creator "MAKER"))
         ($c "<details open>\n"
             "<summary>More details about this document</summary>\n"
             "<dl>\n"
@@ -11219,6 +11223,39 @@ using `signal' for WINNER when the dispatcher signals an error."
             "<dt>Creation Tools:</dt> <dd>MAKER</dd>\n"
             "<dt>Public License:</dt> <dd>LICENSE</dd>\n"
             "</dl>\n</details>\n<hr>"))))
+
+(ert-deftest t-preamble-default-function-options ()
+  "Date and creator switches independently control complete preamble rows."
+  (let ((doc "#+DATE: [2020-01-01]\n#+CREATOR: MAKER\nBody.\n")
+        (org-export-with-date t)
+        (org-export-with-creator nil))
+    (dolist (date '(nil t))
+      (dolist (creator '(nil t))
+        (let* ((options (format "#+OPTIONS: date:%s creator:%s\n" date creator))
+               (html (org-export-string-as (concat options doc) 'w3ctr)))
+          (dolist (part '("Drafting to Completion / Publication:" "2020-01-01"))
+            ($q (and (string-search part html) t) date))
+          (dolist (part '("Creation Tools:" "MAKER"))
+            ($q (and (string-search part html) t) creator))
+          ($s (string-search "Date of last modification:" html))
+          ($s (string-search "Public License:" html))
+          ($s (string-search "id=\"back-to-top\"" html)))))
+    ;; With no document switches, use the global Org settings.
+    (let ((html (org-export-string-as doc 'w3ctr)))
+      ($s (string-search "2020-01-01" html))
+      ($n (string-search "MAKER" html)))
+    ;; A hidden date must not call the timestamp formatter.
+    (let ((t-timestamp-format-function
+           (lambda (&rest _) (ert-fail "Formatted a hidden date"))))
+      ($n (string-search "Drafting to Completion / Publication:"
+                         (org-export-string-as doc 'w3ctr nil '(:with-date nil)))))
+    ;; Custom preambles still receive the original metadata.
+    (let ((t-preamble (lambda (info)
+                        (when (t--pget info :date)
+                          (t--pget info :creator)))))
+      ($s (string-search "MAKER" (org-export-string-as
+                                  doc 'w3ctr nil
+                                  '(:with-date nil :with-creator nil)))))))
 
 (ert-deftest t-postamble-default-function ()
   "Tests for `org-w3ctr-postamble-default-function'."

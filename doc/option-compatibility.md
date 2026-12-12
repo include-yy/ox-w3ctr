@@ -21,7 +21,7 @@ questions at the end do not change the interface.
 | `#+OPTIONS: html-preamble:t html-postamble:auto` | Omit both to use the shipped functions. A switch value of `nil` disables the corresponding output. The values `t` and `auto` cause errors here. |
 | `#+HTML_PREAMBLE:` or `#+HTML_POSTAMBLE:` | Neither keyword is registered. Supply an INFO function in Lisp. The default preamble contains metadata and the postamble contains the back-to-top link. |
 | `#+AUTHOR: *Alice*` | The author is plain text. Repeated AUTHOR lines join with spaces. HTML inherits Org's secondary-string parser. |
-| `#+OPTIONS: date:nil creator:nil` | Org records both flags. The default W3CTR preamble still reads DATE and CREATOR directly. |
+| `#+OPTIONS: date:nil creator:nil` | Hide both the publication date and creation tools rows in the default preamble. The switches work independently. |
 | `#+HTML_HOME/UP_FORMAT:` | Repeated lines join with newlines. UP and HOME fill the first and second format slots without escaping. A nonempty new-style navbar takes precedence. |
 
 For example, this export uses a plain preamble function, disables the
@@ -200,7 +200,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-cc-badges-format-function`](info-contract.md#L85) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | required hook | Render badges for LICENSE and INFO. |
 | [`:html-preamble`](info-contract.md#L86) | `html-preamble:` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil. No HTML_PREAMBLE keyword, boolean enable value or language template. |
 | [`:html-postamble`](info-contract.md#L87) | `html-postamble:` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil. No HTML_POSTAMBLE keyword, auto mode or language template. |
-| [`:creator`](info-contract.md#L88) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | Creator string goes directly into the default preamble, independently of the creator switch. |
+| [`:creator`](info-contract.md#L88) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
 | [`:html-toc-element`](info-contract.md#L89) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
 | [`:html-toc-title`](info-contract.md#L90) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
 | [`:html-toc-headline-format-function`](info-contract.md#L91) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
@@ -309,20 +309,25 @@ an unknown math mode may go unnoticed in a document without math.
 | Bold format `"%s%s"` with a bold object | `org-w3ctr-error` identifies the markup type, format and original diagnostic. |
 | Image rule with regexp `"["` and a file image | `org-w3ctr-error` identifies the offending rule and regexp error. |
 
-In the default preamble, switching both `date:` and `creator:` from
-`t` to `nil` produced identical bytes for a document with a dated
-timestamp and explicit creator. The last-modified row and the generator
-meta tag are separate from these fields.
+## Preamble metadata
+
+The default preamble follows `org-export-with-date` and
+`org-export-with-creator`. The standard settings are `date:t creator:nil`.
+Setting `#+CREATOR:` specifies the value. Use `#+OPTIONS: creator:t`
+to display it. An enabled row with a missing date or blank creator shows
+`[Not Specified]`. A disabled row is omitted entirely.
+
+The last-modified row, license, generator meta tag and postamble are
+independent of these switches. Custom preambles still receive the date
+and creator in INFO.
 
 ## Decisions still open
 
-1. Decide whether to honor `:with-date` and `:with-creator` by omitting the
-   corresponding preamble rows. Missing values currently use a placeholder.
-2. Decide which strings are templates. The legacy home/up format has a
-   document keyword and a separate navbar function already exists. The
-   markup alist contains six one-argument formats. Timestamp formats have
-   time-specific directives and an existing formatter hook. Plain titles,
-   separators and HTML fragments do not take substitution arguments.
+Decide which strings are templates. The legacy home/up format has a
+document keyword and a separate navbar function already exists. The
+markup alist contains six one-argument formats. Timestamp formats have
+time-specific directives and an existing formatter hook. Plain titles,
+separators and HTML fragments do not take substitution arguments.
 
 ## Regeneration
 

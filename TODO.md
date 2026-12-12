@@ -16,7 +16,7 @@
 
 **函数型选项的配置契约已统一**。声明为 `:type 'function` 的选项由 Org 将配置值写入 INFO，在使用时拒绝缺失值或 `nil`。四个可禁用的钩子以及回调返回值的约定保持不变，见[函数选项说明](doc/option-compatibility.md#function-options)。
 
-剩余工作是决定默认前言是否遵守 `date:` 和 `creator:`，以及哪些格式字符串需要改为函数。校验边界如下：
+**默认前言已遵守 `date:` 和 `creator:`**。两个开关分别控制发布日期和创建工具行，详见[前言元数据](doc/option-compatibility.md#preamble-metadata)。剩余工作是决定哪些格式字符串需要改为函数。校验边界如下：
 
 - **由本包校验**（不合法时显式报 `org-w3ctr-error`）：面向文档的输入（`#+KEYWORD:`、`#+OPTIONS:`、`#+ATTR__:`、`#+NAME:`、`CUSTOM_ID` 等）、拼写错误会静默落入错误分支的枚举/范围开关，以及结构化选项（alist、plist、vector、cons 对）。
 - **由调用方负责**（不做样板式 `stringp` 检查）：纯 Elisp 布尔开关，以及透传的原始 HTML / 纯字符串选项（如 `org-w3ctr-footnote-separator`、`org-w3ctr-footnote-section-title`、`org-w3ctr-toc-title`、`org-w3ctr-extension`）。

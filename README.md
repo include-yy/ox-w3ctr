@@ -21,6 +21,11 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+The default preamble now honors Org's `date:` and `creator:` switches.
+Org shows the publication date and hides the creation tools by default.
+Use `#+OPTIONS: creator:t` to restore the creation tools row, or set
+`org-export-with-creator` to `t` for all documents.
+
 For [required function options](doc/option-compatibility.md#function-options),
 omit the export plist key to use the configured function. An explicit
 `nil` now signals `org-w3ctr-error` when the function is needed. For

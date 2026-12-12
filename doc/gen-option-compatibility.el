@@ -75,7 +75,7 @@
     (:html-cc-badges-format-function hook "Render badges for LICENSE and INFO.")
     (:html-preamble hook "INFO function or nil. No HTML_PREAMBLE keyword, boolean enable value or language template.")
     (:html-postamble hook "INFO function or nil. No HTML_POSTAMBLE keyword, auto mode or language template.")
-    (:creator raw "Creator string goes directly into the default preamble, independently of the creator switch.")
+    (:creator raw "The default preamble inserts the creator string as HTML when `creator:t` is in effect.")
     (:html-toc-element checked "Only `ul` or `ol` for the TOC list.")
     (:html-toc-title caller "TOC heading text. This does not select which headings appear.")
     (:html-toc-headline-format-function hook "Render a TOC entry using the temporary TOC backend.")

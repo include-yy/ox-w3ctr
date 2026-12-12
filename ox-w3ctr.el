@@ -1441,8 +1441,9 @@ Emacs</a> %s (<a href=\"https://orgmode.org\">Org</a> mode %s) \
           t-version)
   "Information about the creator of the HTML document.
 
-This option can also be set with the CREATOR keyword.  See also
-`org-html-creator-string'."
+The CREATOR keyword sets this string for one document.  Use
+#+OPTIONS: creator:t to show it in the default preamble.
+See also `org-html-creator-string'."
   :group 'org-export-w3ctr
   :type 'string)
 
@@ -8484,7 +8485,9 @@ and which receives INFO.  Return its result as a string.  Signal
 ;; Options:
 ;; - :html-preamble (`org-w3ctr-preamble')
 ;; - :html-postamble (`org-w3ctr-postamble')
+;; - :with-date (`org-export-with-date')
 ;; - :date #+DATE:
+;; - :with-creator (`org-export-with-creator')
 ;; - :creator (`org-w3ctr-creator-string')
 ;; - :input-file (internal)
 
@@ -8536,30 +8539,28 @@ when there is no input file or it cannot be stat'ed."
 (defun t-preamble-default-function (info)
   "Return the default HTML preamble for export INFO.
 
-INFO is the export options plist.  The preamble is a <details>
-element listing the document metadata: the publication date from
-`org-w3ctr--get-info-date', the last modification time from
-`org-w3ctr--get-info-mtime', the creator string, and the license
-line from `org-w3ctr-format-public-license'.  A row shows
-\"[Not Specified]\" when its value is missing or blank."
+The <details> element includes the publication date when `:with-date'
+is non-nil in INFO and the creator when `:with-creator' is non-nil.
+Missing dates and blank creator strings show \"[Not Specified]\" in
+enabled rows.  Always include the last modification time and license."
   (declare (ftype (function (list) string))
            (important-return-value t))
   (concat
    "<details open>\n"
    "<summary>More details about this document</summary>\n"
    "<dl>\n"
-   ;; Create or finish time.
-   "<dt>Drafting to Completion / Publication:</dt> <dd>"
-   (or (t--get-info-date info) "[Not Specified]")
-   "</dd>\n"
+   (when (t--pget info :with-date)
+     (concat "<dt>Drafting to Completion / Publication:</dt> <dd>"
+             (or (t--get-info-date info) "[Not Specified]")
+             "</dd>\n"))
    ;; Modification time.
    "<dt>Date of last modification:</dt> <dd>"
    (or (t--get-info-mtime info) "[Not Specified]")
    "</dd>\n"
-   ;; Creation tools.
-   "<dt>Creation Tools:</dt> <dd>"
-   (or (t--nw-trim (t--pget info :creator)) "[Not Specified]")
-   "</dd>\n"
+   (when (t--pget info :with-creator)
+     (concat "<dt>Creation Tools:</dt> <dd>"
+             (or (t--nw-trim (t--pget info :creator)) "[Not Specified]")
+             "</dd>\n"))
    ;; License.
    "<dt>Public License:</dt> <dd>"
    (t-format-public-license info)

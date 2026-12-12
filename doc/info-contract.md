@@ -98,7 +98,7 @@ Dead options (0 readers): **0**.
 
 ## 2. `ox.el` Global Options (`org-export-options-alist`, 45 keys)
 
-### 2.1 Read directly by `ox-w3ctr` (16 keys)
+### 2.1 Read directly by `ox-w3ctr` (18 keys)
 
 | Key | Keyword | `#+OPTIONS` | Overridden | OINFO | Readers |
 |---|---|---|---|---|---|
@@ -110,6 +110,8 @@ Dead options (0 readers): **0**.
 | `:time-stamp-file` | — | `timestamp` | no | yes | `org-w3ctr--get-info-file-timestamp` |
 | `:title` | `TITLE` | — | no | yes | `org-w3ctr--build-title`, `org-w3ctr--get-info-title-raw`, `org-w3ctr--latex-metadata` |
 | `:with-author` | — | `author` | no | yes | `org-w3ctr--get-info-author` |
+| `:with-creator` | — | `creator` | no | — | `org-w3ctr-preamble-default-function` |
+| `:with-date` | — | `date` | no | — | `org-w3ctr-preamble-default-function` |
 | `:with-latex` | — | `tex` | yes | yes | `org-w3ctr--has-math-p`, `org-w3ctr--latex-document-cache`, `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-latex-fragment`, `org-w3ctr-latex-environment`, `org-w3ctr-math-head-default-function` |
 | `:with-priority` | — | `pri` | no | yes | `org-w3ctr--build-bare-headline` |
 | `:with-smart-quotes` | — | `'` | no | yes | `org-w3ctr-plain-text` |
@@ -123,14 +125,12 @@ Dead options (0 readers): **0**.
 
 `:cite-export`, `:exclude-tags`, `:expand-links`, `:headline-levels`, `:section-numbers`, `:select-tags`, `:with-archived-trees`, `:with-broken-links`, `:with-cite-processors`, `:with-clocks`, `:with-drawers`, `:with-emphasize`, `:with-entities`, `:with-fixed-width`, `:with-footnotes`, `:with-inlinetasks`, `:with-planning`, `:with-properties`, `:with-special-rows`, `:with-statistics-cookies`, `:with-sub-superscript`, `:with-tables`, `:with-tasks`, `:with-timestamps`
 
-### 2.3 Unread / ignored by `ox-w3ctr` (5 keys)
+### 2.3 Unread / ignored by `ox-w3ctr` (3 keys)
 
 | Key | Keyword | `#+OPTIONS` |
 |---|---|---|
 | `:email` | `EMAIL` | — |
 | `:other-languages` | `OTHER_LANGUAGES` | — |
-| `:with-creator` | — | `creator` |
-| `:with-date` | — | `date` |
 | `:with-email` | — | `email` |
 
 ## 3. `ox.el` / `ext-plist` Framework Keys Touched by `ox-w3ctr` (8 keys)
@@ -168,12 +168,11 @@ Dead options (0 readers): **0**.
 
 ## 5. Contract Notes (Hand-Maintained)
 
-- **Unread `ox.el` options**: `:with-date` and `:with-creator` are not
-  currently consulted (`org-w3ctr--get-info-date` and
-  `org-w3ctr-preamble-default-function` read `:date` and `:creator`
-  directly); `:email`, `:with-email`, and `:other-languages` are never
-  emitted.  Tier 1A tracks whether to honor `:with-date` /
-  `:with-creator` or document them as deliberate divergences.
+- **Preamble metadata.** The default preamble reads `:with-date` and
+  `:with-creator` before rendering their rows. Neither switch removes
+  the underlying `:date` or `:creator` value from INFO.
+- **Unread Org options.** W3CTR does not emit `:email`, `:with-email`
+  or `:other-languages`.
 - **No `ox-publish` integration**: `ox-w3ctr` deliberately does not
   integrate with `ox-publish`.  `:base-directory` is retained for
   external batch/site callers that supply it via `ext-plist` (when nil,
