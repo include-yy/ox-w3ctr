@@ -1,0 +1,760 @@
+#+TITLE: ox-w3ctr element specification
+#+SUBTITLE: Draft for 0.4
+#+LANGUAGE: en
+#+OPTIONS: toc:2 num:t d:t ^:{} tex:mathjax fontify:plain timestamp:nil
+#+OPTIONS: html-inline-images:t html-self-link-headlines:t fixup-js:nil
+
+# Run from the repository root with emacs --batch -L . -l doc/check-element-spec.el
+
+This document specifies the HTML that the W3CTR back-end produces from
+Org's export tree.  The four groups follow the back-end registration
+order, including objects grouped with their enclosing elements.  To find
+a contract, use the Org type in the contents.  The corresponding Lisp
+function and primary ERT test both have the prefix =org-w3ctr-= followed
+by that type.
+
+Each entry describes the input, relevant controls, output and local
+rejections.  The rules below apply even when an entry omits a rejection
+clause.  Examples are live Org input.  Exporting this file exercises the
+contracts it describes.
+
+- Scope :: Org selects, parses and prunes content before conversion.
+  The output rules assume the shipped formatters, ordinary HTML
+  serialization and no user filters.  Authors own the markup returned by
+  custom functions and raw HTML.  Whitespace used only for indentation
+  and the spelling of generated IDs may change.
+- Errors :: A rejection means =org-w3ctr-error=.  Include the offending
+  input and its source line when available.  Org handles unresolved
+  internal links according to =:with-broken-links=.  Errors from user
+  functions can propagate.
+- Attributes :: Where an entry accepts attributes, =#+ATTR__:= takes
+  precedence over =#+ATTR_HTML:=.  Normalize names to lower case, escape
+  attribute values and omit nil values.  Reject malformed attribute
+  specifications and duplicate names in the structured attribute list.
+  A supplied attribute list can replace default styling even when empty.
+- Named ID :: On an attribute-bearing element, an explicit =id= wins.
+  An explicit =(id nil)= suppresses the ID.  Otherwise a named element
+  uses =#+NAME:=.  Entries that need a target without a name say so.
+  Use explicit IDs for permanent references.
+- Unique IDs :: Reject an empty explicit ID or one containing NUL,
+  ASCII whitespace, a quote, an angle bracket or an ampersand.  Two
+  different owners cannot claim the same registered HTML ID.  A repeated
+  lookup of the same owner preserves its ID.  Encode fragment identifiers
+  for URLs.  Authors manage IDs in raw HTML.
+- Options :: A leading colon denotes an export property or a block
+  parameter.  File switches appear as written on =#+OPTIONS:=.  Before parsing,
+  reject values other than t and nil for =html-inline-images=,
+  =html-self-link-headlines=, =html-style=, =cc-badges=, =html-preamble=,
+  =html-postamble= and =fixup-js=.  This also applies to body-only output.
+
+* Greater elements
+:PROPERTIES:
+:CUSTOM_ID: greater-elements
+:END:
+
+** center-block
+:PROPERTIES:
+:CUSTOM_ID: el-center-block
+:END:
+
+- Input :: Rendered block contents, attributes and a named ID.
+- Output :: A =div= with centered text by default.  Any user attribute
+  list replaces the centering style.  Omit the caption.
+- ox-html :: Its default uses the =org-center= class.  W3CTR uses
+  an inline style.
+
+#+begin_center
+The default style centers this sentence.
+#+end_center
+
+** drawer
+:PROPERTIES:
+:CUSTOM_ID: el-drawer
+:END:
+
+- Input :: A drawer retained by =:with-drawers=, its name, caption,
+  attributes and named ID.
+- Output :: A =details= element beginning with =summary=.  Use the
+  rendered caption when nonblank, otherwise the escaped drawer name.
+  Put the rendered contents after the summary.  W3CTR supplies this
+  structure directly, where =ox-html= delegates to a drawer formatter.
+
+:EXAMPLE:
+This drawer has no caption.  Its name supplies the summary.
+:END:
+
+** dynamic-block
+:PROPERTIES:
+:CUSTOM_ID: el-dynamic-block
+:END:
+
+- Input :: The existing contents of a dynamic block.
+- Output :: Pass the rendered children through without a wrapper.
+  An empty block contributes nothing.  Its own name, caption and
+  attributes create no markup.  Export does not run the block writer.
+
+#+begin: spec-sample
+This paragraph comes from the saved contents of a dynamic block.
+#+end:
+
+** footnote-reference
+:PROPERTIES:
+:CUSTOM_ID: el-footnote-reference
+:END:
+
+- Input :: An exported reference and its definition.  A label containing
+  a non-digit supplies the key.  For numeric or anonymous notes use the
+  number assigned by Org.
+- Output :: Link the key to =#fn-KEY=.  Wrap the link and the definition
+  label with the literal pair in =:html-footnote-wrapper=.  Insert
+  =:html-footnote-separator= only between adjacent references with no
+  intervening whitespace.  See [[#el-inner-template][definition placement]].
+- Reject :: A wrapper other than a pair of strings.
+- ox-html :: Its default uses superscript references.  W3CTR puts
+  square brackets around each link and its definition label.
+
+Two references[fn:reuse] share one definition[fn:reuse].
+
+** item
+:PROPERTIES:
+:CUSTOM_ID: el-item
+:END:
+
+- Input :: The parent list type, term, counter, checkbox and item body.
+  =:html-checkbox-type= selects =unicode=, =ascii= or =html=.
+- Output :: Use =li= in ordinary lists.  An explicit ordered counter
+  sets its =value=.  Place a checkbox before the item text.  A descriptive
+  item emits a =dt= with the checkbox and term, followed by a =dd= with
+  the body.  An absent term leaves the term text empty.
+- Reject :: An unknown list type or a checkbox style unavailable for
+  a requested checkbox.
+
+An explicit counter sets the first item to four.
+
+1. [@4] This item starts at four.
+2. [X] This item has a checked box.
+
+** plain-list
+:PROPERTIES:
+:CUSTOM_ID: el-plain-list
+:END:
+
+- Input :: Org's list type, the rendered items, attributes and a named ID.
+- Output :: Ordered, unordered and descriptive lists use =ol=, =ul= and
+  =dl= respectively.  Attributes belong on that outer element.  The
+  first item determines the list type.  In an ordinary list a later
+  term and its double colon remain visible.
+- Reject :: An unknown list type.
+
+** quote-block
+:PROPERTIES:
+:CUSTOM_ID: el-quote-block
+:END:
+
+- Input :: Rendered block contents, attributes and a named ID.
+- Output :: One =blockquote= containing the rendered children.
+  Omit the caption.
+
+#+begin_quote
+A quote can contain a paragraph with *emphasis*.
+#+end_quote
+
+** special-block
+:PROPERTIES:
+:CUSTOM_ID: el-special-block
+:END:
+
+- Input :: Block type, opening parameters, attributes, named ID and
+  =:html-special-block-alist=.  A registered handler receives the
+  attribute string, body, parameters and export properties.
+- Output :: A handler supplies the complete HTML.  A registered custom
+  element uses its own tag, optional template, optional self-link and
+  transformed or original body.  Otherwise a type in
+  =org-w3ctr-html5-elements= uses its own tag.  Remaining types produce
+  a =div= with the type as class.  Explicit attributes replace this
+  class.  The =ox-html= fallback appends the type class.  Omit the caption.
+- Reject :: A malformed or duplicate registration, invalid custom
+  element name, incompatible handler settings, or non-string handler
+  or transform result.  On the built-in and custom element paths,
+  =:self-link= must occur at most once, be t or nil, and have an ID
+  when enabled.  A handler owns its parameters.
+
+#+NAME: spec-aside
+#+begin_aside :self-link t
+This named aside links back to itself.
+#+end_aside
+
+** table-cell
+:PROPERTIES:
+:CUSTOM_ID: el-table-cell
+:END:
+
+- Input :: Cell contents, row group and explicit alignment cookies.
+- Output :: Use =th= with column scope in the header and =td= in the
+  body.  A blank cell contains a nonbreaking space.  The last explicit
+  left, center or right cookie in a column sets its cell alignment.
+  A width alone leaves alignment unchanged.
+
+** table-row
+:PROPERTIES:
+:CUSTOM_ID: el-table-row
+:END:
+
+- Input :: A rule or a standard row in an Org table.
+- Output :: A rule contributes no row.  Wrap each standard row in =tr=.
+  Open and close =thead= and =tbody= at the boundaries of Org's row
+  groups.  A table without a header starts with a body group.
+
+** table
+:PROPERTIES:
+:CUSTOM_ID: el-table
+:END:
+
+- Input :: An exported table, its rows, caption, attributes and named
+  ID.  Org controls table inclusion with =:with-tables=.
+- Output :: A native table contains an optional =caption=, column groups
+  expressed with =colgroup= spans, then row groups.  Alignment belongs
+  on cells.  For an ASCII =table.el= table use the HTML produced by
+  =table-generate-source= directly.  The native wrapper and ID rules
+  do not apply to that path.
+
+#+NAME: sample-table
+#+CAPTION[Cell roles]: Header and body cells in one column group
+| Role   | Count |
+|--------+-------|
+| Header |     2 |
+| Body   |     4 |
+
+* Lesser elements
+:PROPERTIES:
+:CUSTOM_ID: lesser-elements
+:END:
+
+** export-block
+:PROPERTIES:
+:CUSTOM_ID: el-export-block
+:END:
+
+- Input :: An export type and its literal body.  Ignore the block's
+  name, caption and attributes.
+- Output :: Pass HTML through.  Wrap CSS in =style= and JS or JAVASCRIPT
+  in =script=.  ELISP and EMACS-LISP emit the result of evaluation.
+  LISP-DATA renders one structured form.  Other types contribute nothing.
+- Reject :: For all Lisp entry points, reject malformed input and
+  trailing forms.  Evaluation requires =org-w3ctr-allow-eval= and a
+  successful evaluation.  Treat its string result as trusted HTML.
+  Structured forms escape text and attribute values.  Reject invalid
+  tags or attributes, duplicate IDs and children of void elements.
+
+#+begin_export lisp-data
+(p nil "This paragraph was generated from structured data.")
+#+end_export
+
+** export-snippet
+:PROPERTIES:
+:CUSTOM_ID: el-export-snippet
+:END:
+
+- Input :: A case-insensitive snippet name and value.  The back-end
+  recognizes its names directly.
+- Output :: HTML and H pass through raw.  E evaluates one Lisp form.
+  D renders structured HTML phrasing content.  Ignore other names.
+- Reject :: Apply the [[#el-export-block][Lisp rules]].  Reject non-phrasing HTML in D,
+  including inside an inline wrapper.  Allow context-specific children
+  such as =rt= in =ruby=.  The contents of SVG, MathML and templates
+  follow their own rules.  See also [[#el-link][restrictions on link descriptions]].
+
+A structured snippet can mark a @@d:(mark nil "changed term")@@.
+
+** fixed-width
+:PROPERTIES:
+:CUSTOM_ID: el-fixed-width
+:END:
+
+- Input :: Colon-prefixed lines retained by =:with-fixed-width=,
+  attributes and a named ID.
+- Output :: A =pre= with escaped text.  Preserve the indentation left
+  by the parser and compensate for a leading newline that HTML consumes.
+  Omit the caption.  The =example= class used by =ox-html= on fixed
+  width text is opt-in here.
+
+: if a < b:
+:     return a
+
+** horizontal-rule
+:PROPERTIES:
+:CUSTOM_ID: el-horizontal-rule
+:END:
+
+- Input :: A rule, attributes and a named ID.
+- Output :: A void =hr= with no children or closing tag.  Omit the
+  caption.
+
+-----
+
+** keyword
+:PROPERTIES:
+:CUSTOM_ID: el-keyword
+:END:
+
+- Input :: A keyword that reaches the body.  File settings can affect
+  export even when they contribute no body markup.
+- Output :: H and HTML insert raw markup.  E evaluates Lisp.  D renders
+  a structured form and permits block content.  TOC selects headlines,
+  tables or listings.  A headline request can set depth and scope.
+  An explicit target takes precedence over local scope.  Ignore other
+  body keywords and empty collections.
+- Index links :: Use the short caption when supplied, otherwise the full
+  caption.  Link a table or listing only if it has a named or explicit
+  target for the index.  Apply the same link constraints as in the
+  automatic [[#el-inner-template][table of contents]].
+- Reject :: Apply the [[#el-export-block][Lisp rules]] and the selected index's checks.
+
+The following lists link to live examples in this document.
+
+#+TOC: tables
+#+TOC: listings
+
+** verse-block
+:PROPERTIES:
+:CUSTOM_ID: el-verse-block
+:END:
+
+- Input :: Rendered lines, attributes and a named ID.
+- Output :: One =p= with nonbreaking spaces for leading whitespace
+  and =br= for line breaks.  Discard spaces and tabs before a newline.
+  An existing literal lowercase =<br>= at the end of a line counts as
+  that break.  Omit the caption.  The =verse= class used by =ox-html=
+  is opt-in here.
+
+#+begin_verse
+First line
+  Indented line
+#+end_verse
+
+** latex-fragment
+:PROPERTIES:
+:CUSTOM_ID: el-latex-fragment
+:END:
+
+- Input :: Inline or display TeX and bare equation references.  The
+  =tex= switch selects =:with-latex=.  In MathJax modes join repeated
+  =#+HTML_LATEX:= values in source order.
+- Output :: Org handles omission and verbatim text.  Client MathJax
+  receives escaped TeX with normalized delimiters.  Server modes emit
+  MathML or SVG and resolve forward references.  The custom mode calls
+  =:html-math-custom-format-function= on math and leaves bare references
+  as text.  Server-rendered math inside links loses its own navigation
+  links.  In index copies it also loses equation targets.
+- Reject :: An unsupported mode, invalid custom result, unavailable
+  server renderer, failed rendering or malformed reply.  Reject targets
+  defined only in index math and collisions with emitted equation IDs.
+  A literal closing inline delimiter in a client preamble would end the
+  hidden setup early and is rejected.
+- Controls :: Use =tex:mathjax= for client rendering, =tex:mathml-by-mathjax=
+  or =tex:svg-by-mathjax= for server rendering, and =tex:custom= for the
+  custom formatter.  Use =tex:nil= to omit math or =tex:verbatim= for
+  literal TeX.
+
+For example, \(x^2 + y^2\) occurs inside a sentence.
+
+** latex-environment
+:PROPERTIES:
+:CUSTOM_ID: el-latex-environment
+:END:
+
+- Input :: The entire environment, including its opening and closing
+  commands.  Remove common indentation.  Ignore names, captions and
+  attributes on the environment.
+- Output :: Use the [[#el-latex-fragment][selected math mode]] with display rendering for
+  undelimited environment input.  Server-side labels can supply targets
+  for individual equation rows.
+- Reject :: Apply the fragment rules.  A TeX error stops server-side
+  export.  With client rendering, MathJax reports TeX errors on the page.
+
+\begin{equation*}
+x^2 + y^2 = r^2
+\end{equation*}
+
+** paragraph
+:PROPERTIES:
+:CUSTOM_ID: el-paragraph
+:END:
+
+- Input :: Rendered contents, attributes, a named ID and the
+  [[#el-link][inline image settings]].
+- Output :: Ordinary text uses =p=.  A compact item's first paragraph
+  omits the wrapper when it stands alone or only a sublist follows.
+  In that case use =span= when attributes need a carrier.  An empty
+  paragraph emits only an attributed empty =span= or nothing.
+- Image :: A sole inline image, including a clickable image, produces
+  a =figure= with an optional =figcaption=.  Route image attributes
+  such as =alt= and =width= to =img= and the other attributes to the
+  figure.  Omit captions on ordinary paragraphs.
+- Reject :: A standalone image attribute list that supplies =src=.
+  The link determines the image URL.
+
+** example-block
+:PROPERTIES:
+:CUSTOM_ID: el-example-block
+:END:
+
+- Input :: Literal lines, indentation and numbering switches, caption,
+  attributes and optional code-reference labels.
+- Output :: A =div= containing an optional caption =span= and a =pre=
+  with escaped text.  Default to class =example= unless the author
+  supplies attributes.  Remove common indentation unless preservation
+  is requested.  Numbered lines use spans and CSS counters.  The =-n=
+  switch starts numbering and =+n= continues it across example and
+  source blocks.  Empty numbered blocks contribute zero lines.
+- Code references :: Strip line-end labels even with =-r= or =-k=.
+  A name or a code reference qualifies the block for an ID.  Each
+  reference links to the block.  W3CTR creates no per-line target.
+- Reject :: A label format without exactly one literal =%s=, a matched
+  label outside ASCII letters, digits, hyphens and underscores, or the
+  same label defined by different blocks.  Continued numbering requires
+  the block to occur in the export tree.
+
+#+NAME: sample-example
+#+begin_example -n 10
+first
+second (ref:sample-step)
+#+end_example
+
+The reference [[(sample-step)]] points to the example.
+
+** src-block
+:PROPERTIES:
+:CUSTOM_ID: el-src-block
+:END:
+
+- Input :: Source text, language, block switches, caption and attributes.
+  A local =:fontify= argument overrides the document's =fontify= setting.
+- Output :: A =div= contains the optional self-link, optional caption
+  =span= and =pre= containing =code=.  Keep attributes on the outer
+  element.  A nonblank caption qualifies the block for an ID and gives
+  it class =example= unless attributes were supplied.  Code labels and
+  numbering follow [[#el-example-block][example blocks]].  A language supplies a class on
+  =code=.  Client highlighting adds its engine marker.
+- Reject :: Apply the code-reference rules and the [[#el-special-block][self-link rules]].
+  Reject invalid engine selections and client highlighting of numbered
+  lines.  Engine failures and unknown languages follow
+  =:html-fontify-on-error= and =:html-fontify-unknown-language=.
+
+#+NAME: sample-source
+#+CAPTION[Addition]: A source block with a self-link
+#+begin_src emacs-lisp :self-link t
+(+ 1 2)
+#+end_src
+
+** inline-src-block
+:PROPERTIES:
+:CUSTOM_ID: el-inline-src-block
+:END:
+
+- Input :: Inline source text, language and the source highlighting
+  controls.  Babel expansion, if enabled, precedes this contract.
+- Output :: One =code= element with the language class when present.
+  Use the same highlighting and escaping rules as [[#el-src-block][source blocks]].
+  No outer block, caption or line numbers.
+- Reject :: Apply the source highlighting checks.
+
+The inline expression src_emacs-lisp{(+ 1 2)} stays in this paragraph.
+
+* Objects
+:PROPERTIES:
+:CUSTOM_ID: objects
+:END:
+
+** entity
+:PROPERTIES:
+:CUSTOM_ID: el-entity
+:END:
+
+- Input :: An entity retained by =:with-entities=.
+- Output :: Insert the entity's HTML spelling once.  A missing HTML
+  value contributes nothing.  For example, the source =\alpha= gives
+  the letter \alpha.
+
+** line-break
+:PROPERTIES:
+:CUSTOM_ID: el-line-break
+:END:
+
+- Input :: An explicit Org line break.
+- Output :: A void =br= followed by a newline.  This does not depend on
+  the treatment of ordinary newlines in [[#el-plain-text][plain text]].
+
+This sentence ends with an explicit break.\\
+This one begins on a new line in the same paragraph.
+
+** target
+:PROPERTIES:
+:CUSTOM_ID: el-target
+:END:
+
+- Input :: An ordinary target and its literal name.
+- Output :: An empty =span= with an ID.  Reuse a name beginning with an
+  ASCII letter and containing only ASCII letters, digits, hyphens and
+  underscores.  Otherwise generate a deterministic ID.  In a TOC copy
+  omit the target.
+- Reject :: A duplicate literal target name or registered ID.
+
+<<spec-point>>This sentence has a [[spec-point][named target]].
+
+** radio-target
+:PROPERTIES:
+:CUSTOM_ID: el-radio-target
+:END:
+
+- Input :: The target text and its rendered children.
+- Output :: A =span= with a generated ID and the rendered text.  In a
+  TOC copy keep the text alone.  As with ordinary targets, W3CTR uses
+  a span for the destination.
+- Reject :: The same target-name and ID conflicts as for [[#el-target][target]].
+
+The phrase <<<sample destination>>> defines a radio target.
+
+** statistics-cookie
+:PROPERTIES:
+:CUSTOM_ID: el-statistics-cookie
+:END:
+
+- Input :: The parsed fraction or percentage cookie.
+- Output :: One =code= element containing the original value.  The
+  exporter does not recalculate progress.  Example progress is [2/3].
+
+** subscript
+:PROPERTIES:
+:CUSTOM_ID: el-subscript
+:END:
+
+- Input :: Rendered children of a subscript enabled by
+  =:with-sub-superscript=.
+- Output :: Wrap the children in =sub=, as in x_{min}.
+
+** superscript
+:PROPERTIES:
+:CUSTOM_ID: el-superscript
+:END:
+
+- Input :: Rendered children of a superscript enabled by
+  =:with-sub-superscript=.
+- Output :: Wrap the children in =sup=, as in x^{2}.
+
+** bold
+:PROPERTIES:
+:CUSTOM_ID: el-bold
+:END:
+
+- Input :: Rendered emphasis children and the bold entry of
+  =:html-text-markup-alist=.
+- Output :: The default wrapper for *bold text* is =b=.
+- Shared wrapper rule :: For bold through strike-through, use the
+  configured pair of literal HTML strings as prefix and suffix.
+  Percent signs are literal.  A missing or nil entry leaves the content
+  unwrapped.  This replaces the format strings used by =ox-html=.
+- Reject :: A malformed list or a selected non-nil wrapper other than
+  a pair of strings.  This applies to all six markup types.
+
+** italic
+:PROPERTIES:
+:CUSTOM_ID: el-italic
+:END:
+
+- Input :: Rendered emphasis children and the italic entry of the
+  [[#el-bold][markup list]].
+- Output :: The default wrapper for /italic text/ is =i=.
+
+** underline
+:PROPERTIES:
+:CUSTOM_ID: el-underline
+:END:
+
+- Input :: Rendered emphasis children and the underline entry of the
+  [[#el-bold][markup list]].
+- Output :: The default wrapper for _underlined text_ is =u=.
+- ox-html :: Its default is a =span= with class =underline=.
+
+** verbatim
+:PROPERTIES:
+:CUSTOM_ID: el-verbatim
+:END:
+
+- Input :: Literal text and the verbatim entry of the [[#el-bold][markup list]].
+- Output :: Escape the literal text before wrapping it.  The default
+  wrapper for =a < b= is =code=.  Nested markup stays literal.
+
+** code
+:PROPERTIES:
+:CUSTOM_ID: el-code
+:END:
+
+- Input :: Literal text and the code entry of the [[#el-bold][markup list]].
+- Output :: Escape the text, then apply the wrapper.  The default for
+  ~x && y~ is =code=.  Independently configurable from verbatim, this
+  form does not run a highlighting engine.
+
+** strike-through
+:PROPERTIES:
+:CUSTOM_ID: el-strike-through
+:END:
+
+- Input :: Rendered emphasis children and the strike-through entry
+  of the [[#el-bold][markup list]].
+- Output :: The default wrapper for +removed text+ is =s=.
+- ox-html :: Its default is =del=.
+
+** plain-text
+:PROPERTIES:
+:CUSTOM_ID: el-plain-text
+:END:
+
+- Input :: A text segment, =:with-smart-quotes=, =:with-special-strings=
+  and =:preserve-breaks=.
+- Output :: Escape ampersands and angle brackets.  Apply enabled smart
+  quotes, special strings and line-break preservation in that order.
+  Special strings include ellipses, soft hyphens and dash runs.  A dash
+  run needs a following non-dash character in the same text segment.
+  Preserved line breaks produce =br=.
+
+** timestamp
+:PROPERTIES:
+:CUSTOM_ID: el-timestamp
+:END:
+
+- Input :: A timestamp retained by =:with-timestamps=.  The required
+  =:html-timestamp-format-function= receives the timestamp and export
+  properties.  The default uses =:html-timestamp-formats=,
+  =#+HTML_TIMEZONE:= and =#+HTML_EXPORT_TIMEZONE:=.
+- Output :: Use the formatter's HTML directly.  An empty string omits
+  the timestamp.  The default renders diary timestamps as text and
+  wraps each ordinary display part in =time=, in place of the
+  =ox-html= timestamp spans.  A date-only value keeps its calendar
+  date.  Zone conversion affects the machine-readable time while
+  visible text keeps the source clock.
+- Reject :: A missing formatter or non-string result.  The default
+  rejects invalid formats, dates, clocks and zones, a clock range
+  nested in a date range, and conversion from a floating clock to
+  a fixed offset.
+
+A date without a clock is [2026-12-13 Sun].
+
+** link
+:PROPERTIES:
+:CUSTOM_ID: el-link
+:END:
+
+- Input :: Destination, search option and rendered description.  A
+  blank description counts as absent.  A custom protocol that returns
+  a result owns the output.  A nil result continues ordinary handling.
+- Output :: Ordinary links use =a= with an escaped URL or an encoded
+  local fragment.  An undescribed external link displays its escaped
+  path.  Resolve =CUSTOM_ID= separately from Org ID.  An unexported
+  radio target leaves only the description.  Code references display
+  their description or label and address the defining block.
+- Files :: =:html-link-org-files-as-html= selects extension rewriting.
+  The default cross-file resolver accepts file searches by custom ID.
+  Other file searches and cross-file ID links need a custom
+  =:html-external-link-function=.  W3CTR does not prepend the navigation
+  home URL to file links.
+- Images :: With =html-inline-images:t=, a matching undescribed link
+  uses =img=.  An image path used as a link description can become a
+  clickable image.  Default alternative text is empty.  With the switch
+  off, image links are ordinary links.  See [[#el-paragraph][figure placement]].
+- Reject :: Invalid image rules, missing descriptions for local headline
+  or fuzzy destinations, an unaddressable resolved element, an invalid
+  or missing code label, unsupported cross-file searches and invalid
+  resolver results.  Reject structured snippets that put another
+  anchor, an interactive element or =tabindex= inside an emitted link.
+  Org's broken-link policy still applies before that check.
+
+* Headline and template
+:PROPERTIES:
+:CUSTOM_ID: headline-and-template
+:END:
+
+** section
+:PROPERTIES:
+:CUSTOM_ID: el-section
+:END:
+
+- Input :: Rendered contents before the first child heading.
+- Output :: A section within a headline contributes its contents
+  directly.  The introductory section outside any headline appears
+  before the automatic TOC, outside =main=.  The section itself adds
+  no HTML wrapper.
+- ox-html :: It adds an outline text container inside a headline.
+
+** headline
+:PROPERTIES:
+:CUSTOM_ID: el-headline
+:END:
+
+- Input :: Title, TODO state, priority, tags, level and body.  Respect
+  Org's visibility and numbering settings.  Prefer =CUSTOM_ID=, then
+  =NAME=, then the Org ID prefixed with =ID-=.  Otherwise generate a target.
+- Output :: Omit footnote section headings.  A normal heading goes
+  inside the container selected by =HTML_CONTAINER= or =:html-container=
+  (default =section=).  The container owns the ID.  Put its heading
+  before its contents.  =HTML_CONTAINER_CLASS= and =HTML_HEADLINE_CLASS=
+  style the two elements independently.  The default heading includes
+  its number when numbered and a self-link when
+  =html-self-link-headlines= is enabled.  Disabling the self-link
+  preserves the target.
+- Depth :: Start at =:html-toplevel-hlevel=.  Beyond h6 use list items.
+  When =:html-honor-ox-headline-levels= is enabled, =:headline-levels=
+  can lower that cutoff.  Consecutive visible siblings at the same
+  level share an =ol= when numbered or a =ul= otherwise.  Skip footnote
+  sections when deciding where lists begin and end.  The item owns
+  the ID.
+- Reject :: A starting level outside the integers 2 through 6, an
+  invalid container tag or class token, or a required formatter that
+  is missing or returns a non-string.
+
+** inner-template
+:PROPERTIES:
+:CUSTOM_ID: el-inner-template
+:END:
+
+- Input :: The introduction, outline, rendered body and referenced
+  footnotes.  =toc= selects the automatic table of contents and its
+  depth.  =:html-toc-element= selects =ul= or =ol=.
+- Output :: In reading order, emit the introduction, optional TOC,
+  =main= and optional references section.  This order also holds for
+  body-only export.  The default TOC links to the heading ID using
+  =ALT_TITLE= when supplied.  Link descriptions become text, ordinary
+  targets and note markers disappear, and radio targets retain their
+  text.  Omit IDs on copies of structured data.  Use a short caption
+  or alternate title when the original would create invalid link content.
+- Footnotes :: Emit one =section= with ID =references= if definitions
+  are used.  Its =h2= contains the escaped section title.  A =dl=
+  pairs each wrapped label in =dt= with its rendered body in =dd=,
+  in reference order.
+- Reject :: Invalid list tags or TOC formatter results and conflicting
+  IDs.  Apply the structured [[#el-link][link constraints]] to linked copies.
+  Finalize math here for body-only output.
+
+** template
+:PROPERTIES:
+:CUSTOM_ID: el-template
+:END:
+
+- Input :: The inner document and page options.  This stage runs only
+  for a complete export.
+- Output :: Emit an HTML document with head and body.  Place optional
+  navigation before the title area, then the inner document, postamble
+  and optional fixup script.  Keep the =title= target even when the
+  visible title is disabled.  The head includes the selected style,
+  metadata and requested rendering resources.  Finalize document math
+  across the whole body, keeping one ID for each emitted equation target.
+- Controls :: =html-preamble= and =html-postamble= gate the configured
+  functions.  A nil function stays disabled.  The default preamble
+  respects =date= and =creator=.  W3CTR uses functions for these
+  regions.  The =ox-html= back-end also accepts string templates.
+- Reject :: Invalid values or return types for the selected hooks,
+  malformed logo input, invalid navigation settings, unsupported
+  licenses and duplicate registered targets.  A disabled region does
+  not call its function.
+
+[fn:reuse] The two references share this definition and its target.
