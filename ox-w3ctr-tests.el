@@ -974,6 +974,8 @@ decoding returns the input."
       " data-tt=\"a &lt; b &amp; c &gt; &quot;&apos;\"")
   ($l (t--format-attrs '(("empty" . ""))) " empty=\"\""))
 
+;;;; Element attributes
+
 (ert-deftest t--format-ir-attrs ()
   "Tests for `org-w3ctr--format-ir-attrs'."
   (let ((named (t-get-element "#+name: 1\ntest" 'paragraph))
@@ -1055,7 +1057,7 @@ decoding returns the input."
     ($e! (t--element-attrs (t-get-element src 'paragraph) (list :dummy 1) t)
          'org-w3ctr-error)))
 
-;;;; File
+;;;; Files and source positions
 
 (ert-deftest t--load-file ()
   "Tests for `org-w3ctr--load-file'."
@@ -1099,6 +1101,22 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
             ($e!l (t--load-file file)
                   `(org-w3ctr-error ,(format "Invalid file: %s" file)))))
       (delete-file file))))
+
+(ert-deftest t--node-line-number ()
+  "Tests for `org-w3ctr--node-line-number'."
+  (with-temp-buffer
+    (org-mode)
+    (insert "First\nSecond")
+    (let ((node (t-parse1 'paragraph)))
+      ($l (t--node-line-number node (point-min)) 1)
+      ($l (t--node-line-number node (point-max)) 2)
+      (dolist (pos (list nil "3" 0 (1+ (point-max))))
+        ($n (t--node-line-number node pos)))
+      (save-restriction
+        (narrow-to-region 2 (point-max))
+        ($n (t--node-line-number node 1)))
+      (with-temp-buffer
+        ($n (t--node-line-number node (point-min)))))))
 
 ;;;; References
 
@@ -3403,22 +3421,6 @@ Anything else -- a leaked `wrong-type-argument', say
                   (stringp (t--sexp2html (list tag a c)))
                 (org-w3ctr-error t))))))))
 
-(ert-deftest t--node-line-number ()
-  "Tests for `org-w3ctr--node-line-number'."
-  (with-temp-buffer
-    (org-mode)
-    (insert "First\nSecond")
-    (let ((node (t-parse1 'paragraph)))
-      ($l (t--node-line-number node (point-min)) 1)
-      ($l (t--node-line-number node (point-max)) 2)
-      (dolist (pos (list nil "3" 0 (1+ (point-max))))
-        ($n (t--node-line-number node pos)))
-      (save-restriction
-        (narrow-to-region 2 (point-max))
-        ($n (t--node-line-number node 1)))
-      (with-temp-buffer
-        ($n (t--node-line-number node (point-min)))))))
-
 (ert-deftest t--eval-lisp ()
   "Tests for `org-w3ctr--eval-lisp'."
   (with-temp-buffer
@@ -3740,7 +3742,7 @@ Anything else -- a leaked `wrong-type-argument', say
     ($s (string-search "<a href=\"#custom\">go</a>" out))
     ($s (string-search "<hr id=\"custom\">" out))))
 
-;;;; Keyword
+;;;; TOC requests
 
 (ert-deftest t--toc-list-type ()
   "Tests for `org-w3ctr--toc-list-type'."
@@ -3756,6 +3758,25 @@ Anything else -- a leaked `wrong-type-argument', say
     ($q (t--toc-list-type "listings\n") 'src-block))
   (dolist (val '("" "tables extra" "listings 2" "headlines" "nothing"))
     ($n (t--toc-list-type val))))
+
+(ert-deftest t--toc-headline-request ()
+  "Tests for `org-w3ctr--toc-headline-request'."
+  (let ((case-fold-search nil)
+        (info (list :back-end 'w3ctr)))
+    ($n (t--toc-headline-request 'kw "headlinesfoo" info))
+    ($l (t--toc-headline-request 'kw "headlines" info) '(nil nil))
+    ($l (t--toc-headline-request 'kw "  HEADLINES 12 local" info) '(12 kw))
+    ;; Digits in a quoted target do not set depth.  The target wins
+    ;; over local and is resolved in the caller's export context.
+    (cl-letf (((symbol-function 'org-export-resolve-link)
+               (lambda (path context)
+                 ($q context info)
+                 ($l path "Section 3")
+                 'target)))
+      ($l (t--toc-headline-request 'kw "headlines local :target \"Section 3\"" info)
+          '(nil target)))))
+
+;;;; Keyword
 
 (ert-deftest t-keyword ()
   "Tests for `org-w3ctr-keyword'."
@@ -11129,7 +11150,7 @@ using `signal' for WINNER when the dispatcher signals an error."
           'w3ctr nil '(:with-toc nil))
          'org-w3ctr-error)))
 
-;;;; Table of Contents
+;;;; TOC entry formatting
 
 (ert-deftest t--toc-headline-secno ()
   "Tests for `org-w3ctr--toc-headline-secno'."
@@ -11223,6 +11244,8 @@ using `signal' for WINNER when the dispatcher signals an error."
         ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
             "<li>Deep</li>\n</ul>\n</li>\n<li>Shallow</li>\n</ul>\n"))))
 
+;;;; TOC entry backend
+
 (ert-deftest t--toc-latex-fragment ()
   "Tests for `org-w3ctr--toc-latex-fragment'."
   ($l (t--toc-latex-fragment '(latex-fragment nil) nil
@@ -11248,6 +11271,37 @@ using `signal' for WINNER when the dispatcher signals an error."
                                      :parse-tree '(org-data nil)
                                      :html-latex-cache cache))
         "<math><mrow><mtext>href=\"keep\"</mtext></mrow></math>")))
+
+(ert-deftest t--toc-entry-channel-assumptions ()
+  "The TOC-entry swap in `org-w3ctr--build-toc' leans on ox.el internals.
+
+Guard the cheap properties the swap relies on, so an Org version bump
+that changes them fails here instead of corrupting a TOC silently."
+  ;; The three swapped slots must stay outside the OINFO cache; a
+  ;; cached slot would make `org-w3ctr--pput' write to the oclosure
+  ;; instead of the plist.
+  ($n (memq :back-end t--oinfo-cache-props))
+  ($n (memq :translate-alist t--oinfo-cache-props))
+  ($n (memq :exported-data t--oinfo-cache-props))
+  ;; The TOC-entry backend is unnamed, so filters get nil -- the same
+  ;; as through `org-export-data-with-backend'.
+  ($n (org-export-backend-name t--toc-entry-backend))
+  ;; Its full table puts the overrides before the inherited transcoders,
+  ;; which `org-export-transcoder' picks with `assq'.  The link override
+  ;; is a compiled function here, not a symbol, so check it is a function
+  ;; and not the w3ctr link transcoder.
+  ($s (functionp (cdr (assq 'link t--toc-entry-translate-alist))))
+  ($nq (cdr (assq 'link t--toc-entry-translate-alist)) 't-link)
+  ($l (cdr (assq 'footnote-reference t--toc-entry-translate-alist))
+      'ignore)
+  ($l (cdr (assq 'target t--toc-entry-translate-alist))
+      'ignore)
+  ($s (functionp (cdr (assq 'radio-target t--toc-entry-translate-alist))))
+  ;; The w3ctr transcoders still follow the overrides.
+  ($l (cdr (assq 'plain-text t--toc-entry-translate-alist))
+      't-plain-text))
+
+;;;; TOC assembly
 
 (ert-deftest t--build-toc ()
   "Tests for `org-w3ctr--build-toc'."
@@ -11359,35 +11413,6 @@ plist, so the cache hits and the oclosure's pid does not flip."
       ($q (t--oinfo--pid o) info)
       (t--build-toc 1 info)
       ($q (t--oinfo--pid o) info))))
-
-(ert-deftest t--toc-entry-channel-assumptions ()
-  "The TOC-entry swap in `org-w3ctr--build-toc' leans on ox.el internals.
-
-Guard the cheap properties the swap relies on, so an Org version bump
-that changes them fails here instead of corrupting a TOC silently."
-  ;; The three swapped slots must stay outside the OINFO cache; a
-  ;; cached slot would make `org-w3ctr--pput' write to the oclosure
-  ;; instead of the plist.
-  ($n (memq :back-end t--oinfo-cache-props))
-  ($n (memq :translate-alist t--oinfo-cache-props))
-  ($n (memq :exported-data t--oinfo-cache-props))
-  ;; The TOC-entry backend is unnamed, so filters get nil -- the same
-  ;; as through `org-export-data-with-backend'.
-  ($n (org-export-backend-name t--toc-entry-backend))
-  ;; Its full table puts the overrides before the inherited transcoders,
-  ;; which `org-export-transcoder' picks with `assq'.  The link override
-  ;; is a compiled function here, not a symbol, so check it is a function
-  ;; and not the w3ctr link transcoder.
-  ($s (functionp (cdr (assq 'link t--toc-entry-translate-alist))))
-  ($nq (cdr (assq 'link t--toc-entry-translate-alist)) 't-link)
-  ($l (cdr (assq 'footnote-reference t--toc-entry-translate-alist))
-      'ignore)
-  ($l (cdr (assq 'target t--toc-entry-translate-alist))
-      'ignore)
-  ($s (functionp (cdr (assq 'radio-target t--toc-entry-translate-alist))))
-  ;; The w3ctr transcoders still follow the overrides.
-  ($l (cdr (assq 'plain-text t--toc-entry-translate-alist))
-      't-plain-text))
 
 (ert-deftest t--build-table-of-contents ()
   "Tests for `org-w3ctr--build-table-of-contents'."

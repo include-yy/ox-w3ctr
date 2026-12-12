@@ -2036,6 +2036,8 @@ space, or \"\" when nothing is emitted."
            (t (format " %s=\"%s\"" name (t--encode-plain-text* val)))))
    attrs))
 
+;;;; Element attributes
+
 (defun t--format-ir-attrs (attrs element info &optional named-only)
   "Format parsed attribute alist ATTRS for ELEMENT as an HTML string.
 
@@ -2061,7 +2063,7 @@ Parse ELEMENT's attributes and format them via
   (t--format-ir-attrs
    (t--parse-element-attrs element) element info named-only))
 
-;;;; File
+;;;; Files and source positions
 
 (defun t--load-file (file)
   "Read the entire contents of FILE into a string.
@@ -2079,6 +2081,18 @@ surrounding content."
       (insert-file-contents file))
     (buffer-substring-no-properties
      (point-min) (point-max))))
+
+(defun t--node-line-number (node pos)
+  "Return the line number of NODE's position POS in the current buffer.
+Return nil if NODE belongs to another buffer or POS is not an
+accessible integer position.  Org parses keyword values in a
+separate buffer."
+  (declare (ftype (function (t t) (or null integer)))
+           (important-return-value t))
+  (and (integerp pos)
+       (eq (org-element-property :buffer node) (current-buffer))
+       (<= (point-min) pos (point-max))
+       (line-number-at-pos pos)))
 
 ;;;; References
 
@@ -3471,18 +3485,6 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
     (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
     html))
 
-(defun t--node-line-number (node pos)
-  "Return the line number of NODE's position POS in the current buffer.
-Return nil if NODE belongs to another buffer or POS is not an
-accessible integer position.  Org parses keyword values in a
-separate buffer."
-  (declare (ftype (function (t t) (or null integer)))
-           (important-return-value t))
-  (and (integerp pos)
-       (eq (org-element-property :buffer node) (current-buffer))
-       (<= (point-min) pos (point-max))
-       (line-number-at-pos pos)))
-
 ;; `org-w3ctr--eval-lisp' backs all six Lisp-in-Org entry points:
 ;; EMACS-LISP/ELISP and LISP-DATA blocks, @@e:/@@d: snippets, and
 ;; #+E:/#+D: keywords.
@@ -3655,12 +3657,12 @@ automatic id.  Captions are dropped."
            (important-return-value t))
   (format "<hr%s>" (t--element-attrs horizontal-rule info t)))
 
-;;;; Keyword
+;;;; TOC requests
 
-;; See (info "(org)Quoting HTML tags") and (info "(org)Table of Contents")
-;; Org parses #+KEY: VALUE.  Alongside #+HTML: and #+TOC:, this exporter
-;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
-;; export snippets.
+;; Adapted from `org-html-keyword', with its quirks fixed: the list
+;; kinds and "headlines" match regardless of case and surrounding
+;; blanks, and the depth is the number right after "headlines", not
+;; the first number anywhere in the value.
 
 (defun t--toc-list-type (value)
   "Return the element type selected by a tables or listings TOC VALUE.
@@ -3673,6 +3675,27 @@ Return nil otherwise."
     (cond ((string-match-p "\\`[ \t\n\r]*tables[ \t\n\r]*\\'" value) 'table)
           ((string-match-p "\\`[ \t\n\r]*listings[ \t\n\r]*\\'" value)
            'src-block))))
+
+(defun t--toc-headline-request (keyword value info)
+  "Return (DEPTH SCOPE) for a headline TOC at KEYWORD with VALUE and INFO.
+Return nil for other TOC kinds.  Resolve an explicit target before
+considering local scope."
+  (declare (ftype (function (t string list) list)) (important-return-value t))
+  (let ((case-fold-search t))
+    (when (string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value)
+      (list (and (match-string 1 value)
+                 (string-to-number (match-string 1 value)))
+            (cond
+             ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
+              (org-export-resolve-link (org-strip-quotes (match-string 1 value)) info))
+             ((string-match-p "\\<local\\>" value) keyword))))))
+
+;;;; Keyword
+
+;; See (info "(org)Quoting HTML tags") and (info "(org)Table of Contents")
+;; Org parses #+KEY: VALUE.  Alongside #+HTML: and #+TOC:, this exporter
+;; handles #+H:, #+E:, and #+D: as the keyword forms of its h, e, and d
+;; export snippets.
 
 (defun t-keyword (keyword _contents info)
   "Transcode a KEYWORD element from Org to HTML.
@@ -8524,7 +8547,7 @@ line from `org-w3ctr-format-public-license'.  A row shows
                   "</abbr></a></p>\n")
           (t--register-id 'back-to-top "back-to-top" info)))
 
-;;;; Table of Contents
+;;;; TOC entry formatting
 
 ;; Options:
 ;; - :html-toc-element (`org-w3ctr-toc-element')
@@ -8630,6 +8653,8 @@ wrapper."
      (mapconcat step (seq-mapn #'cons (mapcar #'car toc-entries) deltas))
      (t--make-string (- (car (last levels)) base) close))))
 
+;;;; TOC entry backend
+
 ;; The TOC-entry swap below leans on ox.el internals.  Re-check them
 ;; when Org changes version; the drift test
 ;; `org-w3ctr--toc-entry-channel-assumptions' guards the cheap ones.
@@ -8685,6 +8710,8 @@ Restore the main backend and its exported-data cache on exit."
       (t--pput info :back-end main-backend)
       (t--pput info :translate-alist main-alist)
       (t--pput info :exported-data main-hash))))
+
+;;;; TOC assembly
 
 (defun t--build-toc (depth info &optional scope)
   "Build the innards of a table of contents.
@@ -8806,24 +8833,6 @@ return nil when there is no table."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (t--list-of-elements #'org-export-collect-tables info))
-
-;; Adapted from `org-html-keyword', with its quirks fixed: the list
-;; kinds and "headlines" match regardless of case and surrounding
-;; blanks, and the depth is the number right after "headlines", not
-;; the first number anywhere in the value.
-(defun t--toc-headline-request (keyword value info)
-  "Return (DEPTH SCOPE) for a headline TOC at KEYWORD with VALUE and INFO.
-Return nil for other TOC kinds.  Resolve an explicit target before
-considering local scope."
-  (declare (ftype (function (t string list) list)) (important-return-value t))
-  (let ((case-fold-search t))
-    (when (string-match "\\`\\s-*headlines\\>\\(?:\\s-+\\([0-9]+\\)\\)?" value)
-      (list (and (match-string 1 value)
-                 (string-to-number (match-string 1 value)))
-            (cond
-             ((string-match ":target\\s-+\\(\".+?\"\\|\\S-+\\)" value)
-              (org-export-resolve-link (org-strip-quotes (match-string 1 value)) info))
-             ((string-match-p "\\<local\\>" value) keyword))))))
 
 (defun t--keyword-toc (keyword value info)
   "Transcode TOC KEYWORD with VALUE using INFO.
