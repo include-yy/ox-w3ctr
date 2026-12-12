@@ -10,12 +10,16 @@
 
 #### 选项兼容性对照表与校验边界收敛 `options`
 
-`:options-alist` 的顺序、`:type` 与 `:safe` 谓词已整理完毕并由测试锁定。剩余工作是梳理各选项与 `ox-html` 的兼容性对照表、决定是否将剩余字符串选项改为 `*-function` 形式，并将选项校验统一到单一边界：
+`:options-alist` 的顺序、`:type` 与 `:safe` 谓词已整理完毕并由测试锁定。[选项兼容性对照表](doc/option-compatibility.md)已覆盖两个后端的声明、迁移方式及当前校验行为，附[生成与防漂移检查脚本](doc/gen-option-compatibility.el)。
+
+**首轮七处校验缺口已修复**。三个文档布尔开关在导出开始时检查，两个函数选项、标记格式串和图片规则在使用时检查。见[校验行为及示例](doc/option-compatibility.md#validation-findings)。
+
+剩余工作是复核函数接口和 `nil` 语义、决定默认前言是否遵守 `date:` 和 `creator:`，以及哪些格式字符串需要改为函数。校验边界如下：
 
 - **由本包校验**（不合法时显式报 `org-w3ctr-error`）：面向文档的输入（`#+KEYWORD:`、`#+OPTIONS:`、`#+ATTR__:`、`#+NAME:`、`CUSTOM_ID` 等）、拼写错误会静默落入错误分支的枚举/范围开关，以及结构化选项（alist、plist、vector、cons 对）。
 - **由调用方负责**（不做样板式 `stringp` 检查）：纯 Elisp 布尔开关，以及透传的原始 HTML / 纯字符串选项（如 `org-w3ctr-footnote-separator`、`org-w3ctr-footnote-section-title`、`org-w3ctr-toc-title`、`org-w3ctr-extension`）。
 
-已知需记入对照表的刻意差异：
+已记入对照表的刻意差异：
 
 - `org-w3ctr-footnote-wrapper` 接受原始 HTML 字符串组成的 `(PREFIX . SUFFIX)` cons 对，而非 `ox-html` 的 `format` 字符串（`org-html-footnote-format`）；`org-w3ctr-footnote-section-title` 是用于 `<section id="references">` 的纯标题字符串，而非 `ox-html` 的 `org-html-footnotes-section` 模板。
 - `org-w3ctr--link-path` 刻意省略了 `:html-link-use-abs-url`（以及文件链接上的 `:html-link-home`）。
@@ -34,7 +38,9 @@
 
 #### 依赖分析与内部单向分层 `arch`
 
-梳理 `ox-w3ctr` 对 Org 的依赖程度，并绘制内部 `t-*` 调用图，明确文件内各 major part 之间的单向依赖层级（基础设施 → OINFO/属性/ID → 元素/对象转码 → 模板/头尾 → 入口命令）。必要时将分层规则固化为轻量静态检查脚本，防止后续迭代出现跨层回环引用，并顺带做一次全局优化与清理。
+**已完成外部依赖清点**。见[外部依赖清单与隔离测试](doc/external-dependencies.md)和[生成及防漂移检查脚本](doc/gen-external-dependencies.el)。隔离测试确认，在未加载 `ox-html` 和 `ox-latex` 时，除显式对照 HTML5 元素表的测试外，其余测试仍可通过。
+
+**已完成小节分层**。保留 `;;;` 大章的 Org 语法分类和转码器顺序，按大章名与 `;;;;` 小节名识别依赖单元。[小节依赖检查](.agents/skills/ox-w3ctr-lint/scripts/section-deps.el)已纳入 lint，检查跨小节的函数和变量引用是否成环。允许大章之间双向引用及小节内递归。
 
 #### 外部函数兼容性审计 `compat`
 
