@@ -11726,9 +11726,9 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 Guard the cheap properties the swap relies on, so an Org version bump
 that changes them fails here instead of corrupting a TOC silently."
-  ;; The three swapped slots must stay outside the OINFO cache; a
-  ;; cached slot would make `org-w3ctr--pput' write to the oclosure
-  ;; instead of the plist.
+  ;; Org reads the three swapped slots directly from INFO.  Keep them
+  ;; uncached so both Org and the TOC renderer see the same values
+  ;; throughout the temporary backend switch.
   ($n (memq :back-end t--oinfo-cache-props))
   ($n (memq :translate-alist t--oinfo-cache-props))
   ($n (memq :exported-data t--oinfo-cache-props))
@@ -12645,6 +12645,249 @@ plist, so the cache hits and the oclosure's pid does not flip."
     ;; An empty effective extension means no dot; override still gets one.
     ($l (t--file-extension nil) "")
     ($l (t--file-extension '(:html-extension "xhtml")) ".xhtml")))
+
+;;; Export invariants
+
+(defmacro t-test-with-export-sequence (&rest body)
+  "Run BODY with fixed settings, cleaning the cache only on exit."
+  (declare (indent 0) (debug t))
+  `(let ((org-export-use-babel nil)
+         (org-coderef-label-format "(ref:%s)")
+         (t-preamble nil)
+         (t-with-latex 'mathjax)
+         (t--fontify-last-state nil))
+     (unwind-protect (progn ,@body)
+       (t--oinfo-cleanup))))
+
+(defun t-test-export-document (other)
+  "Return document A, or document B when OTHER is non-nil.
+Both documents claim the same target, code label and equation label."
+  (declare (ftype (function (boolean) string)) (important-return-value t))
+  (concat "#+TITLE: Export " (if other "B" "A") "\n"
+          "#+OPTIONS: timestamp:nil toc:t html-style:nil fixup-js:nil\n"
+          "#+OPTIONS: html-postamble:nil\n"
+          "#+HTML_TIMEZONE: " (if other "UTC-5" "UTC+8") "\n"
+          "#+HTML_EXPORT_TIMEZONE: " (if other "UTC+1" "UTC") "\n"
+          "#+HTML_LATEX: \\newcommand{\\docmark}{" (if other "Y" "X") "}\n"
+          "* Topic\n:PROPERTIES:\n:CUSTOM_ID: shared\n:END:\n"
+          "[2006-01-02 Mon 15:04]\n\n"
+          "#+begin_x-card\nSample\n#+end_x-card\n\n"
+          "| <l> | <r> |\n| a | 1 |\n\n"
+          "#+NAME: " (if other "second" "first") "\n"
+          "#+begin_src emacs-lisp\n(+ 1 2) (ref:step)\n#+end_src\n\n"
+          "\\begin{equation}\n\\docmark=1\\label{energy}\n\\end{equation}\n\n"
+          "Boundary [[(step)]].\n\n"
+          "** Repeat\n[2006-01-02 Mon 16:04] See \\eqref{energy}.[fn:note]\n"
+          "** Repeat\n[[#shared][Back]]\n\n"
+          "[fn:note] " (if other "乙" "甲") "\n"))
+
+(defun t-test-export-options (other)
+  "Return fresh options for document A, or B when OTHER is non-nil."
+  (declare (ftype (function (boolean) list)) (important-return-value t))
+  (list :with-author nil :with-creator nil
+        :html-special-block-alist
+        (list (list "x-card" :style (if other "x-card{color:red}"
+                                      "x-card{color:blue}")))
+        :html-fontify-method (if other 'client 'plain)
+        :html-fontify-client-config "<script>/* client */</script>"
+        :html-self-link-headlines (not other)
+        :html-indent nil))
+
+(defun t-test-export-bytes (other body-only &optional options)
+  "Export A or, for non-nil OTHER, B with BODY-ONLY and extra OPTIONS.
+Return the exact UTF-8 bytes, including generated IDs and fragments."
+  (declare (ftype (function (boolean boolean &optional list) string))
+           (important-return-value t))
+  (encode-coding-string
+   (org-export-string-as (t-test-export-document other) 'w3ctr body-only
+                         (append options (t-test-export-options other)))
+   'utf-8-unix))
+
+(defun t-test-export-abort (body-only &optional options)
+  "Abort B after rendering its body and assert the exact failure.
+Use BODY-ONLY and extra OPTIONS as in `org-w3ctr-test-export-bytes'."
+  (declare (ftype (function (boolean &optional list) t)))
+  ($e!l (t-test-export-bytes
+         t body-only
+         (append options
+                 (list :filter-body
+                       (list (lambda (html _backend _info)
+                               ($s (string-search "data-fontify=\"client\"" html))
+                               (t-error "Stop after B's body"))))))
+        '(org-w3ctr-error "Stop after B's body")))
+
+(ert-deftest t-check-export-sequence ()
+  "A survives another export, a late failure and full/body-only switches."
+  (t-test-with-export-sequence
+    (dolist (body '(nil t))
+      (ert-info ((format "A body-only=%S" body))
+        (let ((a (t-test-export-bytes nil body)))
+          ;; A -> A without clearing caches or rewriting generated IDs.
+          ($l (t-test-export-bytes nil body) a)
+          ($n (multibyte-string-p a))
+          ($s (string-search "id=\"shared\"" a))
+          ($q (string-prefix-p "<!DOCTYPE html>" a) (not body))
+          ($s (string-search "2006-01-02T07:04Z" a))
+          ($s (string-search "href=\"#first\" class=\"coderef\"" a))
+          ($s (string-match-p "id=\"org[0-9a-f]\\{8\\}\"" a))
+          ($n (string-search "data-fontify=\"client\"" a))
+          (dolist (inner '(nil t))
+            (let ((b (t-test-export-bytes t inner)))
+              ($s (string-search "2006-01-02T21:04+01:00" b))
+              ($s (string-search "href=\"#second\" class=\"coderef\"" b))
+              ($s (string-search "data-fontify=\"client\"" b))
+              ($l (t-test-export-bytes nil body) a)
+              (t-test-export-abort inner)
+              ($l (t-test-export-bytes nil body) a)
+              ($l (t-test-export-bytes t inner) b))))))))
+
+(defun t-test-export-state (info)
+  "Return a snapshot of INFO with live objects for identity checks."
+  (declare (ftype (function (list) list)) (important-return-value t))
+  ;; Use literal keys to exercise the same OINFO reads as the exporter.
+  (list (cons 'backend (t--pget info :back-end))
+        (cons 'transcoders (t--pget info :translate-alist))
+        (cons 'memo (t--pget info :exported-data))
+        (cons 'references (t--pget info :html-reference-cache))
+        (cons 'fontify (t--pget info :html-fontify-state))
+        (cons 'registry (t--pget info :html-special-block-registry-checked))
+        (cons 'coderefs (t--pget info :html-coderef-cache))
+        (cons 'alignments (t--pget info :html-table-align-cache))
+        (cons 'source-zone (t--pget info :html-timezone))
+        (cons 'target-zone (t--pget info :html-export-timezone))))
+
+(defun t-test-export-reentry (stage body inner)
+  "Run B during STAGE of A, checking state before A resumes.
+BODY selects body-only output for A.  INNER selects a full, body-only
+or aborted B.  Return A's exported bytes."
+  (declare (ftype (function (symbol boolean symbol) string))
+           (important-return-value t))
+  (let* (called
+         (run (lambda (info)
+                (let ((before (t-test-export-state info)))
+                  (when called (ert-fail "Unexpected second reentry"))
+                  (setq called t)
+                  ;; The early hooks run before the first body element.
+                  (unless (memq stage '(options tree))
+                    ($s (seq-every-p #'cdr before)))
+                  (if (eq inner 'abort)
+                      (t-test-export-abort nil)
+                    ($s (string-search "2006-01-02T21:04+01:00"
+                                       (t-test-export-bytes t (eq inner 'body)))))
+                  ;; B evicts A's OINFO entries.  Check the original objects
+                  ;; before another outer transcoder can rebuild any cache.
+                  (let ((after (t-test-export-state info)))
+                    (dolist (cell before)
+                      (ert-info ((format "Outer state: %s" (car cell)))
+                        ($q (cdr cell) (alist-get (car cell) after)))))
+                  (unless (memq stage '(options tree))
+                    ($l (t--pget info :html-timezone) 28800)
+                    ($l (t--pget info :html-export-timezone) 0)
+                    (let ((block (gethash "step" (t--pget info :html-coderef-cache))))
+                      ($s block)
+                      ($q (gethash "first" (cdr (t--pget info :html-reference-cache)))
+                          block))
+                    ($l (hash-table-count (t--pget info :html-table-align-cache)) 1)
+                    ($l (gethash '(engine . plain)
+                                 (t--pget info :html-fontify-state)) 1)))))
+         (filter (lambda (value _backend info)
+                   (when (or (not (eq stage 'paragraph))
+                             (string-search "Boundary" value))
+                     (funcall run info))
+                   value))
+         (options
+          (pcase stage
+            ('options (list :filter-options (list (lambda (info _backend)
+                                                    (funcall run info) info))))
+            ('tree (list :filter-parse-tree (list filter)))
+            ('paragraph (list :filter-paragraph (list filter)))
+            ('toc (list :html-toc-headline-format-function
+                        (lambda (headline info)
+                          (unless called
+                            ($q (t--pget info :back-end) t--toc-entry-backend)
+                            (funcall run info))
+                          (t-toc-headline-default-format-function headline info))))
+            ('body (list :filter-body (list filter)))
+            ('preamble (list :html-preamble (lambda (info) (funcall run info) nil)))
+            ('final (list :filter-final-output (list filter))))))
+    (prog1 (t-test-export-bytes nil body options)
+      ($s called))))
+
+(ert-deftest t-check-export-reentry ()
+  "Nested B must preserve A's live state and exact output at each stage."
+  (t-test-with-export-sequence
+    (dolist (body '(nil t))
+      (let ((a (t-test-export-bytes nil body)))
+        (dolist (stage '(options tree paragraph toc body preamble final))
+          (unless (and body (eq stage 'preamble))
+            (dolist (inner '(full body abort))
+              (ert-info ((format "body-only=%S stage=%s inner=%s" body stage inner))
+                ($l (t-test-export-reentry stage body inner) a)))))))))
+
+(ert-deftest t-check-export-mathjax-live ()
+  "Reuse one helper without sharing macro definitions, labels or counters."
+  (t-test-with-jstools "mathjax"
+    (t-test-with-export-sequence
+      (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
+        (let* ((opts (list :with-latex mode))
+               (a (t-test-export-bytes nil nil opts)))
+          ($l (t-test-export-bytes nil nil opts) a)
+          (let ((b (t-test-export-bytes t t opts)))
+            (dolist (html (list a b))
+              ($s (string-search "id=\"mjx-eqn:energy\"" html))
+              ($s (string-search "href=\"#mjx-eqn%3Aenergy\">(1)</a>" html)))
+            (when (eq mode 'mathml-by-mathjax)
+              ($s (string-search "<mi>X</mi>" a))
+              ($s (string-search "<mi>Y</mi>" b)))
+            ($l (t-test-export-bytes nil nil opts) a)
+            ;; Reenter the same helper after A has rendered its equation
+            ;; but before it renders the reference from the next paragraph.
+            (let* (called
+                   (hook (lambda (html _backend _info)
+                           (when (string-search "Boundary" html)
+                             (setq called t)
+                             ($l (t-test-export-bytes t t opts) b))
+                           html)))
+              ($l (t-test-export-bytes nil nil
+                                       (append opts (list :filter-paragraph (list hook))))
+                  a)
+              ($s called))
+            (t-test-export-abort t opts)
+            ;; A third document has no preamble.  Neither successful nor
+            ;; aborted batches may have installed the macro globally.
+            (let ((err ($e! (org-export-string-as "Text \\(\\docmark\\)." 'w3ctr t opts)
+                            'org-w3ctr-error)))
+              ($s (string-search "Undefined control sequence" (cadr err))))
+            ($l (t-test-export-bytes nil nil opts) a)
+            ($l (t-test-export-bytes t t opts) b)))))))
+
+(ert-deftest t-check-export-fast-path ()
+  "Raw batch reads and visiting the same Org file produce identical bytes."
+  (t-test-with-export-sequence
+    (let* ((org-inhibit-startup t)
+           (enable-local-variables nil)
+           (coding-system-for-write 'utf-8-unix)
+           (file (make-temp-file "w3ctr-batch-" nil ".org"
+                                 (t-test-export-document nil))))
+      (unwind-protect
+          (let ((buf (find-file-noselect file)))
+            (unwind-protect
+                (dolist (body '(nil t))
+                  (let ((normal (with-current-buffer buf
+                                  ($q major-mode 'org-mode)
+                                  (org-export-as 'w3ctr nil nil body
+                                                 (t-test-export-options nil)))))
+                    (with-temp-buffer
+                      (insert-file-contents file)
+                      ($n (derived-mode-p 'org-mode))
+                      (let* ((buffer-file-name file)
+                             (default-directory (file-name-directory file))
+                             (fast (org-export-as 'w3ctr nil nil body
+                                                  (t-test-export-options nil))))
+                        ($l (encode-coding-string fast 'utf-8-unix)
+                            (encode-coding-string normal 'utf-8-unix))))))
+              (kill-buffer buf)))
+        (delete-file file)))))
 
 ;;; Source structure
 
