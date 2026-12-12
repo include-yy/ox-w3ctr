@@ -1,6 +1,6 @@
 # 路线图（Roadmap）
 
-当前重点是 **0.4 冻结前全库审阅**。Tier 1B 分七轮通读源码，随后集中审阅测试代码，最后做终版回归。
+当前重点是 **0.4 冻结前全库审阅**。Tier 1B 按七轮计划逐节走查源码和对应测试，再集中审阅测试基础设施和跨模块测试，最后做终版回归。
 
 ## Tier 1：0.4 稳定化
 
@@ -22,7 +22,7 @@
 
 按 [ox-w3ctr.el](ox-w3ctr.el) 的 `;;;` 大章顺序通读，保留现有分类。重点回看 0.3.0 以后的改动，尤其是 `2d6b548..5a693a2` 及后续的选项校验、状态隔离和 HTML 嵌套修复。
 
-每轮对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。每轮记录发现、处理结论和未决项后再勾选。
+每节对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。
 
 - [ ] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
 - [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定与属性分配、默认 CSS 缓存和导航栏。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
@@ -35,9 +35,171 @@
 - [ ] **7. Headline and Section、Template and Inner Template、End-user functions**。从标题层级和目录条目追到整页组装及导出命令，核对脚注节与低级标题的列表开合、前后言开关、头部资源和整页与正文导出的差异。
   - [ ] **`;;; Objects` 之后的格式与 docstring** `doc`。按 [elisp-docstring](.agents/skills/elisp-docstring/SKILL.md) 逐节核对上述三章的排版、节头注释、函数签名与说明。回查对应的 `defcustom`，确认默认值、可禁用条件、回调参数、返回值和错误说明与调用点一致。
 
+##### 增量走查与进度
+
+从 `2bc3865` 开始，按源码顺序每次选一个或几个相邻的 `;;;;` 小节，连同对应的单元测试一起看。每次从首个未完成的单元接续，按需展开下表。完成一项就把对应的 ☐ 改为 ☑。
+
+1. **独立审阅**。维护者与 AI 对照同一版本分别记录发现，各自完成后勾选自己的列。双方写完前不交换笔记，也不改动本次审阅的代码。
+2. **合并与整改**。逐条核对发现，商定处理方式。需要修改时补充测试、修改实现、验证并提交，在末列记下结论或提交号。无需改动也记明结论。未决问题留在末列，解决后再勾选「整改完成」。
+3. **继续或回查**。后续小节沿用已审阅的契约。若契约改变，重新打开受影响的单元，复查调用方及其测试。该轮所有单元和专项任务完成后，勾选上方对应轮次。
+
+<details>
+<summary>第 1 轮 · 文件头、后端注册与 User Configuration Variables</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| 文件头与 Commentary | ☐ | ☐ | ☐ | |
+| `Dependencies` | ☐ | ☐ | ☐ | |
+| `Fundamental utilities` | ☐ | ☐ | ☐ | |
+| `Define Back-End` | ☐ | ☐ | ☐ | |
+| User Configuration Variables · `defgroup` | ☐ | ☐ | ☐ | |
+| `Footnote` | ☐ | ☐ | ☐ | |
+| `Item and Plain Lists` | ☐ | ☐ | ☐ | |
+| `Special Block` | ☐ | ☐ | ☐ | |
+| `Lisp Evaluation` | ☐ | ☐ | ☐ | |
+| `LaTeX` | ☐ | ☐ | ☐ | |
+| `Fontify token IR` | ☐ | ☐ | ☐ | |
+| `Fontify stylesheet` | ☐ | ☐ | ☐ | |
+| `Fontify font-lock engine` | ☐ | ☐ | ☐ | |
+| `Fontify Shiki engine` | ☐ | ☐ | ☐ | |
+| `Fontify dispatcher` | ☐ | ☐ | ☐ | |
+| `Markup texts` | ☐ | ☐ | ☐ | |
+| `Timestamp` | ☐ | ☐ | ☐ | |
+| `Link` | ☐ | ☐ | ☐ | |
+| `Todo` | ☐ | ☐ | ☐ | |
+| `Priority` | ☐ | ☐ | ☐ | |
+| `Tags` | ☐ | ☐ | ☐ | |
+| `Headline` | ☐ | ☐ | ☐ | |
+| `<meta>` | ☐ | ☐ | ☐ | |
+| `Math` | ☐ | ☐ | ☐ | |
+| `<head>` | ☐ | ☐ | ☐ | |
+| `Navbar` | ☐ | ☐ | ☐ | |
+| `CC badges` | ☐ | ☐ | ☐ | |
+| `Pre/Postamble` | ☐ | ☐ | ☐ | |
+| `Table of Contents` | ☐ | ☐ | ☐ | |
+| `Template` | ☐ | ☐ | ☐ | |
+| `Misc` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 2 轮 · Basic utilities</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `OINFO oclosure` | ☐ | ☐ | ☐ | |
+| `String helpers` | ☐ | ☐ | ☐ | |
+| `HTML escaping` | ☐ | ☐ | ☐ | |
+| `HTML attributes` | ☐ | ☐ | ☐ | |
+| `Files and source positions` | ☐ | ☐ | ☐ | |
+| `References` | ☐ | ☐ | ☐ | |
+| `Element attributes` | ☐ | ☐ | ☐ | |
+| `Image recognition` | ☐ | ☐ | ☐ | |
+| `Image attributes` | ☐ | ☐ | ☐ | |
+| `Default CSS export.` | ☐ | ☐ | ☐ | |
+| `Navbar` | ☐ | ☐ | ☐ | |
+| `JSON-RPC` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 3 轮 · Greater elements</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `Center Block` | ☐ | ☐ | ☐ | |
+| `Drawer` | ☐ | ☐ | ☐ | |
+| `Dynamic Block` | ☐ | ☐ | ☐ | |
+| `Footnote` | ☐ | ☐ | ☐ | |
+| `Item` | ☐ | ☐ | ☐ | |
+| `Plain List` | ☐ | ☐ | ☐ | |
+| `Quote Block` | ☐ | ☐ | ☐ | |
+| `Special Block` | ☐ | ☐ | ☐ | |
+| `Table` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 4 轮 · Lesser elements · TOC requests 至 Paragraph</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `TOC requests` | ☐ | ☐ | ☐ | |
+| `LaTeX rendering` | ☐ | ☐ | ☐ | |
+| `TOC entry backend` | ☐ | ☐ | ☐ | |
+| `TOC assembly` | ☐ | ☐ | ☐ | |
+| `Export Block` | ☐ | ☐ | ☐ | |
+| `Export Snippet` | ☐ | ☐ | ☐ | |
+| `Fixed Width` | ☐ | ☐ | ☐ | |
+| `Horizontal Rule` | ☐ | ☐ | ☐ | |
+| `Keyword` | ☐ | ☐ | ☐ | |
+| `Verse Block` | ☐ | ☐ | ☐ | |
+| `LaTeX` | ☐ | ☐ | ☐ | |
+| `Paragraph` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 5 轮 · Lesser elements · Fontify token IR 至 Source Block</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `Fontify token IR` | ☐ | ☐ | ☐ | |
+| `Fontify report` | ☐ | ☐ | ☐ | |
+| `Fontify stylesheet` | ☐ | ☐ | ☐ | |
+| `Fontify font-lock engine` | ☐ | ☐ | ☐ | |
+| `Fontify Shiki engine` | ☐ | ☐ | ☐ | |
+| `Fontify dispatcher` | ☐ | ☐ | ☐ | |
+| `Code references` | ☐ | ☐ | ☐ | |
+| `Example Block` | ☐ | ☐ | ☐ | |
+| `Source Block` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 6 轮 · Objects</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `Entity` | ☐ | ☐ | ☐ | |
+| `Line Break` | ☐ | ☐ | ☐ | |
+| `Target` | ☐ | ☐ | ☐ | |
+| `Radio Target` | ☐ | ☐ | ☐ | |
+| `Statistics Cookie` | ☐ | ☐ | ☐ | |
+| `Subscript` | ☐ | ☐ | ☐ | |
+| `Superscript` | ☐ | ☐ | ☐ | |
+| `Markup texts` | ☐ | ☐ | ☐ | |
+| `Plain Text` | ☐ | ☐ | ☐ | |
+| `Timestamp` | ☐ | ☐ | ☐ | |
+| `Link` | ☐ | ☐ | ☐ | |
+
+</details>
+
+<details>
+<summary>第 7 轮 · Headline and Section、Template and Inner Template、End-user functions</summary>
+
+| 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
+|---|:---:|:---:|:---:|---|
+| `Section` | ☐ | ☐ | ☐ | |
+| `Todo` | ☐ | ☐ | ☐ | |
+| `Priority` | ☐ | ☐ | ☐ | |
+| `Tags` | ☐ | ☐ | ☐ | |
+| `Headline` | ☐ | ☐ | ☐ | |
+| `<meta> tags export.` | ☐ | ☐ | ☐ | |
+| `Math config` | ☐ | ☐ | ☐ | |
+| `Rest of <head>` | ☐ | ☐ | ☐ | |
+| `CC license badges` | ☐ | ☐ | ☐ | |
+| `Preamble and Postamble` | ☐ | ☐ | ☐ | |
+| `TOC entry formatting` | ☐ | ☐ | ☐ | |
+| `Template` | ☐ | ☐ | ☐ | |
+| `Filter Functions` | ☐ | ☐ | ☐ | |
+| `End-user functions`（含文件尾） | ☐ | ☐ | ☐ | |
+
+</details>
+
 #### 测试代码审阅 `review` `test`
 
-保留 [ox-w3ctr-tests.el](ox-w3ctr-tests.el) 单文件及其与源码对应的章节顺序。汇总七轮通读中的测试问题，结合 [elisp-test-quality](.agents/skills/elisp-test-quality/SKILL.md) 的检查结果逐项复核。
+保留 [ox-w3ctr-tests.el](ox-w3ctr-tests.el) 单文件及其与源码对应的章节顺序。汇总逐节走查中的测试问题，集中检查共享辅助函数、导出不变量、组合测试和源码结构检查，结合 [elisp-test-quality](.agents/skills/elisp-test-quality/SKILL.md) 的检查结果逐项复核。
 
 - [ ] **用例与覆盖范围**。找出重复用例、契约已变的历史测试和遗漏的边界。合并或删除前，说明原用例防止哪种回归、剩余测试如何覆盖它。
 - [ ] **断言与辅助函数**。检查预期值是否照抄实现、断言是否依赖无关的内部细节、辅助函数是否掩盖失败。对可疑用例，在临时副本中引入最小缺陷，确认测试能捕获它。
