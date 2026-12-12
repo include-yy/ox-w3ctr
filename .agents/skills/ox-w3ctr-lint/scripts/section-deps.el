@@ -3,8 +3,9 @@
 ;; Usage: emacs --batch -Q -l section-deps.el -- [ox-w3ctr.el]
 ;; Read source without loading it.  A node is a (part . section) pair,
 ;; including a nil section for definitions directly under a part.
-;; Record a witness for each cross-section edge.  Registration tables,
-;; Custom callbacks and Org's dynamic dispatch are entry points.
+;; A section may only depend on earlier sections.  Record a witness for
+;; each edge.  Registration tables, Custom callbacks and Org's dynamic
+;; dispatch are entry points.
 
 (defun w3sec--collect (form section emit)
   "Pass definitions in FORM and their SECTION to EMIT."
@@ -13,7 +14,7 @@
      (dolist (sub (cdr form)) (w3sec--collect sub section emit)))
     ((or 'defun 'defsubst 'define-inline 'defmacro 'defconst 'defcustom 'defvar)
      ;; A bare defvar declares a special variable.  Its value may be
-     ;; defined in a different section, as for the TOC entry backend.
+     ;; defined in a different section.
      (when (cddr form)
        (funcall emit (bare-symbol (cadr form)) section form)))))
 
@@ -69,19 +70,24 @@ condition names, which can share a name with a function."
          (when x (w3sec--walk x emit)))))))
 
 (defun w3sec--graph (file)
-  "Return a section adjacency table for FILE, with one witness per edge."
+  "Return (GRAPH . ORDER) for FILE, with one witness per section edge.
+ORDER lists sections in the order of their definitions in the source."
   (let ((owners (make-hash-table :test #'eq))
         (variables (make-hash-table :test #'eq))
         (graph (make-hash-table :test #'equal))
         (pairs (make-hash-table :test #'equal))
-        definitions)
+        definitions order)
     (w3sec--read
      file
      (lambda (name section form)
        (puthash name section owners)
        (when (memq (bare-symbol (car form)) '(defconst defvar defcustom))
          (puthash name t variables))
-       (puthash section nil graph)
+       (unless (equal section (car order))
+         (when (member section order)
+           (error "Repeated section in %s: %S" file section))
+         (push section order)
+         (puthash section nil graph))
        (push (cons name form) definitions)))
     (unless (> (hash-table-count graph) 1)
       (error "No section graph found in %s" file))
@@ -102,9 +108,21 @@ condition names, which can share a name with a function."
                          (cdddr form)
                        (cddr form)))
             (w3sec--walk x emit)))))
-    (princ (format "%d sections, %d distinct symbol pairs\n"
-                   (hash-table-count graph) (hash-table-count pairs)))
-    graph))
+    (princ (format "%d sections, %d cross-section edges, %d distinct symbol pairs\n"
+                   (length order)
+                   (apply #'+ (mapcar (lambda (s) (length (gethash s graph))) order))
+                   (hash-table-count pairs)))
+    (cons graph (nreverse order))))
+
+(defun w3sec--out-of-order (graph order)
+  "Return edges in GRAPH whose targets come later in ORDER."
+  (let ((earlier (make-hash-table :test #'equal)) violations)
+    (dolist (from order)
+      (dolist (edge (gethash from graph))
+        (unless (gethash (car edge) earlier)
+          (push (cons from edge) violations)))
+      (puthash from t earlier))
+    (nreverse violations)))
 
 (defun w3sec--visit (node graph visited path)
   "Visit NODE in GRAPH, tracking VISITED nodes and the current PATH.
@@ -130,22 +148,28 @@ Return a list of edges witnessing a cycle, or nil."
   "Format SECTION with its enclosing part."
   (string-join (delq nil (list (car section) (cdr section))) " / "))
 
-(let* ((file (or (cadr (member "--" command-line-args-left)) "ox-w3ctr.el"))
-       (graph (w3sec--graph file))
-       (visited (make-hash-table :test #'equal))
-       cycle)
-  (maphash (lambda (node _)
-             (unless cycle (setq cycle (w3sec--visit node graph visited nil))))
-           graph)
-  (if (not cycle)
+(defun w3sec--report (label file edges)
+  "Print LABEL and witnesses for EDGES in FILE in the current buffer."
+  (princ (concat label "\n"))
+  (pcase-dolist (`(,from ,to ,owner ,target ,pos) edges)
+    (princ (format "%s:%d: %s -> %s (%s -> %s)\n"
+                   file (line-number-at-pos pos)
+                   (w3sec--label from) (w3sec--label to) owner target))))
+
+(pcase-let* ((file (or (cadr (member "--" command-line-args-left)) "ox-w3ctr.el"))
+             (`(,graph . ,order) (w3sec--graph file))
+             (violations (w3sec--out-of-order graph order)))
+  (if (null violations)
       (princ "SECTION-DEPS-OK\n")
-    (princ "SECTION-CYCLE\n")
+    ;; A cycle must contain at least one edge to a later section.
+    ;; Keep the complete cycle diagnostic for this special case.
     (with-temp-buffer
       (insert-file-contents file)
-      (pcase-dolist (`(,from ,to ,owner ,target ,pos) cycle)
-        (princ (format "%s:%d: %s -> %s (%s -> %s)\n"
-                       file (line-number-at-pos pos)
-                       (w3sec--label from) (w3sec--label to) owner target))))
+      (let ((visited (make-hash-table :test #'equal)) cycle)
+        (dolist (node order)
+          (unless cycle (setq cycle (w3sec--visit node graph visited nil))))
+        (when cycle (w3sec--report "SECTION-CYCLE" file cycle)))
+      (w3sec--report "SECTION-ORDER" file violations))
     (kill-emacs 1)))
 
 ;;; section-deps.el ends here
