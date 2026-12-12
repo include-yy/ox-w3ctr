@@ -263,4 +263,5 @@
 
 # 待办小项（Tasks）
 
+- [ ] **Windows 异步导出到缓冲区**。在本机的默认进程编码下，Org 异步子进程传回的中文会乱码，`14f5102` 也能复现。同步导出和异步写文件正常。在专用的 `org-export-async-init-file` 中设置 `(setq coding-system-for-write 'utf-8-unix)` 已验证可用。第 7 轮复查进程通信编码。
 - [ ] **Fontify 方法说明**。在 `org-w3ctr-fontify-method` 和[高亮指南](doc/fontify.org)中补充两项限制。引擎名在同一列表中不能重复。带行号的代码块只有在分派到 `client` 时才会因不支持行号而报错。

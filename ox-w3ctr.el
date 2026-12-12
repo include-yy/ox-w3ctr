@@ -1588,17 +1588,6 @@ exporter loads that file instead.  See `org-w3ctr--load-fixup-js'."
   :group 'org-export-w3ctr
   :type 'string)
 
-(defcustom t-coding-system 'utf-8-unix
-  "Coding system for HTML export.
-
-Must have MIME charset `utf-8'; other values signal `org-w3ctr-error'
-during export.  The default `utf-8-unix' is recommended."
-  :group 'org-export-w3ctr
-  :type '(radio (const utf-8-unix)
-                (const utf-8-dos)
-                (const utf-8-mac))
-  :safe (lambda (v) (memq v '(utf-8-unix utf-8-dos utf-8-mac))))
-
 ;;;; Misc
 (defcustom t-indent nil
   "Non-nil means indent the generated HTML.
@@ -1607,13 +1596,6 @@ Warning: non-nil may break indentation of source code blocks."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
-
-(defcustom t-use-babel nil
-  "Non-nil means evaluate Babel code blocks when exporting.
-
-This option overrides `org-export-use-babel'."
-  :group 'org-export-w3ctr
-  :type 'boolean)
 
 ;;; Basic utilities
 
@@ -8361,7 +8343,6 @@ low-level list item or a normal section."
 
 ;; Options:
 ;; - :time-stamp-file (`org-export-time-stamp-file')
-;; - `org-w3ctr-coding-system'
 ;; - :html-viewport (`org-w3ctr-viewport')
 ;; - :html-meta-tags (`org-w3ctr-meta-tags')
 ;; - :author #+AUTHOR: (`user-full-name')
@@ -8396,21 +8377,6 @@ otherwise return nil."
            (important-return-value t))
   (when (t--pget info :time-stamp-file)
     (format-time-string "%FT%RZ" nil t)))
-
-(defun t--ensure-charset-utf8 ()
-  "Return \"utf-8\" after validating `org-w3ctr-coding-system'.
-
-Signal `org-w3ctr-error' when `org-w3ctr-coding-system' is not a
-symbol, names no coding system, or names one whose MIME charset is
-not UTF-8."
-  (declare (ftype (function () string))
-           (important-return-value t))
-  (let ((c t-coding-system))
-    (if (and (symbolp c)
-             (coding-system-p c)
-             (eq (coding-system-get c :mime-charset) 'utf-8))
-        "utf-8"
-      (t-error "Invalid coding system: %S" c))))
 
 (defun t--build-viewport-options (info)
   "Build the viewport <meta> tag from `:html-viewport'.
@@ -8533,7 +8499,7 @@ INFO is the info plist.  Return the export-timestamp comment (when
    (when-let* ((ts (t--get-info-file-timestamp info)))
      (format "<!-- %s -->\n" ts))
    ;; charset
-   (t--build-meta-entry "charset" (t--ensure-charset-utf8))
+   (t--build-meta-entry "charset" "utf-8")
    ;; viewport
    (t--build-viewport-options info)
    ;; title
@@ -9525,6 +9491,17 @@ Return DATA."
       (t--expand-image-links data info)
     data))
 
+(defun t-strip-zero-width-space (text _backend _info)
+  "Return TEXT with all zero-width spaces (U+200B) removed.
+
+Add this optional filter to `org-export-filter-plain-text-functions'
+to remove spaces used as Org markup boundaries after parsing.
+Other characters, including zero-width joiners, are preserved.
+BACKEND and INFO are unused."
+  (declare (ftype (function (string t list) string))
+           (pure t) (important-return-value t))
+  (string-replace "\u200b" "" text))
+
 (defun t-final-function (contents _backend info)
   "Indent HTML CONTENTS when `:html-indent' is non-nil, and return it.
 BACKEND is unused.  INFO is the info plist.
@@ -9547,17 +9524,17 @@ mode only when indenting, with delayed hooks as in
 ;;;###autoload
 (defun t-export-as-html
     (&optional async subtreep visible-only body-only ext-plist)
-  "Export the current buffer to an HTML buffer.
+  "Export the current buffer to an HTML buffer using UTF-8 and LF.
 
-Like `org-html-export-as-html', with `org-export-use-babel' bound
-to `org-w3ctr-use-babel'.  Optional arguments ASYNC, SUBTREEP,
-VISIBLE-ONLY, BODY-ONLY, and EXT-PLIST are passed through to
-`org-export-to-buffer'."
+Pass ASYNC, SUBTREEP, VISIBLE-ONLY, BODY-ONLY and EXT-PLIST to
+`org-export-to-buffer'.  Org controls Babel processing through
+`org-export-use-babel'."
   (interactive)
-  (let ((org-export-use-babel t-use-babel))
-    (org-export-to-buffer 'w3ctr "*Org w3ctr HTML Export*"
-      async subtreep visible-only body-only ext-plist
-      (lambda () (set-auto-mode t)))))
+  (org-export-to-buffer 'w3ctr "*Org w3ctr HTML Export*"
+    async subtreep visible-only body-only ext-plist
+    (lambda ()
+      (set-auto-mode t)
+      (setq buffer-file-coding-system 'utf-8-unix))))
 
 ;;;###autoload
 (defun t-convert-region-to-html ()
@@ -9567,8 +9544,7 @@ This can be used in any buffer.  For example, you can write an
 itemized list in Org syntax in an HTML buffer and use this command
 to convert it."
   (interactive)
-  (let ((org-export-use-babel t-use-babel))
-    (org-export-replace-region-by 'w3ctr)))
+  (org-export-replace-region-by 'w3ctr))
 
 (defun t--file-extension (plist)
   "Return the HTML file extension for PLIST, with a leading dot.
@@ -9588,18 +9564,15 @@ empty."
 ;;;###autoload
 (defun t-export-to-html
     (&optional async subtreep visible-only body-only ext-plist)
-  "Export the current buffer to an HTML file.
+  "Export the current buffer to an HTML file using UTF-8 and LF.
 
-Like `org-html-export-to-html', with `org-export-use-babel' bound
-to `org-w3ctr-use-babel' and the file extension from
-`org-w3ctr--file-extension'.  Optional arguments ASYNC, SUBTREEP,
-VISIBLE-ONLY, BODY-ONLY, and EXT-PLIST are passed through to
-`org-export-to-file'."
+Use the extension from `org-w3ctr--file-extension'.  Pass ASYNC,
+SUBTREEP, VISIBLE-ONLY, BODY-ONLY and EXT-PLIST to `org-export-to-file'.
+Org controls Babel processing through `org-export-use-babel'."
   (interactive)
   (let* ((extension (t--file-extension ext-plist))
          (file (org-export-output-file-name extension subtreep))
-         (org-export-coding-system t-coding-system)
-         (org-export-use-babel t-use-babel))
+         (org-export-coding-system 'utf-8-unix))
     (org-export-to-file 'w3ctr file
       async subtreep visible-only body-only ext-plist)))
 

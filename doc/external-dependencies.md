@@ -37,13 +37,13 @@ autoload in the isolated process.
 The navbar uses Org's internal `org-export--remove-uninterpreted-data`
 to apply the same export switches to Lisp input as to parsed keywords.
 When updating Org, check `org-w3ctr-navbar-default-format-function-org-text`,
-[how TOC rendering switches INFO slots](../ox-w3ctr.el#L4308) and
-[how image expansion invokes the link parser](../ox-w3ctr.el#L2486).
+[how TOC rendering switches INFO slots](../ox-w3ctr.el#L4290) and
+[how image expansion invokes the link parser](../ox-w3ctr.el#L2468).
 The inventory describes the tested build and does not establish a minimum version.
 
 <!-- BEGIN GENERATED -->
-The source uses **362 functions, macros and special forms** and **27 variables**.
-Of these, **81** belong to Org.
+The source uses **360 functions, macros and special forms** and **27 variables**.
+Of these, **80** belong to Org.
 
 Explicit requires are `inline`, `jsonrpc`, `ox`, `pcase`, `seq`, `subr-x`, `time-date`, `url-util`, `xml`.
 
@@ -55,86 +55,85 @@ Counts include function values and availability checks. Line numbers link to the
 
 | Library | Symbol | Kind | Uses | Line |
 |---|---|---|---:|---:|
-| `ob-core` | `org-babel-parse-header-arguments` | function | 2 | [2371](../ox-w3ctr.el#L2371) |
-| `org-src` | `org-coderef-label-format` | variable | 1 | [6438](../ox-w3ctr.el#L6438) |
-| `org-compat` | `org-count-lines` | function | 1 | [6615](../ox-w3ctr.el#L6615) |
-| `org` | `org-display-custom-times` | variable | 1 | [7389](../ox-w3ctr.el#L7389) |
-| `org` | `org-done-keywords` | variable | 2 | [7954](../ox-w3ctr.el#L7954) |
-| `org-element-ast` | `org-element-adopt` | function | 1 | [2488](../ox-w3ctr.el#L2488) |
-| `org-element-ast` | `org-element-contents` | function | 11 | [2480](../ox-w3ctr.el#L2480) |
-| `org-element-ast` | `org-element-copy` | function | 2 | [7502](../ox-w3ctr.el#L7502) |
-| `org-element` | `org-element-interpret-data` | function | 5 | [2201](../ox-w3ctr.el#L2201) |
-| `org-element-ast` | `org-element-lineage` | function | 5 | [4259](../ox-w3ctr.el#L4259) |
-| `org-element` | `org-element-link-parser` | function | 1 | [2486](../ox-w3ctr.el#L2486) |
-| `org-element` | `org-element-map` | function | 10 | [2477](../ox-w3ctr.el#L2477) |
-| `org-element` | `org-element-normalize-string` | function | 12 | [2633](../ox-w3ctr.el#L2633) |
-| `org-element-ast` | `org-element-parent` | function | 6 | [2195](../ox-w3ctr.el#L2195) |
-| `org-element` | `org-element-parse-secondary-string` | function | 2 | [9314](../ox-w3ctr.el#L9314) |
-| `org-element-ast` | `org-element-property` | function | 147 | [2073](../ox-w3ctr.el#L2073) |
-| `org-element-ast` | `org-element-put-property` | function | 2 | [7503](../ox-w3ctr.el#L7503) |
-| `org-element` | `org-element-restriction` | function | 2 | [9315](../ox-w3ctr.el#L9315) |
-| `org-element-ast` | `org-element-set-contents` | function | 1 | [2488](../ox-w3ctr.el#L2488) |
-| `org-element` | `org-element-timestamp-interpreter` | function | 1 | [7489](../ox-w3ctr.el#L7489) |
-| `org-element-ast` | `org-element-type` | function | 10 | [2187](../ox-w3ctr.el#L2187) |
-| `org-element-ast` | `org-element-type-p` | function | 14 | [2267](../ox-w3ctr.el#L2267) |
-| `ox` | `org-export--remove-uninterpreted-data` | function | 1 | [9480](../ox-w3ctr.el#L9480) |
-| `ox` | `org-export-activate-smart-quotes` | function | 1 | [7055](../ox-w3ctr.el#L7055) |
-| `ox` | `org-export-backend-options` | function | 1 | [6688](../ox-w3ctr.el#L6688) |
-| `ox` | `org-export-coding-system` | variable | 1 | [9601](../ox-w3ctr.el#L9601) |
-| `ox` | `org-export-collect-footnote-definitions` | function | 1 | [3060](../ox-w3ctr.el#L3060) |
-| `ox` | `org-export-collect-headlines` | function | 2 | [3883](../ox-w3ctr.el#L3883) |
-| `ox` | `org-export-collect-listings` | function | 2 | [3889](../ox-w3ctr.el#L3889) |
-| `ox` | `org-export-collect-tables` | function | 2 | [3888](../ox-w3ctr.el#L3888) |
-| `ox` | `org-export-custom-protocol-maybe` | function | 1 | [7882](../ox-w3ctr.el#L7882) |
-| `ox` | `org-export-data` | function | 15 | [2731](../ox-w3ctr.el#L2731) |
+| `ob-core` | `org-babel-parse-header-arguments` | function | 2 | [2353](../ox-w3ctr.el#L2353) |
+| `org-src` | `org-coderef-label-format` | variable | 1 | [6420](../ox-w3ctr.el#L6420) |
+| `org-compat` | `org-count-lines` | function | 1 | [6597](../ox-w3ctr.el#L6597) |
+| `org` | `org-display-custom-times` | variable | 1 | [7371](../ox-w3ctr.el#L7371) |
+| `org` | `org-done-keywords` | variable | 2 | [7936](../ox-w3ctr.el#L7936) |
+| `org-element-ast` | `org-element-adopt` | function | 1 | [2470](../ox-w3ctr.el#L2470) |
+| `org-element-ast` | `org-element-contents` | function | 11 | [2462](../ox-w3ctr.el#L2462) |
+| `org-element-ast` | `org-element-copy` | function | 2 | [7484](../ox-w3ctr.el#L7484) |
+| `org-element` | `org-element-interpret-data` | function | 5 | [2183](../ox-w3ctr.el#L2183) |
+| `org-element-ast` | `org-element-lineage` | function | 5 | [4241](../ox-w3ctr.el#L4241) |
+| `org-element` | `org-element-link-parser` | function | 1 | [2468](../ox-w3ctr.el#L2468) |
+| `org-element` | `org-element-map` | function | 10 | [2459](../ox-w3ctr.el#L2459) |
+| `org-element` | `org-element-normalize-string` | function | 12 | [2615](../ox-w3ctr.el#L2615) |
+| `org-element-ast` | `org-element-parent` | function | 6 | [2177](../ox-w3ctr.el#L2177) |
+| `org-element` | `org-element-parse-secondary-string` | function | 2 | [9280](../ox-w3ctr.el#L9280) |
+| `org-element-ast` | `org-element-property` | function | 147 | [2055](../ox-w3ctr.el#L2055) |
+| `org-element-ast` | `org-element-put-property` | function | 2 | [7485](../ox-w3ctr.el#L7485) |
+| `org-element` | `org-element-restriction` | function | 2 | [9281](../ox-w3ctr.el#L9281) |
+| `org-element-ast` | `org-element-set-contents` | function | 1 | [2470](../ox-w3ctr.el#L2470) |
+| `org-element` | `org-element-timestamp-interpreter` | function | 1 | [7471](../ox-w3ctr.el#L7471) |
+| `org-element-ast` | `org-element-type` | function | 10 | [2169](../ox-w3ctr.el#L2169) |
+| `org-element-ast` | `org-element-type-p` | function | 14 | [2249](../ox-w3ctr.el#L2249) |
+| `ox` | `org-export--remove-uninterpreted-data` | function | 1 | [9446](../ox-w3ctr.el#L9446) |
+| `ox` | `org-export-activate-smart-quotes` | function | 1 | [7037](../ox-w3ctr.el#L7037) |
+| `ox` | `org-export-backend-options` | function | 1 | [6670](../ox-w3ctr.el#L6670) |
+| `ox` | `org-export-coding-system` | variable | 1 | [9575](../ox-w3ctr.el#L9575) |
+| `ox` | `org-export-collect-footnote-definitions` | function | 1 | [3042](../ox-w3ctr.el#L3042) |
+| `ox` | `org-export-collect-headlines` | function | 2 | [3865](../ox-w3ctr.el#L3865) |
+| `ox` | `org-export-collect-listings` | function | 2 | [3871](../ox-w3ctr.el#L3871) |
+| `ox` | `org-export-collect-tables` | function | 2 | [3870](../ox-w3ctr.el#L3870) |
+| `ox` | `org-export-custom-protocol-maybe` | function | 1 | [7864](../ox-w3ctr.el#L7864) |
+| `ox` | `org-export-data` | function | 15 | [2713](../ox-w3ctr.el#L2713) |
 | `ox` | `org-export-define-backend` | function | 1 | [129](../ox-w3ctr.el#L129) |
-| `ox` | `org-export-file-relative-name-maybe` | function | 2 | [7677](../ox-w3ctr.el#L7677) |
-| `ox` | `org-export-file-uri` | function | 1 | [7651](../ox-w3ctr.el#L7651) |
-| `ox` | `org-export-get-all-transcoders` | function | 1 | [4302](../ox-w3ctr.el#L4302) |
-| `ox` | `org-export-get-alt-title` | function | 1 | [9054](../ox-w3ctr.el#L9054) |
-| `ox` | `org-export-get-backend` | function | 1 | [6689](../ox-w3ctr.el#L6689) |
-| `ox` | `org-export-get-caption` | function | 10 | [2946](../ox-w3ctr.el#L2946) |
-| `ox` | `org-export-get-footnote-number` | function | 1 | [3029](../ox-w3ctr.el#L3029) |
-| `ox` | `org-export-get-headline-number` | function | 2 | [8291](../ox-w3ctr.el#L8291) |
-| `ox` | `org-export-get-next-element` | function | 2 | [5078](../ox-w3ctr.el#L5078) |
-| `ox` | `org-export-get-parent-table` | function | 3 | [3580](../ox-w3ctr.el#L3580) |
-| `ox` | `org-export-get-previous-element` | function | 3 | [3023](../ox-w3ctr.el#L3023) |
-| `ox` | `org-export-get-relative-level` | function | 2 | [4416](../ox-w3ctr.el#L4416) |
-| `ox` | `org-export-get-tags` | function | 1 | [8117](../ox-w3ctr.el#L8117) |
-| `ox` | `org-export-inline-image-p` | function | 4 | [2487](../ox-w3ctr.el#L2487) |
-| `ox` | `org-export-low-level-p` | function | 1 | [8172](../ox-w3ctr.el#L8172) |
-| `ox` | `org-export-numbered-headline-p` | function | 4 | [8209](../ox-w3ctr.el#L8209) |
-| `ox` | `org-export-output-file-name` | function | 1 | [9600](../ox-w3ctr.el#L9600) |
-| `ox` | `org-export-read-attribute` | function | 1 | [2082](../ox-w3ctr.el#L2082) |
-| `ox` | `org-export-replace-region-by` | function | 1 | [9571](../ox-w3ctr.el#L9571) |
-| `ox` | `org-export-resolve-fuzzy-link` | function | 1 | [7794](../ox-w3ctr.el#L7794) |
-| `ox` | `org-export-resolve-link` | function | 1 | [3749](../ox-w3ctr.el#L3749) |
-| `ox` | `org-export-resolve-radio-link` | function | 1 | [7705](../ox-w3ctr.el#L7705) |
-| `ox` | `org-export-table-cell-ends-colgroup-p` | function | 1 | [3624](../ox-w3ctr.el#L3624) |
-| `ox` | `org-export-table-has-header-p` | function | 2 | [3664](../ox-w3ctr.el#L3664) |
-| `ox` | `org-export-table-has-special-column-p` | function | 1 | [3610](../ox-w3ctr.el#L3610) |
-| `ox` | `org-export-table-row-ends-rowgroup-p` | function | 1 | [3683](../ox-w3ctr.el#L3683) |
-| `ox` | `org-export-table-row-group` | function | 2 | [3665](../ox-w3ctr.el#L3665) |
-| `ox` | `org-export-table-row-is-special-p` | function | 2 | [3568](../ox-w3ctr.el#L3568) |
-| `ox` | `org-export-table-row-starts-rowgroup-p` | function | 1 | [3682](../ox-w3ctr.el#L3682) |
-| `ox` | `org-export-to-buffer` | function | 1 | [9558](../ox-w3ctr.el#L9558) |
-| `ox` | `org-export-to-file` | function | 1 | [9603](../ox-w3ctr.el#L9603) |
-| `ox` | `org-export-toc-entry-backend` | function | 1 | [4294](../ox-w3ctr.el#L4294) |
-| `ob-exp` | `org-export-use-babel` | variable | 3 | [9557](../ox-w3ctr.el#L9557) |
-| `ol` | `org-link-angle-re` | variable | 1 | [2474](../ox-w3ctr.el#L2474) |
-| `ol` | `org-link-plain-re` | variable | 1 | [2474](../ox-w3ctr.el#L2474) |
+| `ox` | `org-export-file-relative-name-maybe` | function | 2 | [7659](../ox-w3ctr.el#L7659) |
+| `ox` | `org-export-file-uri` | function | 1 | [7633](../ox-w3ctr.el#L7633) |
+| `ox` | `org-export-get-all-transcoders` | function | 1 | [4284](../ox-w3ctr.el#L4284) |
+| `ox` | `org-export-get-alt-title` | function | 1 | [9020](../ox-w3ctr.el#L9020) |
+| `ox` | `org-export-get-backend` | function | 1 | [6671](../ox-w3ctr.el#L6671) |
+| `ox` | `org-export-get-caption` | function | 10 | [2928](../ox-w3ctr.el#L2928) |
+| `ox` | `org-export-get-footnote-number` | function | 1 | [3011](../ox-w3ctr.el#L3011) |
+| `ox` | `org-export-get-headline-number` | function | 2 | [8273](../ox-w3ctr.el#L8273) |
+| `ox` | `org-export-get-next-element` | function | 2 | [5060](../ox-w3ctr.el#L5060) |
+| `ox` | `org-export-get-parent-table` | function | 3 | [3562](../ox-w3ctr.el#L3562) |
+| `ox` | `org-export-get-previous-element` | function | 3 | [3005](../ox-w3ctr.el#L3005) |
+| `ox` | `org-export-get-relative-level` | function | 2 | [4398](../ox-w3ctr.el#L4398) |
+| `ox` | `org-export-get-tags` | function | 1 | [8099](../ox-w3ctr.el#L8099) |
+| `ox` | `org-export-inline-image-p` | function | 4 | [2469](../ox-w3ctr.el#L2469) |
+| `ox` | `org-export-low-level-p` | function | 1 | [8154](../ox-w3ctr.el#L8154) |
+| `ox` | `org-export-numbered-headline-p` | function | 4 | [8191](../ox-w3ctr.el#L8191) |
+| `ox` | `org-export-output-file-name` | function | 1 | [9574](../ox-w3ctr.el#L9574) |
+| `ox` | `org-export-read-attribute` | function | 1 | [2064](../ox-w3ctr.el#L2064) |
+| `ox` | `org-export-replace-region-by` | function | 1 | [9547](../ox-w3ctr.el#L9547) |
+| `ox` | `org-export-resolve-fuzzy-link` | function | 1 | [7776](../ox-w3ctr.el#L7776) |
+| `ox` | `org-export-resolve-link` | function | 1 | [3731](../ox-w3ctr.el#L3731) |
+| `ox` | `org-export-resolve-radio-link` | function | 1 | [7687](../ox-w3ctr.el#L7687) |
+| `ox` | `org-export-table-cell-ends-colgroup-p` | function | 1 | [3606](../ox-w3ctr.el#L3606) |
+| `ox` | `org-export-table-has-header-p` | function | 2 | [3646](../ox-w3ctr.el#L3646) |
+| `ox` | `org-export-table-has-special-column-p` | function | 1 | [3592](../ox-w3ctr.el#L3592) |
+| `ox` | `org-export-table-row-ends-rowgroup-p` | function | 1 | [3665](../ox-w3ctr.el#L3665) |
+| `ox` | `org-export-table-row-group` | function | 2 | [3647](../ox-w3ctr.el#L3647) |
+| `ox` | `org-export-table-row-is-special-p` | function | 2 | [3550](../ox-w3ctr.el#L3550) |
+| `ox` | `org-export-table-row-starts-rowgroup-p` | function | 1 | [3664](../ox-w3ctr.el#L3664) |
+| `ox` | `org-export-to-buffer` | function | 1 | [9533](../ox-w3ctr.el#L9533) |
+| `ox` | `org-export-to-file` | function | 1 | [9576](../ox-w3ctr.el#L9576) |
+| `ox` | `org-export-toc-entry-backend` | function | 1 | [4276](../ox-w3ctr.el#L4276) |
+| `ol` | `org-link-angle-re` | variable | 1 | [2456](../ox-w3ctr.el#L2456) |
+| `ol` | `org-link-plain-re` | variable | 1 | [2456](../ox-w3ctr.el#L2456) |
 | `org` | `org-open-file` | function | 1 | [205](../ox-w3ctr.el#L205) |
-| `org-macs` | `org-parse-time-string` | function | 1 | [7501](../ox-w3ctr.el#L7501) |
-| `org` | `org-priority-to-string` | function | 1 | [7999](../ox-w3ctr.el#L7999) |
-| `org` | `org-priority-valid-value-p` | function | 1 | [7996](../ox-w3ctr.el#L7996) |
-| `org-macs` | `org-remove-indentation` | function | 3 | [3940](../ox-w3ctr.el#L3940) |
-| `org-src` | `org-src-coderef-regexp` | function | 1 | [6445](../ox-w3ctr.el#L6445) |
-| `org-src` | `org-src-get-lang-mode` | function | 1 | [5835](../ox-w3ctr.el#L5835) |
-| `org-src` | `org-src-preserve-indentation-p` | function | 1 | [6529](../ox-w3ctr.el#L6529) |
-| `org-macs` | `org-strip-quotes` | function | 1 | [3749](../ox-w3ctr.el#L3749) |
-| `org` | `org-time-stamp-format` | function | 1 | [7333](../ox-w3ctr.el#L7333) |
-| `org` | `org-timestamp-custom-formats` | variable | 1 | [7392](../ox-w3ctr.el#L7392) |
-| `org-macs` | `org-trim` | function | 1 | [3647](../ox-w3ctr.el#L3647) |
+| `org-macs` | `org-parse-time-string` | function | 1 | [7483](../ox-w3ctr.el#L7483) |
+| `org` | `org-priority-to-string` | function | 1 | [7981](../ox-w3ctr.el#L7981) |
+| `org` | `org-priority-valid-value-p` | function | 1 | [7978](../ox-w3ctr.el#L7978) |
+| `org-macs` | `org-remove-indentation` | function | 3 | [3922](../ox-w3ctr.el#L3922) |
+| `org-src` | `org-src-coderef-regexp` | function | 1 | [6427](../ox-w3ctr.el#L6427) |
+| `org-src` | `org-src-get-lang-mode` | function | 1 | [5817](../ox-w3ctr.el#L5817) |
+| `org-src` | `org-src-preserve-indentation-p` | function | 1 | [6511](../ox-w3ctr.el#L6511) |
+| `org-macs` | `org-strip-quotes` | function | 1 | [3731](../ox-w3ctr.el#L3731) |
+| `org` | `org-time-stamp-format` | function | 1 | [7315](../ox-w3ctr.el#L7315) |
+| `org` | `org-timestamp-custom-formats` | variable | 1 | [7374](../ox-w3ctr.el#L7374) |
+| `org-macs` | `org-trim` | function | 1 | [3629](../ox-w3ctr.el#L3629) |
 | `org` | `org-version` | function | 2 | [1495](../ox-w3ctr.el#L1495) |
 
 ## All external functions and variables
@@ -143,7 +142,7 @@ The function column includes macros, special forms and callbacks. Emacs reports 
 
 | Library | Count | Functions | Variables |
 |---|---:|---|---|
-| No Lisp file | 181 | `%`, `*`, `+`, `-`, `/`, `1+`, `1-`, `<`, `<=`, `=`, `>`, `>=`, `abs`, `and`, `append`, `apply`, `aref`, `aset`, `ash`, `assoc`, `assq`, `atom`, `base64-encode-string`, `boundp`, `buffer-live-p`, `buffer-string`, `buffer-substring`, `buffer-substring-no-properties`, `car`, `car-safe`, `catch`, `cdr`, `cdr-safe`, `char-before`, `coding-system-p`, `concat`, `cond`, `condition-case`, `cons`, `consp`, `copy-marker`, `copy-sequence`, `current-buffer`, `defconst`, `defvar`, `delete-all-overlays`, `delete-region`, `delq`, `downcase`, `encode-coding-string`, `encode-time`, `eobp`, `eq`, `eql`, `equal`, `erase-buffer`, `error-message-string`, `eval`, `fboundp`, `file-attributes`, `file-directory-p`, `file-name-absolute-p`, `file-name-concat`, `file-name-directory`, `file-readable-p`, `file-regular-p`, `format`, `format-message`, `format-time-string`, `forward-line`, `fset`, `func-arity`, `funcall`, `functionp`, `get`, `get-buffer`, `get-buffer-create`, `get-text-property`, `gethash`, `goto-char`, `hash-table-count`, `identity`, `if`, `insert`, `insert-file-contents`, `integerp`, `interactive`, `intern`, `keywordp`, `kill-buffer`, `length`, `length=`, `length>`, `let`, `let*`, `line-beginning-position`, `line-number-at-pos`, `list`, `listp`, `make-hash-table`, `make-list`, `make-process`, `mapcan`, `mapcar`, `mapconcat`, `maphash`, `match-beginning`, `match-end`, `max`, `member`, `memq`, `min`, `next-single-property-change`, `nreverse`, `nth`, `null`, `number-to-string`, `numberp`, `or`, `plist-get`, `plist-member`, `plist-put`, `point`, `point-max`, `point-min`, `prog1`, `progn`, `proper-list-p`, `propertize`, `provide`, `puthash`, `re-search-forward`, `read-from-string`, `regexp-quote`, `remhash`, `replace-match`, `require`, `save-excursion`, `save-restriction`, `search-forward`, `secure-hash`, `set-buffer-modified-p`, `set-default`, `set-marker`, `setcdr`, `setq`, `signal`, `skip-chars-backward`, `sort`, `string-match`, `string-search`, `string-to-number`, `stringp`, `substring`, `substring-no-properties`, `symbol-function`, `symbol-name`, `symbol-value`, `symbolp`, `throw`, `time-add`, `treesit-parser-list`, `unwind-protect`, `upcase`, `vconcat`, `vector`, `vectorp`, `while`, `widen`, `write-region` | `buffer-file-name`, `case-fold-search`, `coding-system-for-read`, `coding-system-for-write`, `default-directory`, `emacs-version`, `inhibit-message`, `inhibit-read-only`, `load-file-name`, `major-mode`, `user-full-name` |
+| No Lisp file | 181 | `%`, `*`, `+`, `-`, `/`, `1+`, `1-`, `<`, `<=`, `=`, `>`, `>=`, `abs`, `and`, `append`, `apply`, `aref`, `aset`, `ash`, `assoc`, `assq`, `atom`, `base64-encode-string`, `boundp`, `buffer-live-p`, `buffer-string`, `buffer-substring`, `buffer-substring-no-properties`, `car`, `car-safe`, `catch`, `cdr`, `cdr-safe`, `char-before`, `concat`, `cond`, `condition-case`, `cons`, `consp`, `copy-marker`, `copy-sequence`, `current-buffer`, `defconst`, `defvar`, `delete-all-overlays`, `delete-region`, `delq`, `downcase`, `encode-coding-string`, `encode-time`, `eobp`, `eq`, `eql`, `equal`, `erase-buffer`, `error-message-string`, `eval`, `fboundp`, `file-attributes`, `file-directory-p`, `file-name-absolute-p`, `file-name-concat`, `file-name-directory`, `file-readable-p`, `file-regular-p`, `format`, `format-message`, `format-time-string`, `forward-line`, `fset`, `func-arity`, `funcall`, `functionp`, `get`, `get-buffer`, `get-buffer-create`, `get-text-property`, `gethash`, `goto-char`, `hash-table-count`, `identity`, `if`, `insert`, `insert-file-contents`, `integerp`, `interactive`, `intern`, `keywordp`, `kill-buffer`, `length`, `length=`, `length>`, `let`, `let*`, `line-beginning-position`, `line-number-at-pos`, `list`, `listp`, `make-hash-table`, `make-list`, `make-process`, `mapcan`, `mapcar`, `mapconcat`, `maphash`, `match-beginning`, `match-end`, `max`, `member`, `memq`, `min`, `next-single-property-change`, `nreverse`, `nth`, `null`, `number-to-string`, `numberp`, `or`, `plist-get`, `plist-member`, `plist-put`, `point`, `point-max`, `point-min`, `prog1`, `progn`, `proper-list-p`, `propertize`, `provide`, `puthash`, `re-search-forward`, `read-from-string`, `regexp-quote`, `remhash`, `replace-match`, `require`, `save-excursion`, `save-restriction`, `search-forward`, `secure-hash`, `set-buffer-modified-p`, `set-default`, `set-marker`, `setcdr`, `setq`, `signal`, `skip-chars-backward`, `sort`, `string-match`, `string-search`, `string-to-number`, `stringp`, `substring`, `substring-no-properties`, `symbol-function`, `symbol-name`, `symbol-value`, `symbolp`, `throw`, `time-add`, `treesit-parser-list`, `unwind-protect`, `upcase`, `vconcat`, `vector`, `vectorp`, `while`, `widen`, `write-region` | `buffer-file-coding-system`, `buffer-file-name`, `case-fold-search`, `coding-system-for-read`, `coding-system-for-write`, `default-directory`, `emacs-version`, `inhibit-message`, `inhibit-read-only`, `load-file-name`, `major-mode`, `user-full-name` |
 | byte-run | 4 | `defsubst`, `defun`, `eval-and-compile`, `eval-when-compile` |  |
 | custom | 3 | `custom-initialize-default`, `defcustom`, `defgroup` |  |
 | eieio | 1 | `make-instance` |  |
@@ -154,9 +153,7 @@ The function column includes macros, special forms and callbacks. Emacs reports 
 | indent | 1 | `indent-region` |  |
 | inline | 4 | `define-inline`, `inline-const-val`, `inline-letevals`, `inline-quote` |  |
 | jsonrpc | 4 | `jsonrpc-events-buffer`, `jsonrpc-request`, `jsonrpc-running-p`, `jsonrpc-shutdown` |  |
-| mule | 1 | `coding-system-get` |  |
 | ob-core | 1 | `org-babel-parse-header-arguments` |  |
-| ob-exp | 1 |  | `org-export-use-babel` |
 | oclosure | 2 | `oclosure-define`, `oclosure-lambda` |  |
 | ol | 2 |  | `org-link-angle-re`, `org-link-plain-re` |
 | org | 8 | `org-open-file`, `org-priority-to-string`, `org-priority-valid-value-p`, `org-time-stamp-format`, `org-version` | `org-display-custom-times`, `org-done-keywords`, `org-timestamp-custom-formats` |
@@ -196,7 +193,7 @@ The function column includes macros, special forms and callbacks. Emacs reports 
 
 - `ftype` — 340
 - `important-return-value` — 315
-- `pure` — 55
+- `pure` — 56
 - `side-effect-free` — 5
 
 <!-- END GENERATED -->

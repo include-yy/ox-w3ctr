@@ -11416,31 +11416,6 @@ using `signal' for WINNER when the dispatcher signals an error."
            "T[0-9]\\{2\\}:[0-9]\\{2\\}Z\\'")
        (t--get-info-file-timestamp '(:time-stamp-file t)))))
 
-(ert-deftest t--ensure-charset-utf8 ()
-  "Tests for `org-w3ctr--ensure-charset-utf8'."
-  (cl-labels ((test (x) (let ((t-coding-system x))
-                          (t--ensure-charset-utf8))))
-    ($e!l (test nil) '(t-error "Invalid coding system: nil"))
-    ($l (test 'utf-8-unix) "utf-8")
-    ($l (test 'utf-8-dos) "utf-8")
-    ($l (test 'utf-8-mac) "utf-8")
-    ($e!l (test 'gbk) '(t-error "Invalid coding system: gbk"))
-    ($e!l (test 'chinese-gbk)
-          '(t-error "Invalid coding system: chinese-gbk"))
-    ($e!l (test 'big5) '(t-error "Invalid coding system: big5"))
-    ($e!l (test 'utf-7) '(t-error "Invalid coding system: utf-7"))
-    ($e!l (test 'gb18030) '(t-error "Invalid coding system: gb18030"))
-    ($e!l (test 'iso-latin-2)
-          '(t-error "Invalid coding system: iso-latin-2"))
-    ($e!l (test 'japanese-shift-jis)
-          '(t-error "Invalid coding system: japanese-shift-jis"))
-    ($e!l (test 'japanese-iso-8bit)
-          '(t-error "Invalid coding system: japanese-iso-8bit"))
-    ($l (test 'cp65001) "utf-8")
-    ($e!l (test 'wtf) '(t-error "Invalid coding system: wtf"))
-    ($e!l (test "UTF-8") '(t-error "Invalid coding system: \"UTF-8\""))
-    ($e!l (test [1]) '(t-error "Invalid coding system: [1]"))))
-
 (ert-deftest t--build-viewport-options ()
   "Tests for `org-w3ctr--build-viewport-options'."
   ($n (t--build-viewport-options nil))
@@ -12814,6 +12789,33 @@ using `signal' for WINNER when the dispatcher signals an error."
    t '( :html-inline-images nil
         :html-inline-image-rules (("file" . "\\.png\\'")))))
 
+(ert-deftest t-strip-zero-width-space ()
+  "Tests for `org-w3ctr-strip-zero-width-space'."
+  (let ((keep " \t\n\u00a0\u00ad\u200c\u200d\u2060\ufe0f\ufeff"))
+    ($l (t-strip-zero-width-space ($c "\u200b" keep "\u200b\u200b") 'w3ctr nil)
+        keep))
+  ($l (t-strip-zero-width-space "\u200b" 'w3ctr nil) ""))
+
+(ert-deftest t-strip-zero-width-space-export ()
+  "Strip markup boundaries only when the plain text filter is installed."
+  (let* ((org-export-use-babel nil)
+         (org-export-filter-plain-text-functions nil)
+         (doc ($c "中文\u200b*粗体*\u200b和\u200b=代码=\u200b。\n\n"
+                  "[[https://example.org/a\u200bb][a\u200bb]]\n\n"
+                  "=a\u200bb= ~c\u200bd~ @@html:<em>e\u200bf</em>@@\n\n"
+                  "#+begin_src text\ng\u200bh\n#+end_src\n"))
+         (opts '(:html-fontify-method nil))
+         (default (org-export-string-as doc 'w3ctr t opts)))
+    ($s (string-search "中文\u200b<b>粗体</b>\u200b和" default))
+    (let* ((org-export-filter-plain-text-functions '(t-strip-zero-width-space))
+           (html (org-export-string-as doc 'w3ctr t opts)))
+      ($s (string-search "中文<b>粗体</b>和<code>代码</code>。" html))
+      ($s (string-search "<a href=\"https://example.org/a%E2%80%8Bb\">ab</a>" html))
+      ($s (string-search "<code>a\u200bb</code> <code>c\u200bd</code>" html))
+      ($s (string-search "<em>e\u200bf</em>" html))
+      ($s (string-search "g\u200bh</code>" html)))
+    ($l (org-export-string-as doc 'w3ctr t opts) default)))
+
 (ert-deftest t-final-function ()
   "Tests for `org-w3ctr-final-function'."
   ;; indent off: CONTENTS comes back unchanged, with text properties stripped.
@@ -12854,6 +12856,25 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 ;;; End-user functions
 
+(ert-deftest t-export-as-html ()
+  "Tests for `org-w3ctr-export-as-html'."
+  (let ((org-export-show-temporary-export-buffer nil)
+        (export (symbol-function 'org-export-to-buffer)))
+    ;; Redirect the output to avoid overwriting the user's export buffer.
+    (with-temp-buffer
+      (let ((target (current-buffer)))
+        (cl-letf (((symbol-function 'org-export-to-buffer)
+                   (lambda (backend _buffer &rest args)
+                     (apply export backend target args))))
+          (with-temp-buffer
+            (org-mode)
+            (insert "中文\n")
+            (setq buffer-file-coding-system 'utf-8-dos)
+            (t-export-as-html nil nil nil t)
+            ($q buffer-file-coding-system 'utf-8-dos)))
+        ($q buffer-file-coding-system 'utf-8-unix)
+        ($s (string-search "中文" (buffer-string)))))))
+
 (ert-deftest t--file-extension ()
   "Tests for `org-w3ctr--file-extension'."
   (dlet ((t-extension "html"))
@@ -12870,7 +12891,50 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--file-extension nil) "")
     ($l (t--file-extension '(:html-extension "xhtml")) ".xhtml")))
 
+(ert-deftest t-export-to-html ()
+  "Tests for `org-w3ctr-export-to-html'."
+  (let* ((dir (make-temp-file "w3ctr-encoding-" t))
+         (default-directory (file-name-as-directory dir))
+         (org-export-coding-system 'utf-8-dos)
+         (opts '(:html-head-include-style nil :html-include-fixup-js nil)))
+    (unwind-protect
+        (with-temp-buffer
+          (org-mode)
+          (setq buffer-file-name (expand-file-name "source.org")
+                buffer-file-coding-system 'utf-8-mac)
+          (insert "中文\n")
+          (dolist (body-only '(nil t))
+            (let ((file (t-export-to-html nil nil nil body-only opts)))
+              (with-temp-buffer
+                (set-buffer-multibyte nil)
+                (insert-file-contents-literally file)
+                (let ((bytes (buffer-string)))
+                  ($s (string-search (encode-coding-string "<p>中文</p>\n" 'utf-8-unix)
+                                     bytes))
+                  ($n (string-search "\r" bytes))
+                  ($q (and (string-search "<meta charset=\"utf-8\">" bytes) t)
+                      (not body-only))))))
+          ($q org-export-coding-system 'utf-8-dos)
+          ($q buffer-file-coding-system 'utf-8-mac))
+      (delete-directory dir t))))
+
 ;;; Export invariants
+
+(ert-deftest t-check-export-babel-setting ()
+  "All three commands leave the caller's Babel setting in effect for Org."
+  (dolist (enabled '(nil t))
+    (let* ((org-export-use-babel enabled)
+           (seen nil)
+           (probe (lambda (&rest _) (push org-export-use-babel seen))))
+      (cl-letf (((symbol-function 'org-export-to-buffer) probe)
+                ((symbol-function 'org-export-to-file) probe)
+                ((symbol-function 'org-export-replace-region-by) probe)
+                ((symbol-function 'org-export-output-file-name)
+                 (lambda (&rest _) "out.html")))
+        (t-export-as-html)
+        (t-export-to-html)
+        (t-convert-region-to-html)
+        ($l seen (list enabled enabled enabled))))))
 
 (defmacro t-test-with-export-sequence (&rest body)
   "Run BODY with fixed settings, cleaning the cache only on exit."

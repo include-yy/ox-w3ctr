@@ -21,6 +21,13 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+W3CTR's buffer, file and region commands now follow `org-export-use-babel`
+(default `t`). Org can process source block headers and evaluate code
+during export. To skip Babel for a synchronous export, bind
+`org-export-use-babel` to `nil` around the command. For asynchronous
+exports, configure it in the exporting Emacs process. The separate
+`org-w3ctr-allow-eval` setting still controls W3CTR's Lisp export forms.
+
 Move MathJax definitions from `#+LATEX:` to `#+HTML_LATEX:`. Leave raw
 LaTeX intended for `ox-latex` under `#+LATEX:`. W3CTR ignores those lines.
 Client and server MathJax both read the new keyword in source order.
@@ -99,6 +106,23 @@ the `shiki` engine. It needs `node` on `exec-path` and its packages:
 ```sh
 cd jstools && npm ci
 ```
+
+### Remove zero-width spaces from plain text
+
+If you use U+200B to separate Org markup from adjacent text, enable
+this filter for a synchronous export. Org parses the markup first.
+
+```elisp
+(let ((org-export-filter-plain-text-functions
+       (cons #'org-w3ctr-strip-zero-width-space
+             org-export-filter-plain-text-functions)))
+  (org-w3ctr-export-to-html))
+```
+
+The filter removes every U+200B in plain text, including intentional
+line break opportunities. It leaves other Unicode characters, code,
+raw HTML and link destinations intact. It is off by default. Registering
+it globally affects other Org backends too.
 
 ## Check an export
 

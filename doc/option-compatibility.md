@@ -13,6 +13,19 @@ questions at the end do not change the interface.
 
 ## What to check first
 
+Remove any setting of `org-w3ctr-coding-system`. The W3CTR commands
+now use UTF-8 with LF line endings for both HTML files and export
+buffers. The source buffer keeps its own coding system.
+
+The W3CTR commands no longer override Org's Babel setting. Remove
+`org-w3ctr-use-babel` from your configuration. To keep the former
+behavior for a synchronous export, use
+
+```elisp
+(let ((org-export-use-babel nil))
+  (org-w3ctr-export-to-html))
+```
+
 | If your HTML document uses… | In W3CTR |
 |---|---|
 | `#+OPTIONS: html-style:nil` | Keep this switch. An export plist must use `:html-head-include-style` instead of `:html-head-include-default-style`. |
@@ -107,7 +120,7 @@ W3CTR declares 16 file keywords and 10 switches. 49 keys have neither.
 
 The following Custom settings have no backend option entry.
 
-`org-w3ctr-allow-eval`, `org-w3ctr-coding-system`, `org-w3ctr-fontify-engines`, `org-w3ctr-fontify-palette`, `org-w3ctr-style`, `org-w3ctr-style-file`, `org-w3ctr-use-babel`.
+`org-w3ctr-allow-eval`, `org-w3ctr-fontify-engines`, `org-w3ctr-fontify-palette`, `org-w3ctr-style`, `org-w3ctr-style-file`.
 
 W3CTR overrides these global Org declarations. A backend may inherit a global key even when it has no local entry.
 
