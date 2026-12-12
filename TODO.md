@@ -48,7 +48,7 @@
 
 | 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
 |---|:---:|:---:|:---:|---|
-| 文件头与 Commentary | ☐ | ☐ | ☐ | |
+| 文件头与 Commentary | ☑ | ☑ | ☑ | 已补 `History`，变更和发布记录见 Git。 |
 | `Dependencies` | ☐ | ☐ | ☐ | |
 | `Fundamental utilities` | ☐ | ☐ | ☐ | |
 | `Define Back-End` | ☐ | ☐ | ☐ | |

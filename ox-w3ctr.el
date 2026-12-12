@@ -83,6 +83,10 @@
 ;; the coding-agent rabbit hole and is therefore indirectly responsible
 ;; for all the refactored lines below.
 
+;;; History:
+
+;; See the Git log for changes and the Git tags for releases.
+
 ;;; Code:
 
 ;;;; Dependencies
@@ -111,14 +115,14 @@
   (declare (ftype (function (string &rest t) nil)))
   (signal 't-error (list (apply #'format-message string args))))
 
-;; Transcoders share the non-empty INFO plist by identity and call
-;; `plist-put' (via `org-w3ctr--pput') for side effect, discarding its
-;; return value.  `plist-put' documents the side effect, but not that a
-;; non-empty plist keeps its head cell; verify that at load time.
-(unless (let ((p (list :probe nil)))
-          (and (eq p (plist-put p :probe t))   ; existing key, in place
-               (eq p (plist-put p :probe-2 t)) ; missing key, in place
-               (eq (plist-get p :probe-2) t))) ; and the write is visible
+;; All transcoders share INFO.  `org-w3ctr--pput' ignores the return
+;; value of `plist-put', so check that other transcoders can see both
+;; updated and new properties through the original non-empty plist.
+(unless (let ((p (list :old nil)))
+          (and (eq p (plist-put p :old 'updated))
+               (eq p (plist-put p :new 'added))
+               (eq (plist-get p :old) 'updated)
+               (eq (plist-get p :new) 'added)))
   (t-error "`plist-put' does not modify a non-empty plist in place"))
 
 ;;;; Define Back-End
