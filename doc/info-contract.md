@@ -16,7 +16,7 @@ emacs --batch -L . -l doc/gen-info-contract.el -- --check # drift check
 ```
 
 <!-- BEGIN GENERATED -->
-## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 75 keys)
+## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 76 keys)
 
 Dead options (0 readers): **0**.
 
@@ -77,7 +77,8 @@ Dead options (0 readers): **0**.
 | `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
-| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `parse` | — | `org-w3ctr--latex-metadata`, `org-w3ctr-navbar-default-format-function` |
+| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
+| `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
 | `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr-template-1` |
 | `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |

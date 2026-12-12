@@ -2251,6 +2251,63 @@ must be classified here so the exclusion list cannot drift silently."
          :html-link-up "" :html-link-home ""
          :html-home/up-format ,t-home/up-format)))
 
+(ert-deftest t-navbar-default-format-function-inputs ()
+  "Resolve Lisp, export, document and subtree navigation settings in order."
+  (let* ((org-export-use-babel nil)
+         (t-link-home "/home")
+         (t-link-navbar [("/global" . "Global")])
+         (opts '(:html-head-include-style nil :html-include-fixup-js nil))
+         (link "[[https://example.org][Parsed]]")
+         (objects (org-element-parse-secondary-string
+                   link (org-element-restriction 'keyword))))
+    (cl-flet ((render (doc &rest args)
+                (org-export-string-as doc 'w3ctr nil (append args opts))))
+      (pcase-dolist
+          (`(,value ,expected)
+           (list (list t-link-navbar "<a href=\"/global\">Global</a>")
+                 (list [] "<a href=\"/home\"> HOME </a>")
+                 (list nil "<a href=\"/home\"> HOME </a>")
+                 (list objects "<a href=\"https://example.org\">Parsed</a>")
+                 (list link "<a href=\"https://example.org\">Parsed</a>")))
+        (let ((t-link-navbar value))
+          (should (string-search expected (render "Body."))))
+        (should (string-search expected (render "Body." :html-link-navbar value))))
+      (let ((doc "#+HTML_LINK_NAVBAR: *File*\n#+HTML_LINK_NAVBAR: [[https://example.org][Link]]\nBody."))
+        ($s (string-search "<b>File</b>\n<a href=\"https://example.org\">Link</a>"
+                           (render doc :html-link-navbar [("/ext" . "Ext")]))))
+      ($s (string-search "href=\"/home\"" (render "#+HTML_LINK_NAVBAR:\nBody.")))
+      ($n (string-search "id=\"navbar\"" (render "Body." :html-navbar-format-function nil)))
+      ($n (string-search "id=\"navbar\"" (org-export-string-as "Body." 'w3ctr t)))
+      (with-temp-buffer
+        (org-mode)
+        (insert "#+HTML_LINK_NAVBAR: File\n* Part\n:PROPERTIES:\n"
+                ":EXPORT_HTML_LINK_NAVBAR: *Subtree*\n:END:\nBody.\n")
+        (goto-char (point-min))
+        (forward-line 1)
+        ($s (string-search "<b>Subtree</b>" (org-export-as 'w3ctr t nil nil opts)))))))
+
+(ert-deftest t-navbar-default-format-function-org-text ()
+  "Preserve Org keyword macros and export switches in navbar text."
+  (let ((org-export-use-babel nil)
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (let ((doc "#+MACRO: label *Test*\n#+HTML_LINK_NAVBAR: {{{label}}}\nBody."))
+      ($s (string-search "<b>Test</b>" (org-export-string-as doc 'w3ctr))))
+    (let* ((text "See *label* \\(x\\)")
+           (objects (org-element-parse-secondary-string
+                     text (org-element-restriction 'keyword))))
+      (dolist (source '(file lisp plist objects))
+        (let* ((t-link-navbar (pcase source ('lisp text) ('objects objects)))
+               (doc ($c "#+OPTIONS: tex:verbatim\n"
+                        (when (eq source 'file) ($c "#+HTML_LINK_NAVBAR: " text "\n"))
+                        "Body."))
+               (options (and (eq source 'plist) (list :html-link-navbar text))))
+          (should (string-search "\\(x\\)" (org-export-string-as doc 'w3ctr nil options)))))
+      ;; The previous export must not have replaced the caller's math.
+      ($s (org-element-map objects 'latex-fragment #'identity nil t))
+      (let ((t-link-navbar objects))
+        ($s (string-search "MathJax-script" (org-export-string-as "Body." 'w3ctr)))))))
+
 ;;;; JSON-RPC
 
 (ert-deftest t--jrpc-make ()
@@ -4382,12 +4439,11 @@ int a = 1;</code></p>\n</details>")
 (ert-deftest t--latex-document-cache-navbar ()
   "Resolve a navbar reference only when the navbar is visible."
   (t-test-with-jstools "mathjax"
-    (let ((doc (concat "#+OPTIONS: title:nil\n"
-                       "#+HTML_LINK_NAVBAR: See \\eqref{energy}\n"
-                       "\\begin{equation}\n"
-                       "x=1 \\label{energy}\n\\end{equation}"))
-          (hidden (concat "#+HTML_LINK_NAVBAR: \\eqref{missing}\n"
-                          "Body \\(x\\).")))
+    (let* ((text "See \\eqref{energy}")
+           (body "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}")
+           (doc (concat "#+OPTIONS: title:nil\n#+HTML_LINK_NAVBAR: " text "\n" body))
+           (hidden (concat "#+HTML_LINK_NAVBAR: \\eqref{missing}\n"
+                           "Body \\(x\\).")))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
         (let* ((opts (list :with-latex mode))
                (html (org-export-string-as doc 'w3ctr nil opts)))
@@ -4396,6 +4452,10 @@ int a = 1;</code></p>\n</details>")
                        "<a href=\"#mjx-eqn%3Aenergy\">(1)</a>")
                html))
           ($s (string-search "id=\"mjx-eqn:energy\"" html))
+          ;; The renderer must use the same reference node as the math scan.
+          (let ((t-link-navbar text))
+            ($s (string-search "href=\"#mjx-eqn%3Aenergy\""
+                               (org-export-string-as body 'w3ctr nil opts))))
           ;; Scanning the hidden navbar would fail on its missing label.
           ($s (string-search
                "Body " (org-export-string-as hidden 'w3ctr t opts)))
@@ -11908,6 +11968,9 @@ using `signal' for WINNER when the dispatcher signals an error."
             ($c "This work by <span class=\"mathjax_ignore\">test</span> is licensed under "
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
                 "CC BY 4.0</a> [cc-by-4.0]"))
+        ;; A nil callback result omits just the icons, like an empty string.
+        ($l (test (append '(:html-cc-badges-format-function ignore) info))
+            (test (append '(:html-use-cc-badges nil) info)))
         ;; The public-domain tools get their own sentences.
         (setq info (plist-put info :html-license 'cc0))
         ($l (test info)
@@ -12501,6 +12564,11 @@ using `signal' for WINNER when the dispatcher signals an error."
                (lambda (_i) (push 'head order) "H")))
       (t-template-1 "" '(:language "en" :html-include-fixup-js nil))
       ($l (nreverse order) '(title head))))
+  ;; A nil result suppresses the navbar even when legacy links are set.
+  (let ((html (org-export-string-as
+               "#+HTML_LINK_HOME: /home\nBody." 'w3ctr nil
+               '(:html-navbar-format-function ignore))))
+    ($n (string-search "id=\"navbar\"" html)))
   ;; Invalid navbar or logo hooks and non-string results signal org-w3ctr-error.
   (dolist (key '(:html-navbar-format-function :html-logo-format-function))
     ($e! (t-template-1 "" (list :language "en" key "bad")) 'org-w3ctr-error)

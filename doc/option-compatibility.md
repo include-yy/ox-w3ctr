@@ -99,7 +99,7 @@ keep using the function keys to supply an INFO function or nil.
 <!-- BEGIN GENERATED -->
 ## Backend declarations
 
-W3CTR declares **75** keys and HTML declares **69**. **26** keys share a name, **49** occur only in W3CTR's list and **43** only in HTML's list.
+W3CTR declares **76** keys and HTML declares **69**. **26** keys share a name, **50** occur only in W3CTR's list and **43** only in HTML's list.
 
 Of the shared keys, **10** have different document inputs or parsing rules.
 
@@ -211,26 +211,27 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-link-home`](info-contract.md#L77) | `#+HTML_LINK_HOME:` | `org-w3ctr-link-home` → `""` | raw | Legacy navigation URL. Does not rewrite file links. |
 | [`:html-link-up`](info-contract.md#L78) | `#+HTML_LINK_UP:` | `org-w3ctr-link-up` → `""` | raw | Legacy navigation URL. If only one URL is supplied, the legacy bar uses it twice. |
 | [`:html-home/up-format`](info-contract.md#L79) | `#+HTML_HOME/UP_FORMAT:` `newline` | `org-w3ctr-home/up-format` | checked | Format string with UP then HOME. Format errors become package errors. Only used on the legacy path. |
-| [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `parse` | `org-w3ctr-link-navbar` → `nil` | checked | Parsed Org contents or a vector of URL/name string pairs. Empty output selects legacy navigation. |
-| [`:html-navbar-format-function`](info-contract.md#L81) | — | `org-w3ctr-navbar-format-function` → `org-w3ctr-navbar-default-format-function` | optional hook | An INFO function or nil. Nil disables the entire navigation bar. |
-| [`:html-use-cc-badges`](info-contract.md#L82) | `cc-badges:` | `org-w3ctr-use-cc-badges` → `t` | flag | Whether the default license formatter includes badges for applicable licenses. |
-| [`:html-license`](info-contract.md#L83) | `license:` | `org-w3ctr-public-license` → `nil` | checked | The default license formatter looks up the symbol in the license table. Nil is a registered choice. |
-| [`:html-license-format-function`](info-contract.md#L84) | — | `org-w3ctr-license-format-function` → `org-w3ctr-license-default-format-function` | required hook | Render the license row in the default preamble. |
-| [`:html-cc-badges-format-function`](info-contract.md#L85) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | required hook | Render badges for LICENSE and INFO. |
-| [`:html-include-preamble`](info-contract.md#L86) | `html-preamble:` | `t` | flag | Allow the configured preamble function to run. Nil suppresses the preamble. |
-| [`:html-preamble`](info-contract.md#L87) | — | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_PREAMBLE keyword or language template. |
-| [`:html-include-postamble`](info-contract.md#L88) | `html-postamble:` | `t` | flag | Allow the configured postamble function to run. Nil suppresses the postamble. |
-| [`:html-postamble`](info-contract.md#L89) | — | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_POSTAMBLE keyword, auto mode or language template. |
-| [`:creator`](info-contract.md#L90) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
-| [`:html-toc-element`](info-contract.md#L91) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
-| [`:html-toc-title`](info-contract.md#L92) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
-| [`:html-toc-headline-format-function`](info-contract.md#L93) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
-| [`:html-logo`](info-contract.md#L94) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
-| [`:html-logo-format-function`](info-contract.md#L95) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
-| [`:html-include-fixup-js`](info-contract.md#L96) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
-| [`:html-fixup-js`](info-contract.md#L97) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
-| [`:subtitle`](info-contract.md#L98) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
-| [`:html-indent`](info-contract.md#L99) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
+| [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `newline` | `org-w3ctr-link-navbar` → `nil` | checked | Org text, parsed Org objects, a vector of URL/name string pairs or nil. Empty output selects legacy navigation. |
+| [`:html-navbar-objects`](info-contract.md#L81) | `#+HTML_LINK_NAVBAR:` `parse` | `nil` | internal | Org parses the same keyword here for macro expansion and export settings. Supply :html-link-navbar from Lisp. |
+| [`:html-navbar-format-function`](info-contract.md#L82) | — | `org-w3ctr-navbar-format-function` → `org-w3ctr-navbar-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the entire navigation bar. |
+| [`:html-use-cc-badges`](info-contract.md#L83) | `cc-badges:` | `org-w3ctr-use-cc-badges` → `t` | flag | Whether the default license formatter includes badges for applicable licenses. |
+| [`:html-license`](info-contract.md#L84) | `license:` | `org-w3ctr-public-license` → `nil` | checked | The default license formatter looks up the symbol in the license table. Nil is a registered choice. |
+| [`:html-license-format-function`](info-contract.md#L85) | — | `org-w3ctr-license-format-function` → `org-w3ctr-license-default-format-function` | required hook | Render the license row in the default preamble. |
+| [`:html-cc-badges-format-function`](info-contract.md#L86) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | required hook | Render badges for LICENSE and INFO. Returning nil or an empty string omits the icons. |
+| [`:html-include-preamble`](info-contract.md#L87) | `html-preamble:` | `t` | flag | Allow the configured preamble function to run. Nil suppresses the preamble. |
+| [`:html-preamble`](info-contract.md#L88) | — | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_PREAMBLE keyword or language template. |
+| [`:html-include-postamble`](info-contract.md#L89) | `html-postamble:` | `t` | flag | Allow the configured postamble function to run. Nil suppresses the postamble. |
+| [`:html-postamble`](info-contract.md#L90) | — | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_POSTAMBLE keyword, auto mode or language template. |
+| [`:creator`](info-contract.md#L91) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
+| [`:html-toc-element`](info-contract.md#L92) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
+| [`:html-toc-title`](info-contract.md#L93) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
+| [`:html-toc-headline-format-function`](info-contract.md#L94) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
+| [`:html-logo`](info-contract.md#L95) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
+| [`:html-logo-format-function`](info-contract.md#L96) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
+| [`:html-include-fixup-js`](info-contract.md#L97) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
+| [`:html-fixup-js`](info-contract.md#L98) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
+| [`:subtitle`](info-contract.md#L99) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
+| [`:html-indent`](info-contract.md#L100) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
 
 ## HTML-only declarations
 
@@ -291,10 +292,14 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   `<section id="references">`. A complete HTML footnote template will
   not fit either setting.
 - **Navigation and links.** The default legacy bar emits
-  `<nav id="navbar">`. Setting `org-w3ctr-navbar-format-function` to nil
-  also disables legacy navigation. The home URL does not rewrite file
-  links. A custom file or cross-file ID resolver receives the original
-  path separately from the URL.
+  `<nav id="navbar">`. Both `org-w3ctr-link-navbar` and
+  `:html-link-navbar` accept Org text, parsed Org objects, a vector
+  such as `[("../index.html" . "Home")]`, or nil. An empty
+  `#+HTML_LINK_NAVBAR:` overrides those settings and selects the
+  legacy Home/Up links. Setting `org-w3ctr-navbar-format-function` to
+  nil also disables legacy navigation. The home URL does not rewrite
+  file links. A custom file or cross-file ID resolver receives the
+  original path separately from the URL.
 - **Special blocks.** On the built-in path, explicit attributes replace
   the default type class. Include the desired class in the supplied
   attributes if you want to keep it.

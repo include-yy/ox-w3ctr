@@ -278,7 +278,10 @@
     (:html-link-home "HTML_LINK_HOME" nil t-link-home)
     (:html-link-up "HTML_LINK_UP" nil t-link-up)
     (:html-home/up-format "HTML_HOME/UP_FORMAT" nil t-home/up-format newline)
-    (:html-link-navbar "HTML_LINK_NAVBAR" nil t-link-navbar parse)
+    ;; Org applies 'parse' to Lisp defaults too, including vectors.
+    ;; Keep the winning value separate from Org's parsed keyword objects.
+    (:html-link-navbar "HTML_LINK_NAVBAR" nil t-link-navbar newline)
+    (:html-navbar-objects "HTML_LINK_NAVBAR" nil nil parse)
     (:html-navbar-format-function nil nil t-navbar-format-function)
     ;; CC badges
     (:html-use-cc-badges nil "cc-badges" t-use-cc-badges)
@@ -1378,11 +1381,13 @@ normalizes the result to end in a newline."
 (defcustom t-link-navbar nil
   "Navigation bar links.
 
-Can be:
-- A vector of (URL . NAME) pairs, for example
-  [(\"../index.html\" . \"Up\")],
-- A list of Org elements (from the HTML_LINK_NAVBAR keyword),
-- nil for the legacy home/up behavior.
+Use an Org string such as \"[[../index.html][Up]]\", a list of parsed
+Org objects, a vector of (URL . NAME) string pairs such as
+[(\"../index.html\" . \"Up\")], or nil.  The default formatter inserts
+both strings in a vector entry verbatim, without HTML escaping.
+
+The export option `:html-link-navbar' accepts the same values.
+Set #+HTML_LINK_NAVBAR: to Org text to override them in a document.
 
 A value that yields no links (nil, an empty vector, or a list
 that transcodes to nothing) falls back to the legacy bar; see
@@ -1394,10 +1399,9 @@ entirely, set `org-w3ctr-navbar-format-function' to nil."
 (defcustom t-navbar-format-function #'t-navbar-default-format-function
   "Function used to generate the HTML for the navbar, or nil.
 
-When nil, no navbar is emitted.  Otherwise, the function is called
-with one argument, the INFO plist, and should return a string
-containing the complete HTML for the navigation bar, for example
-inside <nav> tags.
+Set this option to nil to disable the navbar.  Otherwise the function
+receives the export INFO plist and returns the complete navbar HTML
+as a string, or nil to omit the navbar for this export.
 
 See `org-w3ctr-navbar-default-format-function' for an example."
   :group 'org-export-w3ctr
@@ -1450,9 +1454,10 @@ HTML string.  The default is
 (defcustom t-cc-badges-format-function #'t-cc-badges-default-format-function
   "The function used to render the CC badge icons for a license.
 
-This function is called with a LICENSE symbol and an INFO plist.
-It should return an HTML string with the license's badge icons, or
-the empty string when there are none.  The default,
+The default license formatter calls this function with the LICENSE
+symbol and export INFO plist for a linked license when badges are
+enabled.  Return an HTML string, or nil or the empty string to omit
+the icons without hiding the license text.  The default,
 `org-w3ctr-cc-badges-default-format-function', embeds the icons
 as base64 images; replace it for other markup, for example a
 shared SVG sprite or inline <svg>."
@@ -9455,9 +9460,32 @@ Signal `org-w3ctr-error' unless VALUE is t or nil."
   (unless (booleanp value)
     (t-error "Invalid #+OPTIONS: %s:%S (expected t or nil)" name value)))
 
+(defun t--prepare-navbar (info)
+  "Resolve the navigation bar in INFO before the document math scan.
+Use Org's parsed objects for the document keyword.  Apply the same
+interpretation settings to Org text and objects supplied by Lisp.
+Leave vectors and nil alone.  Return nil."
+  (declare (ftype (function (list) null)))
+  (let ((value (t--pget info :html-link-navbar))
+        (parsed (t--pget info :html-navbar-objects)))
+    (cond
+     (parsed (t--pput info :html-link-navbar parsed))
+     ((or (stringp value) (and (consp value) (proper-list-p value)))
+      ;; Org already processed parsed keywords before the options filter.
+      ;; This pass mutates the nodes, so never give it the caller's list.
+      (let ((objects (if (stringp value)
+                         (org-element-parse-secondary-string
+                          value (org-element-restriction 'keyword))
+                       (org-element-copy value t))))
+        (org-export--remove-uninterpreted-data objects info)
+        ;; Pruning and rendering must see the very same objects.
+        (t--pput info :html-navbar-objects objects)
+        (t--pput info :html-link-navbar objects)))))
+  nil)
+
 (defun t-options-filter (info _backend)
-  "Check the document switches in INFO before parsing the export tree.
-BACKEND is unused.  Return INFO unchanged.  Clear cached reads before
+  "Check document switches and prepare the navigation bar in INFO.
+BACKEND is unused.  Return INFO.  Clear cached reads before
 user filters can change INFO in place.  Signal `org-w3ctr-error' for
 non-boolean values even when the export omits that part of the template."
   (declare (ftype (function (list symbol) list)))
@@ -9477,6 +9505,7 @@ non-boolean values even when the export omits that part of the template."
                                  (t--pget info :html-include-postamble))
         (t--check-boolean-option "fixup-js"
                                  (t--pget info :html-include-fixup-js))
+        (t--prepare-navbar info)
         info)
     ;; Org runs backend filters first.  A user's `plist-put' preserves
     ;; INFO's identity, so the parse-tree filter could hit a stale value.

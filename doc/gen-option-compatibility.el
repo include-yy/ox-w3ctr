@@ -67,12 +67,13 @@
     (:html-link-home raw "Legacy navigation URL. Does not rewrite file links.")
     (:html-link-up raw "Legacy navigation URL. If only one URL is supplied, the legacy bar uses it twice.")
     (:html-home/up-format checked "Format string with UP then HOME. Format errors become package errors. Only used on the legacy path.")
-    (:html-link-navbar checked "Parsed Org contents or a vector of URL/name string pairs. Empty output selects legacy navigation.")
-    (:html-navbar-format-function hook "An INFO function or nil. Nil disables the entire navigation bar.")
+    (:html-link-navbar checked "Org text, parsed Org objects, a vector of URL/name string pairs or nil. Empty output selects legacy navigation.")
+    (:html-navbar-objects internal "Org parses the same keyword here for macro expansion and export settings. Supply :html-link-navbar from Lisp.")
+    (:html-navbar-format-function hook "An INFO function or nil. Nil as the option or the function result omits the entire navigation bar.")
     (:html-use-cc-badges flag "Whether the default license formatter includes badges for applicable licenses.")
     (:html-license checked "The default license formatter looks up the symbol in the license table. Nil is a registered choice.")
     (:html-license-format-function hook "Render the license row in the default preamble.")
-    (:html-cc-badges-format-function hook "Render badges for LICENSE and INFO.")
+    (:html-cc-badges-format-function hook "Render badges for LICENSE and INFO. Returning nil or an empty string omits the icons.")
     (:html-include-preamble flag "Allow the configured preamble function to run. Nil suppresses the preamble.")
     (:html-preamble hook "INFO function or nil, set in Lisp. No HTML_PREAMBLE keyword or language template.")
     (:html-include-postamble flag "Allow the configured postamble function to run. Nil suppresses the postamble.")
@@ -218,7 +219,8 @@
               (format "Of the shared keys, **%d** have different document inputs or parsing rules.\n\n"
                       (length changed-input))
               (format "W3CTR declares %d file keywords and %d switches. %d keys have neither.\n\n"
-                      (seq-count #'cadr w) (seq-count #'caddr w)
+                      (length (delete-dups (delq nil (mapcar #'cadr w))))
+                      (seq-count #'caddr w)
                       (seq-count (lambda (e) (not (or (cadr e) (caddr e)))) w))
               "The following Custom settings have no backend option entry.\n\n"
               (mapconcat #'w3opt--code (sort other-custom #'string<) ", ") ".\n\n"
