@@ -380,9 +380,21 @@ valid WHATWG custom element name and the block exports as
 
 ATTRS is a formatted HTML attribute string with a leading space when
 non-empty.  Insert it in the opening tag of the element that should
-carry the block's id so cross-references can reach it.  A handler also
-controls its own self-links.  For example, use
+carry the block's id so cross-references can reach it.  For example, use
   (format \"<aside%s>%s</aside>\" attrs contents).
+
+For both callbacks, CONTENTS is a string of rendered HTML, empty for
+an empty block.  INFO is the export options plist.
+
+PARAMS is the text after the block name on the opening line, as a
+string with leading and trailing whitespace removed, or nil if blank.
+For example, #+begin_my-card :title Hi :self-link t passes the string
+\":title Hi :self-link t\" to either callback.
+
+A `:handler' interprets PARAMS and supplies its own self-links.
+For a custom element, the back-end reads `:self-link' (t or nil,
+default nil) without removing it from PARAMS.  When enabled, the
+block needs an ID and the link precedes the transformed body.
 
 Each key may occur only once per entry.
 Other keys are left to `org-w3ctr-special-block-head-function'.
@@ -435,12 +447,7 @@ The value specifies the rendering method:
 
 In MathJax modes, repeated #+HTML_LATEX: keywords supply this document's
 TeX preamble in source order.  The server renders the pruned document's
-math in one batch, including forward references to equation labels.
-
-NOTE: In a link description, server-rendered equation numbers link to
-the outer link's destination.  In client-side mode, Emacs emits TeX
-and MathJax can insert a link to the equation inside the outer link
-when the browser typesets the page."
+math in one batch, including forward references to equation labels."
   :group 'org-export-w3ctr
   :type '(choice
           (const :tag "Drop the math" nil)
@@ -4202,6 +4209,18 @@ or a custom result that is neither a string nor nil."
           out)
       (t--encode-plain-text frag))))
 
+;; Suppose \label{energy} names equation (1).  With server-side MathJax,
+;; a reference in ordinary text links to the equation.
+;;   See \eqref{energy}.
+;;   See <a href="#mjx-eqn%3Aenergy">(1)</a>.
+;;
+;; Inside an Org link or a TOC entry, keep the number but remove its
+;; link so the outer anchor is the only one.
+;;   [[https://example.org][See \eqref{energy}]]
+;;   <a href="https://example.org">See (1)</a>
+;;
+;; Client-side MathJax runs after export and can still create a nested
+;; link when the browser typesets the TeX.
 (defun t--latex-strip-links (html mode bare)
   "Remove navigation links from server-rendered math HTML in MODE.
 Non-nil BARE means HTML is a standalone equation reference.  Preserve

@@ -161,6 +161,10 @@ symbols also produce text.  A list result produces no output.
 | Data       | =LISP-DATA=                    | =#+D: (br)=      | =@@d:(br)@@=         |
 | Evaluation | =ELISP= or =EMACS-LISP=        | =#+E: (+ 1 2)=   | =@@e:(+ 1 2)@@=      |
 
-All six entry points read only the first form.  For several evaluation
-steps, wrap them in one =let= or =progn= and return the desired output
-as its last expression.
+All six entry points accept a single Lisp form.  Whitespace and Lisp
+comments alone produce no output.  After the form, only whitespace and
+comments are allowed.  A second form or any other trailing text raises
+=org-w3ctr-error=.
+
+For several evaluation steps, wrap them in one =let= or =progn= and
+return the desired output as its last expression.

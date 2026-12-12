@@ -48,24 +48,24 @@
 
 | 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
 |---|:---:|:---:|:---:|---|
-| 文件头与 Commentary | ☑ | ☑ | ☑ | 已补 `History`，变更和发布记录见 Git。 |
-| `Dependencies` | ☐ | ☐ | ☐ | |
-| `Fundamental utilities` | ☐ | ☐ | ☐ | |
-| `Define Back-End` | ☐ | ☐ | ☐ | |
-| User Configuration Variables · `defgroup` | ☐ | ☐ | ☐ | |
-| `Footnote` | ☐ | ☐ | ☐ | |
-| `Item and Plain Lists` | ☐ | ☐ | ☐ | |
-| `Special Block` | ☐ | ☐ | ☐ | |
-| `Lisp Evaluation` | ☐ | ☐ | ☐ | |
-| `LaTeX` | ☐ | ☐ | ☐ | |
-| `Fontify token IR` | ☐ | ☐ | ☐ | |
-| `Fontify stylesheet` | ☐ | ☐ | ☐ | |
-| `Fontify font-lock engine` | ☐ | ☐ | ☐ | |
-| `Fontify Shiki engine` | ☐ | ☐ | ☐ | |
-| `Fontify dispatcher` | ☐ | ☐ | ☐ | |
-| `Markup texts` | ☐ | ☐ | ☐ | |
-| `Timestamp` | ☐ | ☐ | ☐ | |
-| `Link` | ☐ | ☐ | ☐ | |
+| 文件头与 Commentary | ☑ | ☑ | ☑ | `837cc9b` 补充 `History`，指向 Git 日志和发布标签。 |
+| `Dependencies` | ☑ | ☑ | ☑ | 保留 `xml`，用 `xml-substitute-special` 解码 MathJax 方程 ID 后再查重。 |
+| `Fundamental utilities` | ☑ | ☑ | ☑ | `837cc9b` 改写注释，验证 `plist-put` 更新和新增的属性都能从原列表读到。 |
+| `Define Back-End` | ☑ | ☑ | ☑ | 转码器顺序和选项契约检查通过。引文及参考文献继续交给 Org 的 `oc` 处理。 |
+| User Configuration Variables · `defgroup` | ☑ | ☑ | ☑ | 配置组与文件头说明一致。 |
+| `Footnote` | ☑ | ☑ | ☑ | 核对了脚注包装、相邻引用分隔符和脚注节标题。 |
+| `Item and Plain Lists` | ☑ | ☑ | ☑ | 复选框的三种选项与实际渲染及安全值检查一致。 |
+| `Special Block` | ☑ | ☑ | ☑ | 已补充回调参数说明及 `:self-link` 约定。核对了头部资源回调的调用条件、参数和返回值。 |
+| `Lisp Evaluation` | ☑ | ☑ | ☑ | `org-w3ctr-allow-eval` 默认关闭，文档选项不能开启。已核对三种求值入口和三种数据入口。 |
+| `LaTeX` | ☑ | ☑ | ☑ | 公式引用的嵌套链接说明已移到实现旁并补例。核对了自定义回调的参数、返回值及裸引用处理。 |
+| `Fontify token IR` | ☑ | ☑ | ☑ | 核对了 face 映射、扩展表优先级和按语言选择引擎的配置。 |
+| `Fontify stylesheet` | ☑ | ☑ | ☑ | 数字改用松绿，已校验六种背景上的对比度及生成的 CSS。 |
+| `Fontify font-lock engine` | ☑ | ☑ | ☑ | 核对了 face 回退、模式钩子和缓冲区复用。 |
+| `Fontify Shiki engine` | ☑ | ☑ | ☑ | 核对了请求超时与失败处理。分包可用性留在第 2 轮。 |
+| `Fontify dispatcher` | ☑ | ☑ | ☑ | 核对了配置优先级、引擎切换、失败策略和客户端资源注入。 |
+| `Markup texts` | ☑ | ☑ | ☑ | 核对了六种标记的前后缀、字面百分号及省略包装的行为。 |
+| `Timestamp` | ☑ | ☑ | ☑ | 核对了显示格式与时区转换，穷举了带符号的四位时区偏移。 |
+| `Link` | ☑ | ☑ | ☑ | 默认图片规则按 HTTP(S) 路径或本地文件名的扩展名判断。已验证直接链接、可点击图片及自定义规则。 |
 | `Todo` | ☐ | ☐ | ☐ | |
 | `Priority` | ☐ | ☐ | ☐ | |
 | `Tags` | ☐ | ☐ | ☐ | |
@@ -230,10 +230,6 @@
 
 低优先级、偏主观或延后的事项——仅在出现真实需求时推进。
 
-### Fontify 配色色相区分度 `fontify` `css`
-
-在 `org-w3ctr-fontify-palette` 中，`m`（常量）、`v`（变量）、`o` 与 `n`（数字）目前共用完全相同的蓝色（浅色 `#0550ae` / 深色 `#79c0ff`），而 `s`（字符串）也是蓝色系。这套配色刻意保持克制，且在全部六种代码背景上均满足 WCAG AA 4.5:1 对比度，因此优先级较低；若密集表达式中数字字面量与变量过于难以区分，可将 `n`（或 `s`）微调为仍能通过 `org-w3ctr--fontify-stylesheet-shipped` 检查的独立色相，然后通过 `org-w3ctr-fontify-update-stylesheet` 重新生成样式表。
-
 ### 服务端 MathJax 导出选项 `options` `math`
 
 按需评估是否允许用户自定义服务端 MathJax（`svg-by-mathjax` / `mathml-by-mathjax`）的渲染参数；待 Tier 1、Tier 2 全部完成后再视真实需求决定，不提前引入推测性选项。
@@ -267,4 +263,4 @@
 
 # 待办小项（Tasks）
 
-暂无独立小项。新发现的局部问题记在这里。
+- [ ] **Fontify 方法说明**。在 `org-w3ctr-fontify-method` 和[高亮指南](doc/fontify.org)中补充两项限制。引擎名在同一列表中不能重复。带行号的代码块只有在分派到 `client` 时才会因不支持行号而报错。
