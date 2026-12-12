@@ -53,11 +53,29 @@ postamble and keeps images as links.
 | Handling | Current boundary |
 |---|---|
 | checked | The relevant consumer checks the value or structure when it needs it. |
-| hook | The caller checks the function and return type. Nil behavior varies by hook. Errors raised inside a valid callback propagate. |
+| required hook | The effective value must be a function when used. |
+| optional hook | A function supplies the output. Nil disables it. |
 | delegated | Org parses or consumes the value. Its own errors may propagate. |
 | flag | Only `t` and `nil` are accepted. The options filter checks the effective value before parsing the export tree. |
 | raw | Text or HTML supplied through a file keyword. The caller controls the content. |
 | caller | Lisp supplies a plain string or switch with no additional general type check. |
+
+## Function options
+
+Org fills the export plist from the configured variables. Omit a key to
+use its configured value. For options declared as `:type 'function`, a
+missing or nil value in the resulting INFO signals `org-w3ctr-error`
+when that path runs. For example, a document without TODO keywords does
+not need the TODO formatter. To select the built-in implementation
+explicitly, pass `#'org-w3ctr-todo-default-format-function`.
+
+The navbar, logo, preamble and postamble hooks still accept nil to
+disable output. The mixed data/function options for meta tags and the
+two head fragments keep their existing data semantics.
+
+The callback's **return value** has its own contract. For example, a
+TODO formatter may return nil to omit a keyword, while an external link
+resolver must return a string. Errors raised by a valid callback propagate.
 
 <!-- BEGIN GENERATED -->
 ## Backend declarations
@@ -124,10 +142,10 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-footnote-section-title`](info-contract.md#L27) | — | `org-w3ctr-footnote-section-title` → `"References"` | caller | Escaped text for the heading of the references section. No section template. |
 | [`:html-checkbox-type`](info-contract.md#L28) | — | `org-w3ctr-checkbox-type` → `unicode` | checked | Choices are `unicode`, `ascii`, `html`. Checked when a checkbox occurs. |
 | [`:html-special-block-alist`](info-contract.md#L29) | — | `org-w3ctr-special-block-alist` → `nil` | checked | Validate registry entries and duplicate names. Handlers may supply complete output. |
-| [`:html-special-block-head-function`](info-contract.md#L30) | — | `org-w3ctr-special-block-head-function` → `org-w3ctr-special-block-head-default-function` | hook | Called with SPECS and INFO only for used registry entries. Nil selects the default. |
+| [`:html-special-block-head-function`](info-contract.md#L30) | — | `org-w3ctr-special-block-head-function` → `org-w3ctr-special-block-head-default-function` | required hook | Called with SPECS and INFO only for used registry entries. May return nil to omit the head fragment. |
 | [`:with-latex`](info-contract.md#L31) | `tex:` | `org-w3ctr-with-latex` → `mathjax` | checked | Both accept `nil`, `verbatim`, `mathjax` and `t`. Also supports server SVG, MathML and `custom`. No HTML preview-process selection. |
 | [`:html-latex-preamble`](info-contract.md#L32) | `#+LATEX:` `newline` | `nil` | raw | Server MathJax preamble. The client MathJax path does not read it. |
-| [`:html-math-custom-format-function`](info-contract.md#L33) | — | `org-w3ctr-math-custom-format-function` → `org-w3ctr-math-custom-default-format-function` | hook | Custom math receives FRAG and INFO. Nil selects the default renderer. |
+| [`:html-math-custom-format-function`](info-contract.md#L33) | — | `org-w3ctr-math-custom-format-function` → `org-w3ctr-math-custom-default-format-function` | required hook | Custom math receives FRAG and INFO. The renderer may return nil to omit a fragment. |
 | [`:html-fontify-faces`](info-contract.md#L34) | — | `org-w3ctr-fontify-faces` | checked | Validate face names and lowercase slug syntax. |
 | [`:html-fontify-extra-faces`](info-contract.md#L35) | — | `org-w3ctr-fontify-extra-faces` → `nil` | checked | Same shape as the base table. Earlier extra entries take precedence. |
 | [`:html-fontify-lang-alist`](info-contract.md#L36) | — | `org-w3ctr-fontify-lang-alist` | checked | Validate language names, property lists and engine-specific values. |
@@ -139,35 +157,35 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-fontify-on-error`](info-contract.md#L42) | — | `org-w3ctr-fontify-on-error` → `warn` | checked | On engine failure choose `error`, `warn` or `silent`. |
 | [`:html-fontify-unknown-language`](info-contract.md#L43) | — | `org-w3ctr-fontify-unknown-language` → `warn` | checked | For unknown languages choose `error`, `warn` or `plain`. |
 | [`:html-fontify-client-config`](info-contract.md#L44) | — | `org-w3ctr-fontify-client-config` → `""` | checked | String or `nil`. Blank selects the bundled client fragment. Nil suppresses it. |
-| [`:html-fontify-client-head-function`](info-contract.md#L45) | — | `org-w3ctr-fontify-client-head-function` → `org-w3ctr-fontify-client-head-default-function` | hook | Client highlighter setup. Called only for client-side languages. |
+| [`:html-fontify-client-head-function`](info-contract.md#L45) | — | `org-w3ctr-fontify-client-head-function` → `org-w3ctr-fontify-client-head-default-function` | required hook | Client highlighter setup. Called only for client-side languages. |
 | [`:html-text-markup-alist`](info-contract.md#L46) | — | `org-w3ctr-text-markup-alist` | checked | Selected format must accept a string argument. Missing or nil selects `%s`. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span. |
 | [`:html-timezone`](info-contract.md#L47) | `#+HTML_TIMEZONE:` | `org-w3ctr-timezone` → `"local"` | checked | Source timezone for timestamps. Validate the designator when resolving the offset. |
 | [`:html-export-timezone`](info-contract.md#L48) | `#+HTML_EXPORT_TIMEZONE:` | `org-w3ctr-export-timezone` → `nil` | checked | Target timezone for exported dates. Nil uses the source setting. |
 | [`:html-timestamp-formats`](info-contract.md#L49) | — | `org-w3ctr-timestamp-formats` → `raw` | checked | Raw Org text, nil, or a pair of date and date-time formats. |
-| [`:html-timestamp-format-function`](info-contract.md#L50) | — | `org-w3ctr-timestamp-format-function` → `org-w3ctr-timestamp-default-format-function` | hook | A required formatter receives TIMESTAMP and INFO and returns a string. |
+| [`:html-timestamp-format-function`](info-contract.md#L50) | — | `org-w3ctr-timestamp-format-function` → `org-w3ctr-timestamp-default-format-function` | required hook | A required formatter receives TIMESTAMP and INFO and returns a string. |
 | [`:html-link-org-files-as-html`](info-contract.md#L51) | — | `org-w3ctr-link-org-files-as-html` → `t` | caller | Rewrite the .org extension in file links. No document switch. |
 | [`:html-inline-images`](info-contract.md#L52) | — | `org-w3ctr-inline-images` → `t` | caller | Enable inline images and standalone figures. No document switch. |
 | [`:html-inline-image-rules`](info-contract.md#L53) | — | `org-w3ctr-inline-image-rules` | checked | Validate each link type and regexp pair before passing the rules to Org. Different default extensions. Nil selects Org's default rule. |
 | [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | caller | File extension without a leading dot. Also used for rewritten .org links. |
-| [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
+| [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | required hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
 | [`:html-todo-kwd-class-prefix`](info-contract.md#L56) | — | `org-w3ctr-todo-kwd-class-prefix` → `""` | caller | Class prefix for TODO keywords. No document switch. |
-| [`:html-todo-format-function`](info-contract.md#L57) | — | `org-w3ctr-todo-format-function` → `org-w3ctr-todo-default-format-function` | hook | Format a TODO keyword separately from the rest of the headline. |
-| [`:html-priority-format-function`](info-contract.md#L58) | — | `org-w3ctr-priority-format-function` → `org-w3ctr-priority-default-format-function` | hook | Format a validated priority value. |
-| [`:html-tags-format-function`](info-contract.md#L59) | — | `org-w3ctr-tags-format-function` → `org-w3ctr-tags-default-format-function` | hook | Format headline tags after visibility filtering. |
+| [`:html-todo-format-function`](info-contract.md#L57) | — | `org-w3ctr-todo-format-function` → `org-w3ctr-todo-default-format-function` | required hook | Format a TODO keyword separately from the rest of the headline. |
+| [`:html-priority-format-function`](info-contract.md#L58) | — | `org-w3ctr-priority-format-function` → `org-w3ctr-priority-default-format-function` | required hook | Format a validated priority value. |
+| [`:html-tags-format-function`](info-contract.md#L59) | — | `org-w3ctr-tags-format-function` → `org-w3ctr-tags-default-format-function` | required hook | Format headline tags after visibility filtering. |
 | [`:html-tag-class-prefix`](info-contract.md#L60) | — | `org-w3ctr-tag-class-prefix` → `""` | caller | Class prefix for tags. No document switch. |
-| [`:html-headline-format-function`](info-contract.md#L61) | — | `org-w3ctr-headline-format-function` → `org-w3ctr-headline-default-format-function` | hook | Format the bare title, including TODO, priority and tags. See the HTML formatter migration below. |
+| [`:html-headline-format-function`](info-contract.md#L61) | — | `org-w3ctr-headline-format-function` → `org-w3ctr-headline-default-format-function` | required hook | Format the bare title, including TODO, priority and tags. See the HTML formatter migration below. |
 | [`:html-toplevel-hlevel`](info-contract.md#L62) | — | `org-w3ctr-toplevel-hlevel` → `2` | checked | Integer from 2 through 6. Checked by headline and TOC builders. |
 | [`:html-honor-ox-headline-levels`](info-contract.md#L63) | — | `org-w3ctr-honor-ox-headline-levels` → `nil` | caller | Also apply Org's headline depth cutoff. Levels beyond h6 always become list items. |
 | [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Validate the tag name. Per-heading HTML_CONTAINER properties still work. The file keyword is absent. |
 | [`:html-self-link-headlines`](info-contract.md#L65) | — | `org-w3ctr-self-link-headlines` → `t` | caller | Self-links are on by default. No document switch. |
-| [`:html-heading-format-function`](info-contract.md#L66) | — | `org-w3ctr-heading-format-function` → `org-w3ctr-heading-default-format-function` | hook | Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO. |
+| [`:html-heading-format-function`](info-contract.md#L66) | — | `org-w3ctr-heading-format-function` → `org-w3ctr-heading-default-format-function` | required hook | Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO. |
 | [`:html-viewport`](info-contract.md#L67) | — | `org-w3ctr-viewport` | checked | Validate the list, entry shape, keys and values before building the viewport meta tag. |
 | [`:html-meta-tags`](info-contract.md#L68) | — | `org-w3ctr-meta-tags` → `org-w3ctr-meta-tags-default` | checked | Accept a list or an INFO function producing meta entries. Check entries when building the head. |
 | [`:author`](info-contract.md#L69) | `#+AUTHOR:` `space` | `user-full-name` | checked | Overrides Org's parsed AUTHOR with space-joined text. Requires a string or nil when authors are enabled. |
 | [`:description`](info-contract.md#L70) | `#+DESCRIPTION:` `newline` | `nil` | raw | Description metadata. Repeated lines join with newlines. |
 | [`:keywords`](info-contract.md#L71) | `#+KEYWORDS:` `space` | `nil` | raw | Keyword metadata. Repeated lines join with spaces. |
 | [`:html-mathjax-config`](info-contract.md#L72) | — | `org-w3ctr-mathjax-config` | caller | Client MathJax setup as raw head content. No HTML_MATHJAX option parser. |
-| [`:html-math-head-function`](info-contract.md#L73) | — | `org-w3ctr-math-head-function` → `org-w3ctr-math-head-default-function` | hook | Select math setup when math is present. Server renderers supply their own head fragment. |
+| [`:html-math-head-function`](info-contract.md#L73) | — | `org-w3ctr-math-head-function` → `org-w3ctr-math-head-default-function` | required hook | Select math setup when math is present. Server renderers supply their own head fragment. |
 | [`:html-head`](info-contract.md#L74) | `#+HTML_HEAD:` `newline` | `org-w3ctr-head` → `""` | checked | Raw head content or an INFO function. Checks the input type and result. |
 | [`:html-head-extra`](info-contract.md#L75) | `#+HTML_HEAD_EXTRA:` `newline` | `org-w3ctr-head-extra` → `""` | checked | Same contract as HTML_HEAD. Both precede special-block scripts. |
 | [`:html-head-include-style`](info-contract.md#L76) | `html-style:` | `org-w3ctr-head-include-style` → `t` | flag | Same `html-style` switch, different plist key and stylesheet. |
@@ -175,19 +193,19 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-link-up`](info-contract.md#L78) | `#+HTML_LINK_UP:` | `org-w3ctr-link-up` → `""` | raw | Legacy navigation URL. If only one URL is supplied, the legacy bar uses it twice. |
 | [`:html-home/up-format`](info-contract.md#L79) | `#+HTML_HOME/UP_FORMAT:` `newline` | `org-w3ctr-home/up-format` | checked | Format string with UP then HOME. Format errors become package errors. Only used on the legacy path. |
 | [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `parse` | `org-w3ctr-link-navbar` → `nil` | checked | Parsed Org contents or a vector of URL/name string pairs. Empty output selects legacy navigation. |
-| [`:html-navbar-format-function`](info-contract.md#L81) | — | `org-w3ctr-navbar-format-function` → `org-w3ctr-navbar-default-format-function` | hook | An INFO function or nil. Nil disables the entire navigation bar. |
+| [`:html-navbar-format-function`](info-contract.md#L81) | — | `org-w3ctr-navbar-format-function` → `org-w3ctr-navbar-default-format-function` | optional hook | An INFO function or nil. Nil disables the entire navigation bar. |
 | [`:html-use-cc-badges`](info-contract.md#L82) | `cc-badges:` | `org-w3ctr-use-cc-badges` → `t` | flag | Whether the default license formatter includes badges for applicable licenses. |
 | [`:html-license`](info-contract.md#L83) | `license:` | `org-w3ctr-public-license` → `nil` | checked | The default license formatter looks up the symbol in the license table. Nil is a registered choice. |
-| [`:html-license-format-function`](info-contract.md#L84) | — | `org-w3ctr-license-format-function` → `org-w3ctr-license-default-format-function` | hook | Render the license row in the default preamble. |
-| [`:html-cc-badges-format-function`](info-contract.md#L85) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | hook | Render badges for LICENSE and INFO. |
-| [`:html-preamble`](info-contract.md#L86) | `html-preamble:` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | hook | INFO function or nil. No HTML_PREAMBLE keyword, boolean enable value or language template. |
-| [`:html-postamble`](info-contract.md#L87) | `html-postamble:` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | hook | INFO function or nil. No HTML_POSTAMBLE keyword, auto mode or language template. |
+| [`:html-license-format-function`](info-contract.md#L84) | — | `org-w3ctr-license-format-function` → `org-w3ctr-license-default-format-function` | required hook | Render the license row in the default preamble. |
+| [`:html-cc-badges-format-function`](info-contract.md#L85) | — | `org-w3ctr-cc-badges-format-function` → `org-w3ctr-cc-badges-default-format-function` | required hook | Render badges for LICENSE and INFO. |
+| [`:html-preamble`](info-contract.md#L86) | `html-preamble:` | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil. No HTML_PREAMBLE keyword, boolean enable value or language template. |
+| [`:html-postamble`](info-contract.md#L87) | `html-postamble:` | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil. No HTML_POSTAMBLE keyword, auto mode or language template. |
 | [`:creator`](info-contract.md#L88) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | Creator string goes directly into the default preamble, independently of the creator switch. |
 | [`:html-toc-element`](info-contract.md#L89) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
 | [`:html-toc-title`](info-contract.md#L90) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | caller | TOC heading text. This does not select which headings appear. |
-| [`:html-toc-headline-format-function`](info-contract.md#L91) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | hook | Render a TOC entry using the temporary TOC backend. |
+| [`:html-toc-headline-format-function`](info-contract.md#L91) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
 | [`:html-logo`](info-contract.md#L92) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | The default hook accepts a source string or an Org image link, including a linked image. |
-| [`:html-logo-format-function`](info-contract.md#L93) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | hook | An INFO function or nil. Nil suppresses the logo. |
+| [`:html-logo-format-function`](info-contract.md#L93) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil suppresses the logo. |
 | [`:html-include-fixup-js`](info-contract.md#L94) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
 | [`:html-fixup-js`](info-contract.md#L95) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
 | [`:subtitle`](info-contract.md#L96) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |

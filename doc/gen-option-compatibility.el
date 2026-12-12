@@ -17,10 +17,10 @@
     (:html-footnote-section-title caller "Escaped text for the heading of the references section. No section template.")
     (:html-checkbox-type checked "Choices are `unicode`, `ascii`, `html`. Checked when a checkbox occurs.")
     (:html-special-block-alist checked "Validate registry entries and duplicate names. Handlers may supply complete output.")
-    (:html-special-block-head-function hook "Called with SPECS and INFO only for used registry entries. Nil selects the default.")
+    (:html-special-block-head-function hook "Called with SPECS and INFO only for used registry entries. May return nil to omit the head fragment.")
     (:with-latex checked "Both accept `nil`, `verbatim`, `mathjax` and `t`. Also supports server SVG, MathML and `custom`. No HTML preview-process selection.")
     (:html-latex-preamble raw "Server MathJax preamble. The client MathJax path does not read it.")
-    (:html-math-custom-format-function hook "Custom math receives FRAG and INFO. Nil selects the default renderer.")
+    (:html-math-custom-format-function hook "Custom math receives FRAG and INFO. The renderer may return nil to omit a fragment.")
     (:html-fontify-faces checked "Validate face names and lowercase slug syntax.")
     (:html-fontify-extra-faces checked "Same shape as the base table. Earlier extra entries take precedence.")
     (:html-fontify-lang-alist checked "Validate language names, property lists and engine-specific values.")
@@ -239,10 +239,15 @@
               "Keys link to their readers in the INFO contract. The table follows backend registration order.\n\n"
               "| Key | Document input | Default | Handling | Contract and migration notes |\n|---|---|---|---|---|\n")
       (dolist (entry w)
-        (let* ((key (car entry)) (note (assq key w3opt--contracts)))
+        (let* ((key (car entry))
+               (note (assq key w3opt--contracts))
+               (handling (if (eq (cadr note) 'hook)
+                             (if (eq (get (nth 3 entry) 'custom-type) 'function)
+                                 "required hook" "optional hook")
+                           (cadr note))))
           (insert (format "| [`%s`](info-contract.md#L%d) | %s | %s | %s | %s |\n"
                           key (alist-get key readers) (w3opt--input entry)
-                          (w3opt--default entry) (cadr note) (nth 2 note)))))
+                          (w3opt--default entry) handling (nth 2 note)))))
       (insert "\n## HTML-only declarations\n\n"
               "These keys have no same-name W3CTR declaration. An alternative may cover only part of the HTML behavior.\n\n"
               "| HTML key | HTML input | HTML default | Migration |\n|---|---|---|---|\n")

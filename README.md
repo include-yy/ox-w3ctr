@@ -21,6 +21,12 @@ version. In a sense, 0.4 will be the first official release.
 
 ### Upgrading to 0.4
 
+For [required function options](doc/option-compatibility.md#function-options),
+omit the export plist key to use the configured function. An explicit
+`nil` now signals `org-w3ctr-error` when the function is needed. For
+example, remove `:html-todo-format-function nil` to use the configured
+formatter, or set `#+OPTIONS: todo:nil` to hide TODO keywords.
+
 To keep the ¶ self-link on a captioned source block or a built-in
 `note` or `issue` block that previously had one, add `:self-link t`
 to its opening line, for example `#+begin_src sh :self-link t`.

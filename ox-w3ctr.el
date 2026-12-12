@@ -3168,8 +3168,7 @@ head function is not callable or returns neither a string nor nil."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when-let* ((specs (t--special-block-used-elements info)))
-    (let ((fun (or (t--pget info :html-special-block-head-function)
-                   #'t-special-block-head-default-function)))
+    (let ((fun (t--pget info :html-special-block-head-function)))
       (unless (functionp fun)
         (t-error "Invalid :html-special-block-head-function: %S" fun))
       (let ((out (funcall fun specs info)))
@@ -4169,8 +4168,7 @@ Signal `org-w3ctr-error' if the formatter is not callable or
 returns anything but a string or nil."
   (declare (ftype (function (string list) (or null string)))
            (important-return-value t))
-  (let ((render (or (t--pget info :html-math-custom-format-function)
-                    #'t-math-custom-default-format-function)))
+  (let ((render (t--pget info :html-math-custom-format-function)))
     (unless (functionp render)
       (t-error "Invalid :html-math-custom-format-function: %S" render))
     (let ((out (funcall render frag info)))
@@ -7073,8 +7071,7 @@ Signal `org-w3ctr-error' if the resolver is not a function or its
 result is not a string."
   (declare (ftype (function (symbol string string string list) string))
            (important-return-value t))
-  (let ((resolver (or (t--pget info :html-external-link-function)
-                      #'t-external-link-default-function)))
+  (let ((resolver (t--pget info :html-external-link-function)))
     (unless (functionp resolver)
       (t-error "Invalid :html-external-link-function: %S" resolver))
     (let ((href (funcall resolver type raw-path path option info)))
@@ -7401,8 +7398,7 @@ Signal `org-w3ctr-error' for an invalid formatter or return value."
   (declare (ftype (function ((or null string) symbol list) (or null string)))
            (important-return-value t))
   (when todo
-    (let ((formatter (or (t--pget info :html-todo-format-function)
-                         #'t-todo-default-format-function))
+    (let ((formatter (t--pget info :html-todo-format-function))
           (t--todo-type todo-type))
       (unless (functionp formatter)
         (t-error "Invalid :html-todo-format-function for %S: %S" todo formatter))
@@ -7441,8 +7437,7 @@ or return value."
   (declare (ftype (function ((or null fixnum) list) (or null string)))
            (important-return-value t))
   (when priority
-    (let ((formatter (or (t--pget info :html-priority-format-function)
-                         #'t-priority-default-format-function)))
+    (let ((formatter (t--pget info :html-priority-format-function)))
       (unless (functionp formatter)
         (t-error "Invalid :html-priority-format-function for %S: %S"
                  priority formatter))
@@ -7487,8 +7482,7 @@ Signal `org-w3ctr-error' for an invalid formatter or return value."
   (declare (ftype (function (list list) (or null string)))
            (important-return-value t))
   (when tags
-    (let ((formatter (or (t--pget info :html-tags-format-function)
-                         #'t-tags-default-format-function)))
+    (let ((formatter (t--pget info :html-tags-format-function)))
       (unless (functionp formatter)
         (t-error "Invalid :html-tags-format-function for %S: %S" tags formatter))
       (let ((html (funcall formatter tags info)))
@@ -7551,8 +7545,7 @@ formatter or non-string return value."
                     (not (and (eq with-tags 'not-in-toc)
                               (eq (t--pget info :back-end) t--toc-entry-backend)))
                     (org-export-get-tags headline info)))
-         (formatter (or (t--pget info :html-headline-format-function)
-                        #'t-headline-default-format-function)))
+         (formatter (t--pget info :html-headline-format-function)))
     (unless (functionp formatter)
       (t-error "Invalid :html-headline-format-function: %S" formatter))
     (let ((html (funcall formatter todo todo-type priority text tags info)))
@@ -7753,8 +7746,7 @@ value."
                  (org-element-property :HTML_CONTAINER_CLASS headline)))
          (h-cls (t--headline-class
                  (org-element-property :HTML_HEADLINE_CLASS headline)))
-         (formatter (or (t--pget info :html-heading-format-function)
-                        #'t-heading-default-format-function)))
+         (formatter (t--pget info :html-heading-format-function)))
     (unless (functionp formatter)
       (t-error "Invalid :html-heading-format-function: %S" formatter))
     (let ((heading (funcall formatter headline text h id h-cls info)))
@@ -8032,15 +8024,12 @@ otherwise."
 (defun t--build-math-config (info)
   "Return the math setup to insert into <head>.
 
-INFO is the info plist.  Call the function in
-`:html-math-head-function', or
-`org-w3ctr-math-head-default-function' when it is nil.  A custom
-head function may return nil; an invalid function or any other
-non-string result signals `org-w3ctr-error'."
+Call the required `:html-math-head-function' with the INFO plist.
+Return its HTML string or nil.  Signal `org-w3ctr-error' for an
+invalid function or any other result."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (let ((fun (or (t--pget info :html-math-head-function)
-                 #'t-math-head-default-function)))
+  (let ((fun (t--pget info :html-math-head-function)))
     (unless (functionp fun)
       (t-error "Invalid :html-math-head-function: %S" fun))
     (let ((out (funcall fun info)))
@@ -8123,14 +8112,12 @@ loads and caches the bundled HTML fragment.  A nil value returns \"\"."
 (defun t--build-fontify-client-head (info)
   "Return the client-side highlighting setup to insert into <head>.
 
-INFO is the info plist.  Call `:html-fontify-client-head-function', or
-`org-w3ctr-fontify-client-head-default-function' when nil.  A custom
-function may return nil; an invalid function or any other non-string
-signals `org-w3ctr-error'."
+Call the required `:html-fontify-client-head-function' with INFO.
+Return its HTML string or nil.  Signal `org-w3ctr-error' for an
+invalid function or any other result."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (let ((fun (or (t--pget info :html-fontify-client-head-function)
-                 #'t-fontify-client-head-default-function)))
+  (let ((fun (t--pget info :html-fontify-client-head-function)))
     (unless (functionp fun)
       (t-error "Invalid :html-fontify-client-head-function: %S" fun))
     (let ((out (funcall fun info)))
@@ -8463,8 +8450,7 @@ Signal `org-w3ctr-error' for an unknown license."
              (concat " is marked as being in the public domain (" tag ")"))
             (_ (concat " is licensed under " tag)))
           (when (t--pget info :html-use-cc-badges)
-            (let ((fn (or (t--pget info :html-cc-badges-format-function)
-                          #'t-cc-badges-default-format-function)))
+            (let ((fn (t--pget info :html-cc-badges-format-function)))
               (unless (functionp fn)
                 (t-error "Invalid :html-cc-badges-format-function: %S" fn))
               (let ((badges (funcall fn license info)))
@@ -8485,8 +8471,7 @@ and which receives INFO.  Return its result as a string.  Signal
 `org-w3ctr-error' for an invalid formatter or non-string return value."
   (declare (ftype (function (list) string))
            (important-return-value t))
-  (let ((fn (or (t--pget info :html-license-format-function)
-                #'t-license-default-format-function)))
+  (let ((fn (t--pget info :html-license-format-function)))
     (unless (functionp fn)
       (t-error "Invalid :html-license-format-function: %S" fn))
     (let ((out (funcall fn info)))
@@ -8782,8 +8767,7 @@ three slots are restored on the way out, error or not."
                             (or null string)))
            (important-return-value t))
   (when-let* ((hs (org-export-collect-headlines info depth scope)))
-    (let ((fmt (or (t--pget info :html-toc-headline-format-function)
-                   #'t-toc-headline-default-format-function)))
+    (let ((fmt (t--pget info :html-toc-headline-format-function)))
       (unless (functionp fmt)
         (t-error "Invalid :html-toc-headline-format-function: %S" fmt))
       (t--render-toc-entries
@@ -9224,9 +9208,7 @@ the visible title or subtitle increments `:html-math-count' before
            (important-return-value t))
   (let ((body
          (concat
-          ;; A nil `:html-navbar-format-function' suppresses the navbar: the
-          ;; option doubles as the switch, unlike the other format hooks,
-          ;; which fall back to their defaults.
+          ;; The navbar and logo hooks double as switches.  Nil omits them.
           (t--call-template-hook :html-navbar-format-function info)
           ;; Logo, title and preamble in the head block.  When
           ;; `:with-title' is nil, keep an invisible `#title' heading so

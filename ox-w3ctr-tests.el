@@ -3016,9 +3016,8 @@ int a = 1;</code></p>\n</details>")
       (let ((h (head doc '(:html-head "<!-- user -->"))))
         ($s (< (string-search "<!-- user -->" h)
                (string-search "one.js" h))))
-      ;; a nil hook falls back to the default head function
-      (let ((h (head doc (list :html-special-block-head-function nil))))
-        ($l (srcs h) '("src=\"one.js\"" "src=\"two.js\"")))
+      ($e!l (head doc '(:html-special-block-head-function nil))
+            '(org-w3ctr-error "Invalid :html-special-block-head-function: nil"))
       ;; a custom hook returning non-string non-nil signals `org-w3ctr-error'
       ($e!l (head doc (list :html-special-block-head-function
                             (lambda (_specs _info) 42)))
@@ -4520,9 +4519,7 @@ Anything else -- a leaked `wrong-type-argument', say
          (info (list :html-math-custom-format-function renderer)))
     ($l (t--format-latex "$a<b$" 'custom info) "<M>")
     ($l got (list "$a<b$" info)))
-  ;; a custom nil or blank result is kept without incrementing
-  ;; `:html-math-count', an absent option falls back to the default,
-  ;; and any other result type signals
+  ;; A custom nil or blank result does not increment the math count.
   (let ((info (list :html-math-custom-format-function
                     (lambda (_f _i) nil))))
     ($n (t--format-latex "$x$" 'custom info))
@@ -4531,7 +4528,12 @@ Anything else -- a leaked `wrong-type-argument', say
                     (lambda (_f _i) "  "))))
     ($l (t--format-latex "$x$" 'custom info) "  ")
     ($n (t--pget info :html-math-count)))
-  ($l (t--format-latex "$a<b$" 'custom nil) "$a&lt;b$")
+  ($e!l (t--format-latex "$a<b$" 'custom nil)
+        '(org-w3ctr-error "Invalid :html-math-custom-format-function: nil"))
+  ($l (t--format-latex "$a<b$" 'custom
+                       (list :html-math-custom-format-function
+                             #'t-math-custom-default-format-function))
+      "$a&lt;b$")
   (let ((info (list :html-math-custom-format-function
                     (lambda (_f _i) 42))))
     ($e!l (t--format-latex "$x$" 'custom info)
@@ -9177,7 +9179,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--link-path ()
   "Tests for `org-w3ctr--link-path'."
-  (let ((default (list :html-link-org-files-as-html t :html-extension "html")))
+  (let ((default (list :html-link-org-files-as-html t :html-extension "html"
+                       :html-external-link-function #'t-external-link-default-function)))
     ;; A file link without a search option uses the converted path.
     ($l (t--link-path (t-get-element "[[file:other.org]]" 'link) default)
         "other.html")
@@ -9356,7 +9359,9 @@ using `signal' for WINNER when the dispatcher signals an error."
   (let ((link (t-get-element "[[id:xyz]]" 'link)))
     ;; Default resolver rejects a cross-file id: link.
     ($e! (t--link-dispatch link nil
-                           (list :id-alist '(("xyz" . "other.org"))))
+                           (list :id-alist '(("xyz" . "other.org"))
+                                 :html-external-link-function
+                                 #'t-external-link-default-function))
          'org-w3ctr-error)
     ($e!l (t--link-dispatch link "desc"
                             (list :id-alist '(("xyz" . "a#b.org"))
@@ -9666,7 +9671,13 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--todo ()
   "Tests for `org-w3ctr--todo'."
   ($n (t--todo nil nil '(:html-todo-format-function 42)))
-  ($l (t--todo "WAIT" 'todo nil) "<span class=\"todo WAIT\">WAIT</span>")
+  ($l (t--todo "WAIT" 'todo
+               (list :html-todo-format-function #'t-todo-default-format-function))
+      "<span class=\"todo WAIT\">WAIT</span>")
+  ;; A nil option is invalid only when a TODO keyword needs formatting.
+  (let ((t-todo-format-function nil))
+    ($s (string-search "Plain" (org-export-string-as "* Plain" 'w3ctr t)))
+    ($e! (org-export-string-as "* TODO Task" 'w3ctr t) 'org-w3ctr-error))
   (let* (seen
          (info (list :html-todo-format-function
                      (lambda (kwd options)
@@ -9699,7 +9710,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--priority ()
   "Tests for `org-w3ctr--priority'."
   ($n (t--priority nil '(:html-priority-format-function 42)))
-  ($l (t--priority 66 nil)
+  ($l (t--priority 66 (list :html-priority-format-function
+                            #'t-priority-default-format-function))
       "<span class=\"priority\">[B]</span>")
   (let* (seen
          (info (list :html-priority-format-function
@@ -9730,7 +9742,8 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--tags ()
   "Tests for `org-w3ctr--tags'."
   ($n (t--tags nil '(:html-tags-format-function 42)))
-  ($l (t--tags '("a") nil)
+  ($l (t--tags '("a") (list :html-tags-format-function
+                            #'t-tags-default-format-function))
       "<span class=\"tag\"><span class=\"a\">a</span></span>")
   (let* (seen
          (info (list :html-tags-format-function
@@ -9754,7 +9767,11 @@ using `signal' for WINNER when the dispatcher signals an error."
   "Tests for `org-w3ctr-headline-default-format-function'."
   ($l (t-headline-default-format-function nil nil nil "Title" nil nil)
       "Title")
-  ($l (t-headline-default-format-function "TODO" 'todo 65 "Title" '("a") nil)
+  ($l (t-headline-default-format-function
+       "TODO" 'todo 65 "Title" '("a")
+       (list :html-todo-format-function #'t-todo-default-format-function
+             :html-priority-format-function #'t-priority-default-format-function
+             :html-tags-format-function #'t-tags-default-format-function))
       ($c "<span class=\"todo TODO\">TODO</span> "
           "<span class=\"priority\">[A]</span> "
           "Title&#xa0;&#xa0;&#xa0;"
@@ -9789,12 +9806,11 @@ using `signal' for WINNER when the dispatcher signals an error."
      '(("* TODO [#A] text :x:" "nil|nil|nil|text|nil"))
      t (list :with-todo-keywords nil :with-priority nil :with-tags nil
              :html-headline-format-function fmt :with-toc nil)))
-  ;; A nil format function falls back to the default.
+  ;; With no override, Org supplies the configured formatter.
   (t-check-element-values
    #'t--build-bare-headline
    '(("* TODO a" "<span class=\"todo TODO\">TODO</span> a"))
-   t '(:with-todo-keywords t :with-toc nil
-                           :html-headline-format-function nil))
+   t '(:with-todo-keywords t :with-toc nil))
   ;; Invalid formatter or non-string return value signals org-w3ctr-error.
   (let ((hl (t-get-element "* a" 'headline)))
     ($e! (t--build-bare-headline
@@ -10116,40 +10132,42 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--build-normal-headline ()
   "Tests for `org-w3ctr--build-normal-headline'."
-  (cl-letf (((symbol-function 't--headline-secno)
-             (lambda (_h _i) "1. "))
-            ((symbol-function 't--get-headline-hlevel)
-             (lambda (_h _i) 2))
-            ((symbol-function 't--build-base-headline)
-             (lambda (_h _i) "text"))
-            ((symbol-function 't--reference)
-             (lambda (_h _i &optional n) "pid"))
-            ((symbol-function 't--headline-container)
-             (lambda (_h _i) "section"))
-            ((symbol-function 't--headline-self-link)
-             (lambda (_id _info) "<a href=\"#x\"></a>")))
-    ($l (t--build-normal-headline nil nil nil)
-        ($c "<section id=\"pid\">\n"
-            "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
-            "</section>\n"))
-    ($l (t--build-normal-headline nil "<p>hello world</p>\n" nil)
-        ($c "<section id=\"pid\">\n"
-            "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
-            "<p>hello world</p>\n</section>\n"))
-    ;; Heading level is capped at h6.
-    (cl-letf (((symbol-function 't--get-headline-hlevel)
-               (lambda (_h _i) 7)))
-      ($l (t--build-normal-headline nil nil nil)
+  (let ((info (list :html-heading-format-function
+                    #'t-heading-default-format-function)))
+    (cl-letf (((symbol-function 't--headline-secno)
+               (lambda (_h _i) "1. "))
+              ((symbol-function 't--get-headline-hlevel)
+               (lambda (_h _i) 2))
+              ((symbol-function 't--build-base-headline)
+               (lambda (_h _i) "text"))
+              ((symbol-function 't--reference)
+               (lambda (_h _i &optional n) "pid"))
+              ((symbol-function 't--headline-container)
+               (lambda (_h _i) "section"))
+              ((symbol-function 't--headline-self-link)
+               (lambda (_id _info) "<a href=\"#x\"></a>")))
+      ($l (t--build-normal-headline nil nil info)
           ($c "<section id=\"pid\">\n"
-              "<h6 class=\"heading\">1. text<a href=\"#x\"></a></h6>\n"
-              "</section>\n")))
-    ;; Special characters in id are attribute-escaped.
-    (cl-letf (((symbol-function 't--reference)
-               (lambda (_h _i &optional _n) "a\"b")))
-      ($l (t--build-normal-headline nil nil nil)
-          ($c "<section id=\"a&quot;b\">\n"
               "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
-              "</section>\n"))))
+              "</section>\n"))
+      ($l (t--build-normal-headline nil "<p>hello world</p>\n" info)
+          ($c "<section id=\"pid\">\n"
+              "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
+              "<p>hello world</p>\n</section>\n"))
+      ;; Heading level is capped at h6.
+      (cl-letf (((symbol-function 't--get-headline-hlevel)
+                 (lambda (_h _i) 7)))
+        ($l (t--build-normal-headline nil nil info)
+            ($c "<section id=\"pid\">\n"
+                "<h6 class=\"heading\">1. text<a href=\"#x\"></a></h6>\n"
+                "</section>\n")))
+      ;; Special characters in id are attribute-escaped.
+      (cl-letf (((symbol-function 't--reference)
+                 (lambda (_h _i &optional _n) "a\"b")))
+        ($l (t--build-normal-headline nil nil info)
+            ($c "<section id=\"a&quot;b\">\n"
+                "<h2 class=\"heading\">1. text<a href=\"#x\"></a></h2>\n"
+                "</section>\n")))))
   ;; :PROPERTIES:\n:UNNUMBERED:t\n:CUSTOM_ID:1\n:END:\n
   (t-check-element-values
    #'t--build-normal-headline
@@ -10181,8 +10199,7 @@ using `signal' for WINNER when the dispatcher signals an error."
    #'t--build-normal-headline
    `(("* a\n:PROPERTIES:\n:UNNUMBERED: t\n:CUSTOM_ID: 1\n:END:\n"
       "<section id=\"1\">\n<h2 class=\"heading\">a</h2>\n</section>\n"))
-   t '(:with-toc nil :html-self-link-headlines nil
-                 :html-heading-format-function nil))
+   t '(:with-toc nil :html-self-link-headlines nil))
   ;; Invalid CSS class signals org-w3ctr-error.
   ($e! (org-export-string-as
         "* a\n:PROPERTIES:\n:HTML_CONTAINER_CLASS: a\"b\n:END:\n"
@@ -10553,9 +10570,8 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--build-math-config
          '(:with-latex custom :html-math-head-function (lambda (_i) "H")))
         "H")
-    ;; nil :html-math-head-function falls back to the default function
-    ($l (t--build-math-config '(:with-latex mathjax :html-mathjax-config "JX"))
-        "JX")
+    ($e!l (t--build-math-config '(:with-latex mathjax :html-mathjax-config "JX"))
+          '(org-w3ctr-error "Invalid :html-math-head-function: nil"))
     ;; a head function may return nil; a non-string result signals
     ($l (t--build-math-config
          '(:html-math-head-function (lambda (_i) nil))) nil)
@@ -10646,8 +10662,12 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t--build-fontify-client-head ()
   "Tests for `org-w3ctr--build-fontify-client-head'."
+  ($e!l (t--build-fontify-client-head '(:html-fontify-client-config "CFG"))
+        '(org-w3ctr-error "Invalid :html-fontify-client-head-function: nil"))
   ($l (t--build-fontify-client-head
-       '(:html-fontify-client-config "CFG"))
+       (list :html-fontify-client-config "CFG"
+             :html-fontify-client-head-function
+             #'t-fontify-client-head-default-function))
       "CFG")
   ($l (t--build-fontify-client-head
        (list :html-client-fontify-langs '("rust")
@@ -11022,8 +11042,6 @@ using `signal' for WINNER when the dispatcher signals an error."
              (lambda (info) (plist-get info :author))))
     (cl-flet ((test (info)
                 (t-license-default-format-function (copy-sequence info))))
-      ;; No :html-cc-badges-format-function here on purpose: the call
-      ;; site falls back to the default renderer.
       (let ((info (list :html-license nil)))
         ($l (test info) "Not Specified")
         (setq info (plist-put info :html-license 'all-rights-reserved))
@@ -11057,6 +11075,10 @@ using `signal' for WINNER when the dispatcher signals an error."
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
                 "CC BY 4.0</a>"))
         (setq info (plist-put info :html-use-cc-badges t))
+        ($e!l (test info)
+              '(org-w3ctr-error "Invalid :html-cc-badges-format-function: nil"))
+        (setq info (plist-put info :html-cc-badges-format-function
+                              #'t-cc-badges-default-format-function))
         ($l (test info)
             ($c "This work by <span class=\"mathjax_ignore\">test</span> is licensed under "
                 "<a href=\"https://creativecommons.org/licenses/by/4.0/\">"
@@ -11096,24 +11118,22 @@ using `signal' for WINNER when the dispatcher signals an error."
 
 (ert-deftest t-format-public-license ()
   "Tests for `org-w3ctr-format-public-license'."
-  (cl-letf (((symbol-function 't-license-default-format-function)
-             (lambda (_info) "DEFAULT")))
-    ;; The hook from INFO is called with INFO.
-    ($l (t-format-public-license
-         (list :x 1 :html-license-format-function
-               (lambda (info) (format "CUSTOM:%s" (plist-get info :x)))))
-        "CUSTOM:1")
-    ;; Without the option it falls back to the default renderer.
-    ($l (t-format-public-license (list :x 1)) "DEFAULT")
-    ;; Invalid hook or non-string return value signals org-w3ctr-error.
-    ($e! (t-format-public-license '(:html-license-format-function "bad"))
-         'org-w3ctr-error)
-    ($e! (t-format-public-license
-          (list :html-license-format-function (lambda (_info) nil)))
-         'org-w3ctr-error)
-    ($e! (t-format-public-license
-          (list :html-license-format-function (lambda (_info) 42)))
-         'org-w3ctr-error)))
+  ;; The hook from INFO is called with INFO.
+  ($l (t-format-public-license
+       (list :x 1 :html-license-format-function
+             (lambda (info) (format "CUSTOM:%s" (plist-get info :x)))))
+      "CUSTOM:1")
+  ($e!l (t-format-public-license nil)
+        '(org-w3ctr-error "Invalid :html-license-format-function: nil"))
+  ;; Invalid hook or non-string return value signals org-w3ctr-error.
+  ($e! (t-format-public-license '(:html-license-format-function "bad"))
+       'org-w3ctr-error)
+  ($e! (t-format-public-license
+        (list :html-license-format-function (lambda (_info) nil)))
+       'org-w3ctr-error)
+  ($e! (t-format-public-license
+        (list :html-license-format-function (lambda (_info) 42)))
+       'org-w3ctr-error))
 
 ;;;; Preamble and Postamble
 
@@ -11372,26 +11392,24 @@ that changes them fails here instead of corrupting a TOC silently."
   "Tests for `org-w3ctr--build-toc'."
   (cl-letf (((symbol-function 'org-export-collect-headlines)
              (lambda (_i _d &optional _s) '(h1 h2)))
-            ((symbol-function 't-toc-headline-default-format-function)
-             (lambda (h _i) (symbol-name h)))
             ((symbol-function 'org-export-get-relative-level)
              (lambda (h _i) (if (eq h 'h1) 1 2))))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul))
+    ($l (t--build-toc 2 (list :html-toc-element 'ul
+                              :html-toc-headline-format-function
+                              (lambda (h _i) (symbol-name h))))
         ($c "\n<ul class=\"toc\">\n<li>h1\n<ul class=\"toc\">\n<li>h2"
             "</li>\n</ul>\n</li>\n</ul>\n")))
   ;; No headline in range, no table.
   (cl-letf (((symbol-function 'org-export-collect-headlines)
              (lambda (_i _d &optional _s) nil)))
     ($n (t--build-toc 2 (list :html-toc-element 'ul))))
-  ;; The hook formats the entry; without one, the default is used.
+  ;; A formatter is required only when there are entries.
   (cl-letf (((symbol-function 'org-export-collect-headlines)
              (lambda (_i _d &optional _s) '(h1)))
             ((symbol-function 'org-export-get-relative-level)
-             (lambda (_h _i) 1))
-            ((symbol-function 't-toc-headline-default-format-function)
-             (lambda (h _i) (format "DEFAULT %s" h))))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul))
-        "\n<ul class=\"toc\">\n<li>DEFAULT h1</li>\n</ul>\n")
+             (lambda (_h _i) 1)))
+    ($e!l (t--build-toc 2 (list :html-toc-element 'ul))
+          '(org-w3ctr-error "Invalid :html-toc-headline-format-function: nil"))
     ($l (t--build-toc 2 (list :html-toc-element 'ul
                               :html-toc-headline-format-function
                               (lambda (h _i) (format "HOOK %s" h))))
@@ -11401,14 +11419,15 @@ that changes them fails here instead of corrupting a TOC silently."
   (cl-letf (((symbol-function 'org-export-collect-headlines)
              (lambda (_i _d &optional _s) '(h1)))
             ((symbol-function 'org-export-get-relative-level)
-             (lambda (_h _i) 2))
-            ((symbol-function 't-toc-headline-default-format-function)
-             (lambda (h _i) (symbol-name h))))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul))
-        ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
-            "<li>h1</li>\n</ul>\n</li>\n</ul>\n"))
-    ($l (t--build-toc 2 (list :html-toc-element 'ul) 'scope-el)
-        "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n")
+             (lambda (_h _i) 2)))
+    (let ((info (list :html-toc-element 'ul
+                      :html-toc-headline-format-function
+                      (lambda (h _i) (symbol-name h)))))
+      ($l (t--build-toc 2 info)
+          ($c "\n<ul class=\"toc\">\n<li>\n<ul class=\"toc\">\n"
+              "<li>h1</li>\n</ul>\n</li>\n</ul>\n"))
+      ($l (t--build-toc 2 info 'scope-el)
+          "\n<ul class=\"toc\">\n<li>h1</li>\n</ul>\n"))
     ;; Invalid hook or non-string entry result signals org-w3ctr-error.
     ($e! (t--build-toc 2 (list :html-toc-element 'ul
                                :html-toc-headline-format-function "bad"))
@@ -12206,6 +12225,39 @@ Static check; see the comments for what it does not catch."
                      (nreverse acc))))
            (expected (seq-filter (lambda (d) (member d vars)) defs)))
       ($l expected vars))))
+
+(ert-deftest t-check-required-function-options ()
+  "Every option declared as a function must reject nil when used."
+  ;; Exercise all required callbacks in one document.  A new function
+  ;; option needs an active use here, even if its default is rarely used.
+  (let* ((doc ($c "* TODO [#A] Title :tag:\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n"
+                  "[2026-12-12 Sat] \\(x\\) [[file:other.org::#ref][link]]\n\n"
+                  "#+begin_x-card\nCard\n#+end_x-card\n\n"
+                  "#+begin_src emacs-lisp\n(+ 1 2)\n#+end_src\n"))
+         (opts (list :with-toc t :with-priority t :with-tags t
+                     :with-todo-keywords t :with-latex 'custom
+                     :html-fontify-method 'client
+                     :html-special-block-alist '(("x-card" :style "x-card{}"))
+                     :html-license 'cc-by-4.0 :html-use-cc-badges t
+                     :html-include-fixup-js nil :html-head-include-style nil))
+         (t--fontify-last-state nil)
+         (backend (org-export-get-backend 'w3ctr))
+         (required (seq-filter (lambda (entry)
+                                 (eq (get (nth 3 entry) 'custom-type) 'function))
+                               (org-export-backend-options backend))))
+    ($s required)
+    ;; Omission lets Org supply the configured defaults.
+    ($s (stringp (org-export-string-as doc 'w3ctr nil opts)))
+    (dolist (entry required)
+      (let* ((key (car entry))
+             (err ($e! (org-export-string-as doc 'w3ctr nil
+                                             (append (list key nil) opts))
+                       'org-w3ctr-error)))
+        ($s (string-search (if (eq key :html-timestamp-format-function)
+                               "timestamp format function"
+                             (symbol-name key))
+                           (cadr err)))
+        ($s (string-search "nil" (cadr err)))))))
 
 (ert-deftest t-check-defcustom-types ()
   "Every `org-w3ctr-*' user option default matches its `:type' widget."
