@@ -65,7 +65,7 @@
 | `Fontify dispatcher` | ☑ | ☑ | ☑ | Customize 和运行时统一排除布尔值、关键字引擎名。已说明重复引擎和带行号时使用 `client` 的限制。 |
 | `Markup texts` | ☑ | ☑ | ☑ | 核对了六种标记的前后缀、字面百分号及省略包装的行为。 |
 | `Timestamp` | ☑ | ☑ | ☑ | 核对了显示格式与时区转换，穷举了带符号的四位时区偏移。 |
-| `Link` | ☑ | ☑ | ☑ | 图片按 HTTP(S) 路径或本地文件名判断。同步和异步导出统一文件与链接后缀，拒绝覆盖原稿。 |
+| `Link and Images` | ☑ | ☑ | ☑ | 图片按 HTTP(S) 路径或本地文件名判断。同步和异步导出统一文件与链接后缀，拒绝覆盖原稿。 |
 | `Todo` | ☑ | ☑ | ☑ | 核对了状态、关键词类名前缀及格式化回调。 |
 | `Priority` | ☑ | ☑ | ☑ | 确认回调收到的字母优先级为字符码，数字优先级为数值。 |
 | `Tags` | ☑ | ☑ | ☑ | 核对了标签原文、类名处理和仅在正文显示标签的行为。 |
@@ -94,7 +94,7 @@
 | `Files and source positions` | ☑ | ☑ | ☑ | 子树和缩窄导出使用导出缓冲区的绝对行号。文件通过预检查后读取失败时，统一报 `org-w3ctr-error` 并保留文件名和原始错误信息。 |
 | `References` | ☑ | ☑ | ☑ | 注册时拒绝重复 ID，最终输出时统一检查片段歧义并清理 OINFO，覆盖整页和仅正文导出。目标名仅在 ID 注册成功后登记，ASCII 判断关闭大小写折叠。显式 ID 与自动 ID 撞名时保留现有注册顺序规则。 |
 | `Element attributes` | ☑ | ☑ | ☑ | 已核对 13 种元素和场景下的属性输出与前后向链接。显式 ID 覆盖名称，省略 ID 后引用会报错，空的 `#+attr__:` 仍优先于 `#+attr_html:`。 |
-| `Image recognition` | ☐ | ☐ | ☐ | 图片规则已移至 `org-w3ctr-options-filter` 统一校验，移除校验状态缓存。后续过滤器和直接调用者的责任见[设计说明](doc/design-notes.md#validation-and-user-filters)。 |
+| `Image recognition` | ☑ | ☑ | ☑ | 图片规则由 `org-w3ctr-options-filter` [统一校验](doc/design-notes.md#validation-and-user-filters)。正文和 Logo 共用路径判定，自定义协议保留 `figure`。可点击图片沿用导出缓冲区的语法表和链接转换函数，只接受完整解析的链接。 |
 | `Image attributes` | ☐ | ☐ | ☐ | |
 | `Default CSS export.` | ☐ | ☐ | ☐ | |
 | `Navbar` | ☐ | ☐ | ☐ | |

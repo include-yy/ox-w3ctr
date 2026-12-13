@@ -952,7 +952,7 @@ for any timestamps it wants to handle in the usual way."
   :group 'org-export-w3ctr
   :type 'function)
 
-;;;; Link
+;;;; Link and Images
 (defcustom t-link-org-files-as-html t
   "Non-nil means rewrite the final Org extension in file links.
 Replace a final \".org\" extension, ignoring case, with the extension
@@ -2421,6 +2421,11 @@ Parse ELEMENT's attributes and format them via
 
 ;;;; Image recognition
 
+;; See (info "(org)Images")
+;; Options:
+;; - :html-inline-images      (`org-w3ctr-inline-images')
+;; - :html-inline-image-rules (`org-w3ctr-inline-image-rules')
+
 ;; Math collection and paragraph rendering must agree with the link
 ;; transcoder on which paragraphs contain just one image.
 
@@ -2445,10 +2450,38 @@ for the sole top-level link.  Stop at the first disqualifying object."
           (setq found t))
          (t (throw 'invalid nil)))))))
 
+(defun t--image-path-part-p (object)
+  "Return t if OBJECT can be part of a literal image path.
+Org may parse parts of a file name like brand_v2.svg as subscripts.
+Allow text, subscripts and superscripts, including their nested forms."
+  (declare (ftype (function (t) boolean))
+           (important-return-value t))
+  (or (stringp object)
+      (and (org-element-type-p object '(subscript superscript))
+           (seq-every-p #'t--image-path-part-p (org-element-contents object)))))
+
+(defun t--parse-image-link (text)
+  "Parse TEXT as a candidate image link, or return nil for a partial match.
+Use the current buffer's syntax table and `org-link-translation-function'
+so the temporary buffer parses the same path as a direct link."
+  (declare (ftype (function (string) list))
+           (important-return-value t))
+  (let ((table (syntax-table))
+        (translate org-link-translation-function))
+    (with-temp-buffer
+      (set-syntax-table table)
+      (insert text)
+      (goto-char (point-min))
+      (let* ((org-link-translation-function translate)
+             (case-fold-search t)
+             (link (org-element-link-parser)))
+        (and link (= (org-element-property :end link) (point-max)) link)))))
+
 (defun t--expand-image-links (data info)
   "Expand image descriptions in DATA using the inline image rules in INFO.
 
-Replace each matching description with its parsed link.
+Replace each matching description with its parsed link.  Leave other
+markup intact for the usual transcoders.
 Modify DATA in place and return it."
   (declare (ftype (function (t list) t)))
   (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
@@ -2459,13 +2492,11 @@ Modify DATA in place and return it."
       (lambda (outer)
         ;; Parse first so a ::search suffix cannot supply the image extension.
         (when-let* ((desc (org-element-contents outer))
+                    (_ (seq-every-p #'t--image-path-part-p desc))
                     (text (org-element-interpret-data desc))
-                    ((string-match-p link-re text))
-                    (inner (with-temp-buffer
-                             (insert text)
-                             (goto-char (point-min))
-                             (org-element-link-parser)))
-                    ((org-export-inline-image-p inner rules)))
+                    (_ (string-match-p link-re text))
+                    (inner (t--parse-image-link text))
+                    (_ (org-export-inline-image-p inner rules)))
           (org-element-adopt (org-element-set-contents outer) inner)))
       info nil 'link t))
   data)
@@ -9240,11 +9271,9 @@ Signal `org-w3ctr-error' for any other content."
                             objects))
          (link (and (length= nodes 1) (org-element-type-p (car nodes) 'link)
                     (car nodes))))
-    ;; Org parses a clickable image description as text.  Expand only
-    ;; plain text so markup cannot be reinterpreted as an image path.
-    (when-let* ((desc (and link (org-element-contents link)))
-                ((seq-every-p #'stringp desc)))
-      (setq link (copy-tree link))
+    ;; Expand on a copy so a caller can reuse the original Org objects.
+    (when (and link (org-element-contents link))
+      (setq link (org-element-copy link t))
       (t--expand-image-links link info))
     (unless (and link (t-inline-image-p link info))
       (t-error "Invalid HTML_LOGO: expected one image link, got %s"

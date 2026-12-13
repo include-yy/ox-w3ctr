@@ -1874,6 +1874,64 @@ must be classified here so the exclusion list cannot drift silently."
       ($n (t--sole-image-link-p (objs "[[file:a.png]] [[file:b.png]]") img-p))
       ($n (t--sole-image-link-p (objs "[[file:a.txt]]") img-p)))))
 
+(ert-deftest t--parse-image-link ()
+  "Tests for `org-w3ctr--parse-image-link'."
+  ($n (t--parse-image-link "plain text"))
+  ($n (t--parse-image-link "file:a.png extra"))
+  ($n (t--parse-image-link "<file:a.png>tail"))
+  ($l (org-element-property :path (t--parse-image-link "<file:a b.png>"))
+      "a b.png"))
+
+(ert-deftest t--expand-image-links-syntax-table ()
+  "Keep the final character of a URL accepted by the Org syntax table."
+  ;; In a fundamental-mode buffer the parser drops the final middle dot.
+  (let* ((url "https://img.org/a.png?x=val\u00b7")
+         (html (org-export-string-as
+                (format "[[%s]]\n\n[[https://example.org][%s]]" url url) 'w3ctr t))
+         (img "<img src=\"https://img.org/a.png?x=val%C2%B7\" alt=\"\">"))
+    ($s (string-search ($c "<figure>\n" img "\n</figure>") html))
+    ($s (string-search ($c "<a href=\"https://example.org\">" img "</a>") html))))
+
+(ert-deftest t--expand-image-links-translation ()
+  "Apply the buffer-local link translation before testing the image rules."
+  (with-temp-buffer
+    (org-mode)
+    (setq-local org-link-translation-function
+                (lambda (type path)
+                  (when (equal type "file")
+                    (cons type (concat "assets/" path ".png")))))
+    (insert "[[file:icon]]\n\n[[https://example.org][file:icon]]")
+    (let ((html (org-export-as 'w3ctr nil nil t))
+          (img "<img src=\"assets/icon.png\" alt=\"\">"))
+      ($s (string-search ($c "<figure>\n" img "\n</figure>") html))
+      ($s (string-search ($c "<a href=\"https://example.org\">" img "</a>") html)))))
+
+(ert-deftest t--expand-image-links-paths ()
+  "Recognize the same clickable image paths in body text and logos."
+  (pcase-dolist (`(,path ,src)
+                 '(("brand_v2.svg" "brand_v2.svg")
+                   ("brand^2.svg" "brand%5E2.svg")
+                   ("brand_{v_2}.svg" "brand_%7Bv_2%7D.svg")))
+    (let* ((link (format "[[https://example.org][file:%s]]" path))
+           (markup (format "<a href=\"https://example.org\"><img src=\"%s\" alt=\"\"></a>"
+                           src))
+           (html (org-export-string-as
+                  ($c "#+HTML_LOGO: " link "\n\n" link) 'w3ctr nil
+                  '(:html-head-include-style nil :html-include-fixup-js nil))))
+      ($s (string-search ($c "<div class=\"logo\">\n" markup "\n</div>") html))
+      ($s (string-search ($c "<figure>\n" markup "\n</figure>") html)))))
+
+(ert-deftest t--expand-image-links-markup ()
+  "Do not reinterpret markup as an image path, even inside a subscript."
+  (dolist (path '("a\\(x\\).svg" "a@@html:X@@.svg"
+                  "a_{@@html:X@@}.svg" "a_{*bold*}.svg"))
+    (let* ((link (format "[[https://example.org][file:%s]]" path))
+           (html (org-export-string-as link 'w3ctr t)))
+      ($n (string-search "<img " html))
+      ($s (string-search "<p><a href=\"https://example.org\">file:" html))
+      ($e! (org-export-string-as ($c "#+HTML_LOGO: " link "\n\nBody.") 'w3ctr)
+           'org-w3ctr-error))))
+
 (ert-deftest t--link-description-image-p ()
   "Tests for `org-w3ctr--link-description-image-p'."
   (let ((rules '(("file" . "\\.png\\'"))))
@@ -6146,6 +6204,16 @@ Anything else -- a leaked `wrong-type-argument', say
              "<img src=\"img.png\" alt=\"A&amp;B\">\n"
              "<figcaption><b>Title</b></figcaption>\n</figure>")
          html))))
+
+(ert-deftest t-paragraph-figure-custom-protocol ()
+  "A protocol handler controls link contents while the paragraph keeps its figure."
+  (let ((calls 0))
+    (cl-letf (((symbol-function 'org-export-custom-protocol-maybe)
+               (lambda (&rest _) (setq calls (1+ calls)) "Custom")))
+      (let ((html (org-export-string-as "#+caption: Title\n[[file:a.png]]" 'w3ctr t)))
+        ($s (string-search "<figure>\nCustom\n<figcaption>Title</figcaption>\n</figure>"
+                           html))
+        ($l calls 1)))))
 
 ;;;; Fontify token IR
 

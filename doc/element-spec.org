@@ -404,7 +404,9 @@ x^2 + y^2 = r^2
 - Image :: A sole inline image, including a clickable image, produces
   a =figure= with an optional =figcaption=.  Route image attributes
   such as =alt= and =width= to =img= and the other attributes to the
-  figure.  Omit captions on ordinary paragraphs.
+  figure.  A custom protocol can replace the link's output.  The
+  paragraph still uses the parsed link to decide whether to emit a
+  figure and caption.  Omit captions on ordinary paragraphs.
 - Reject :: A standalone image attribute list that supplies =src=.
   The link determines the image URL.
 
@@ -677,9 +679,15 @@ A date without a clock is [2026-12-13 Sun].
   at the end of the URL path, ignoring the host, query and fragment.
   The default file rule checks the full file name, including any
   literal =?= or =#=, after Org separates the search option.
-  An image path used as a link description can become a
-  clickable image.  Default alternative text is empty.  With the switch
-  off, image links are ordinary links.  See [[#el-paragraph][figure placement]].
+  A link description can become a clickable image when Org parses
+  the entire description as a link.  Use the export buffer's syntax
+  table and apply =org-link-translation-function= before matching the
+  image rules.  Treat subscripts and superscripts as literal parts of
+  the path, as in the file name =brand_v2.svg=.  Leave descriptions
+  containing other markup, even inside a subscript or superscript,
+  to normal rendering.
+  Default alternative text is empty.  With the switch off, image links
+  are ordinary links.  See [[#el-paragraph][figure placement]].
 - Reject :: Missing descriptions for local headline or fuzzy
   destinations, an unaddressable resolved element, an invalid
   or missing code label, unsupported cross-file searches and invalid
@@ -777,8 +785,9 @@ A date without a clock is [2026-12-13 Sun].
   regions.  The =ox-html= back-end also accepts string templates.
 - Logo :: The default formatter renders an explicit =#+HTML_LOGO:=
   image even with =html-inline-images:nil=.  Org image links still
-  follow the configured image rules.  A nil logo formatter or a nil
-  return value omits the logo.
+  follow the configured image rules.  A clickable logo uses the same
+  path recognition as a [[#el-link][clickable image]] in the body.  A nil logo
+  formatter or a nil return value omits the logo.
 - Reject :: Invalid values or return types for the selected hooks,
   malformed logo input, invalid navigation settings, unsupported
   licenses and duplicate registered targets.  A disabled region does
