@@ -88,9 +88,9 @@
 | 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
 |---|:---:|:---:|:---:|---|
 | `OINFO oclosure` | ☑ | ☑ | ☑ | 已核对编译开关、写回、嵌套导出、清理和统计。按 130 篇文章的实测结果调整缓存名单，新增 6 个高频键，移除 10 个低复用模板键。[INFO 契约 §5](doc/info-contract.md#5-contract-notes-hand-maintained) 已说明过滤器修改选项的时机和图片规则的写回方式。 |
-| `String helpers` | ☐ | ☐ | ☐ | |
-| `HTML escaping` | ☐ | ☐ | ☐ | |
-| `HTML attributes` | ☐ | ☐ | ☐ | |
+| `String helpers` | ☑ | ☑ | ☑ | 已核对空白处理、匹配数据保护和字符串重复。`org-w3ctr--2str` 转换数字时局部绑定 `float-output-format` 为 nil，已验证编译后的字面量、运行时变量和 HTML 属性值保持相同精度。 |
+| `HTML escaping` | ☑ | ☑ | ☑ | 已核对正文和属性的转义范围。用 HTML 和 XML 解析器对 4,694 组输入做往返验证，正文、单双引号属性和已有实体均能还原原文。 |
+| `HTML attributes` | ☑ | ☑ | ☑ | 先校验原名再转小写。已核对两种语法的优先级、重复键、省略值和转义。保留 Org 的 `#+attr_html:` 解析行为，在 docstring 和 Element Spec 中用 `xml:lang` 说明含冒号或点号的属性名应使用 `#+attr__:`。 |
 | `Files and source positions` | ☐ | ☐ | ☐ | |
 | `References` | ☐ | ☐ | ☐ | |
 | `Element attributes` | ☐ | ☐ | ☐ | |

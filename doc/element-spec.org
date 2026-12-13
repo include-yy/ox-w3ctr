@@ -32,6 +32,11 @@ contracts it describes.
   attribute values and omit nil values.  Reject malformed attribute
   specifications and duplicate names in the structured attribute list.
   A supplied attribute list can replace default styling even when empty.
+  For names containing a colon or dot, use =#+ATTR__:=, for example
+  =#+ATTR__: (xml:lang en)=.  Org's =#+ATTR_HTML:= parser may ignore
+  such a name or include it in the preceding value.  For example,
+  =#+ATTR_HTML: :class note :xml:lang en= sets the class to
+  =note :xml:lang en=.
 - Named ID :: On an attribute-bearing element, an explicit =id= wins.
   An explicit =(id nil)= suppresses the ID.  Otherwise a named element
   uses =#+NAME:=.  Entries that need a target without a name say so.

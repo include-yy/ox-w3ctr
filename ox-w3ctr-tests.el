@@ -919,6 +919,19 @@ losing the outer export's written value."
   ($n (t--2str '(a b)))
   ($n (t--2str [1])))
 
+(ert-deftest t--2str-float-output-format ()
+  "Keep float precision independent of compile-time and run-time settings."
+  (dolist (fmt '(nil "%.2f"))
+    (let* ((float-output-format fmt)
+           (convert (byte-compile
+                     '(lambda (x) (list (t--2str 0.12345) (t--2str x))))))
+      (dolist (float-output-format '(nil "%.2f"))
+        ($l (funcall convert 0.12345) '("0.12345" "0.12345")))))
+  (let ((float-output-format "%.2f"))
+    ($s (string-search "data-ratio=\"0.12345\""
+                       (org-export-string-as
+                        "#+attr__: (data-ratio 0.12345)\nExample." 'w3ctr t)))))
+
 (ert-deftest t--trim ()
   "Tests for `org-w3ctr--trim'."
   ($l (t--trim "") "")
@@ -1032,7 +1045,14 @@ decoding returns the input."
   ($l (t--check-attr-name "aria-label") "aria-label")
   ($l (t--check-attr-name "xml:lang") "xml:lang")
   ($l (t--check-attr-name "_x.1") "_x.1")
-  ($l (t--check-attr-name "ARIA-Label") "aria-label")
+  ;; Even when the case table maps the Kelvin sign to ASCII k, the
+  ;; original name must pass the ASCII check before case conversion.
+  (let ((table (copy-case-table (current-case-table))))
+    (aset table ?\u212a ?k)
+    (with-case-table table
+      (dolist (case-fold-search '(nil t))
+        ($l (t--check-attr-name "ARIA-Label") "aria-label")
+        ($e! (t--check-attr-name "data-\u212a") 'org-w3ctr-error))))
   (dolist (bad '(nil "" "  " 123 "1abc" :id ":foo" "<x>" "a b" "a=b" [x] (a)
                      "-x" "a/b" "a\"b" "a'b" "a\nb" "a\n" "\na"))
     ($e! (t--check-attr-name bad) 'org-w3ctr-error)))

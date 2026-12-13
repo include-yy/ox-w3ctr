@@ -1874,16 +1874,16 @@ Otherwise, return nil."
   (and (stringp s) (string-match-p "[^ \r\t\n]" s) s))
 
 (defsubst t--2str (s)
-  "Return S as a string, or nil if S is not a symbol, number, or string.
-A symbol contributes its `symbol-name' (a keyword keeps its colon); nil
-returns nil."
+  "Return S as a string if it is a non-nil symbol, number or string.
+Use `symbol-name' for symbols and bind `float-output-format' to nil
+when converting numbers.  Return nil for all other values."
   (declare (ftype (function (t) (or null string)))
            (pure t) (important-return-value t))
   (pcase s
     ('nil nil)
     ((pred symbolp) (symbol-name s))
     ((pred stringp) s)
-    ((pred numberp) (number-to-string s))
+    ((pred numberp) (let ((float-output-format nil)) (number-to-string s)))
     (_ nil)))
 
 (defsubst t--trim (s)
@@ -1958,25 +1958,25 @@ The result is safe to use inside an HTML attribute value."
 ;; NAME is a validated lowercase string and VALUE is a string, t (boolean),
 ;; or nil (explicitly omitted).
 
-;; Stricter than the WHATWG HTML5 lexical rule (which permits almost any
-;; non-whitespace character): accept the ASCII XML-Name subset without a
-;; leading colon (`[a-z_][a-z0-9_.:-]*').  This covers standard HTML,
-;; `data-*', `aria-*', and `xml:lang', while catching accidental plist
-;; keywords such as `#+attr__: (:id foo)'.
+;; Use a stricter subset of HTML attribute names.  Allow internal
+;; colons as in `xml:lang', but reject a leading colon to catch
+;; accidental plist keywords such as `#+attr__: (:id foo)'.
 (defun t--check-attr-name (name)
-  "Validate and normalize HTML attribute NAME.
+  "Validate HTML attribute NAME and return it as a lowercase string.
 
-NAME must be a non-nil symbol or string matching a valid HTML
-attribute name.  Return the lowercased name string, or signal
-`org-w3ctr-error'."
+NAME must be a non-nil symbol or a string.  The name must start with
+an ASCII letter or underscore.  Subsequent characters may also be
+ASCII digits, dots, colons or hyphens.  Signal `org-w3ctr-error' for
+an invalid name."
   (declare (ftype (function (t) string))
            (important-return-value t))
-  (let ((str (cond ((stringp name) (downcase name))
-                   ((and name (symbolp name)) (downcase (symbol-name name))))))
+  (let ((str (cond ((stringp name) name)
+                   ((and name (symbolp name)) (symbol-name name))))
+        (case-fold-search nil))
     (unless (and str
-                 (string-match-p "\\`[a-z_][a-z0-9_.:-]*\\'" str))
+                 (string-match-p "\\`[a-zA-Z_][a-zA-Z0-9_.:-]*\\'" str))
       (t-error "Invalid HTML attribute name: %S" name))
-    str))
+    (downcase str)))
 
 (defun t--parse-attr-sexps (forms)
   "Parse S-expression attribute list FORMS into an IR alist.
@@ -2060,13 +2060,13 @@ non-string values, or duplicate attributes."
     (nreverse acc)))
 
 (defun t--parse-element-attrs (element)
-  "Parse HTML attributes from ELEMENT into an IR alist.
+  "Return the HTML attributes of ELEMENT as an alist of (NAME . VALUE).
 
-When ELEMENT has `:attr__' (even empty), parse it as Lisp
-S-expressions via `org-w3ctr--parse-attr-sexps' and ignore
-`:attr_html'.  Otherwise parse `:attr_html' via
-`org-w3ctr--parse-attr-plist'.  Return an alist of (NAME . VALUE)
-pairs, or nil when empty.  Signal `org-w3ctr-error' on invalid input."
+Read `:attr__' as Lisp forms.  Even an empty `:attr__' takes precedence
+over `:attr_html'.  Use `#+attr__: (xml:lang en)' for names containing
+a colon or dot.  In `:attr_html', `org-export-read-attribute' may skip
+such names or include them in the preceding value.  Signal
+`org-w3ctr-error' for malformed entries or duplicate names."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (if-let* ((raw (org-element-property :attr__ element)))
