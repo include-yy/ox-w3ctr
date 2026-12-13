@@ -99,8 +99,14 @@ split by ownership (`org-w3ctr--img-attr-names`): the 13 current WHATWG
 `<img>` attributes go to the `<img>`, while global attributes (`class`,
 `id`, `style`, `data-*`, `aria-*`, etc.) stay on the `<figure>`.
 
-- `:src` is the only rejected attribute (`org-w3ctr-error`): the link
-  itself owns the image URL.
+- The link owns the image URL, so an explicit `:src` always signals
+  `org-w3ctr-error` on a standalone image.
+- An `<img>` with `usemap` or `controls` is interactive. When the back-end
+  wraps that image in an anchor, it rejects the nesting. The inner image
+  records the conflict for the outer link to check after protocol
+  dispatch. A custom handler for either link can therefore supply its
+  own output. An omitted attribute such as `(controls nil)` is harmless.
+  Authors remain responsible for other attribute constraints.
 - Without an explicit `:alt`, `org-w3ctr--format-image` emits `alt=""`
   (the decorative-image marker) for all images rather than leaking a
   file name or URI tail as `ox-html` does; an explicit `:alt` overrides

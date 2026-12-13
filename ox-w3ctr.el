@@ -4725,6 +4725,18 @@ Non-nil PARENTS tracks the enclosing tags for inline HTML validation."
                  tag))))
     (_ (t-error "Unsupported S-expression node: %S" node))))
 
+(defun t--record-link-problem (link problem info &optional snippet)
+  "Record the first PROBLEM in LINK's description in export INFO.
+SNIPPET identifies the offending export snippet, or is nil for a
+clickable image.  Defer the error until the backend emits an anchor,
+since a custom protocol may consume the description without one."
+  (declare (ftype (function (t string list &optional t) null)))
+  (let ((errors (t--pget info :html-link-description-errors)))
+    (unless (assq link errors)
+      (t--pput info :html-link-description-errors
+               (cons (list link snippet problem) errors))))
+  nil)
+
 (defun t--sexp2html (data &optional source info)
   "Recursively convert Lisp S-expression DATA into an HTML string.
 
@@ -4769,12 +4781,7 @@ an improper list, invalid TAG or ATTRS, or any child of a void element."
       (if hint
           (t-error "Invalid %s inside a TOC link.  Use plain text in %s"
                    problem hint)
-        ;; Org transcodes descriptions before dispatching link protocols.
-        ;; A custom exporter may consume the description without an anchor.
-        (let ((errors (t--pget info :html-link-description-errors)))
-          (unless (assq link errors)
-            (t--pput info :html-link-description-errors
-                     (cons (list link source problem) errors))))))
+        (t--record-link-problem link problem info source)))
     (when (and ids info (not copy)) (t--register-sexp-ids ids source info))
     html))
 
@@ -7707,14 +7714,16 @@ link types get their \"TYPE:\" prefix and URL encoding."
           (t--resolve-external-link 'file raw-path path option info))))))
 
 (defun t--check-link-description (link info)
-  "Signal `org-w3ctr-error' for invalid structured content in LINK.
-Use the first offending snippet recorded in export INFO.  Return nil
-when no conflict was recorded."
+  "Signal `org-w3ctr-error' for invalid content in LINK's description.
+Use the first snippet or image conflict recorded in export INFO.
+Return nil when no conflict was recorded."
   (declare (ftype (function (t list) null)))
   (when-let* ((entry (assq link (t--pget info :html-link-description-errors))))
-    (let* ((source (cadr entry))
+    (let* ((snippet (cadr entry))
+           (source (or snippet link))
            (line (t--node-line-number source (org-element-property :begin source))))
-      (t-error "@@d snippet%s: Invalid %s in link description for %S"
+      (t-error "%s%s: Invalid %s in link description for %S"
+               (if snippet "@@d snippet" "Image")
                (if line (format " at line %d" line) "")
                (caddr entry) (org-element-property :raw-link link)))))
 
@@ -7877,13 +7886,19 @@ itself is attribute-escaped for `href'."
   "Return the <img> attributes for LINK in a standalone image paragraph.
 
 Use INFO to determine whether the paragraph is a standalone image.
-For a clickable image, LINK is the inner image link.  Return nil for
-an inline image in ordinary text."
+For a clickable image, LINK is the inner image link.  Record any
+interactive image attributes against the outer link for validation.
+Return nil for an inline image in ordinary text."
   (declare (ftype (function (t list) list))
            (important-return-value t))
   (when-let* ((paragraph (org-element-lineage link '(paragraph)))
-              ((t-standalone-image-p paragraph info)))
-    (car (t--standalone-img-attrs paragraph))))
+              (_ (t-standalone-image-p paragraph info))
+              (attrs (car (t--standalone-img-attrs paragraph))))
+    (when-let* ((outer (org-element-parent link))
+                (_ (org-element-type-p outer 'link))
+                (problem (t--link-element-problem "img" attrs)))
+      (t--record-link-problem outer problem info))
+    attrs))
 
 (defun t-link (link desc info)
   "Transcode a LINK object from Org to HTML.
@@ -7894,8 +7909,8 @@ as absent.  INFO is the info plist.
 Return a custom protocol's result when it handles LINK, an <img> for
 an inline image, or an <a> for an ordinary link.  For an unexported
 radio target, return the description or an empty string.
-Signal `org-w3ctr-error' if a structured snippet in the description
-would place an anchor, interactive content or tabindex inside a link.
+Signal `org-w3ctr-error' if a structured snippet or image would
+place an anchor, interactive content or tabindex inside a link.
 Org handles unresolved internal links according to `:with-broken-links'."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))

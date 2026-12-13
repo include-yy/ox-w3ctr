@@ -160,7 +160,7 @@ Dead options (0 readers): **0**.
 | `:html-headline-id-tables` | — | `org-w3ctr--headline-id-tables` | `org-w3ctr--headline-id-tables` |
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-latex-targets` | — | `org-w3ctr--latex-finalize-body` | `org-w3ctr--latex-document-cache` |
-| `:html-link-description-errors` | yes | `org-w3ctr--check-link-description`, `org-w3ctr--sexp2html` | `org-w3ctr--sexp2html` |
+| `:html-link-description-errors` | yes | `org-w3ctr--check-link-description`, `org-w3ctr--record-link-problem` | `org-w3ctr--record-link-problem` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
 | `:html-reference-cache` | yes | `org-w3ctr--check-id-fragments`, `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |

@@ -10750,6 +10750,51 @@ using `signal' for WINNER when the dispatcher signals an error."
         (let ((org-link-parameters (cdr org-link-parameters)))
           (org-link-make-regexps))))))
 
+(ert-deftest t-link-description-image-attributes ()
+  "Reject interactive images only when the backend wraps them in anchors."
+  (let ((click "[[https://example.org][file:a.png]]"))
+    (pcase-dolist (`(,attrs ,name)
+                   '(("#+attr__: (alt Demo) controls" "controls")
+                     ("#+attr_html: :USEMAP #map" "usemap")
+                     ("#+attr__: (usemap \"\")" "usemap")))
+      (let* ((doc ($c "Intro\n\n" attrs "\n" click))
+             (msg (cadr ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))))
+        (dolist (part (list "<img>" name "https://example.org" "line 4"))
+          ($s (string-search part msg)))
+        ($n (string-search "@@d" msg)))
+      ;; Without an outer link the same attributes pass through.
+      ($s (string-search ($c " " name)
+                         (org-export-string-as ($c attrs "\n[[file:a.png]]") 'w3ctr t))))
+    (let ((html (org-export-string-as
+                 ($c "#+attr__: (controls nil) (usemap nil) ismap\n" click) 'w3ctr t)))
+      ($s (string-search "<a href=\"https://example.org\"><img src=\"a.png\" alt=\"\" ismap></a>"
+                         html)))))
+
+(ert-deftest t-link-description-image-dispatch ()
+  "Respect custom handlers for either link and Org's broken-link policy."
+  (let ((doc "#+attr_html: :usemap #map\n[[https://example.org][file:a.png]]"))
+    (dolist (handled '("https" "file" nil))
+      (let (calls)
+        (cl-letf (((symbol-function 'org-export-custom-protocol-maybe)
+                   (lambda (link desc _backend _info)
+                     (let ((type (org-element-property :type link)))
+                       (push type calls)
+                       (when (equal type handled)
+                         (if desc ($c "<span>" desc "</span>") "Tile"))))))
+          (pcase handled
+            ("https"
+             ($s (string-search "<span><img src=\"a.png\" alt=\"\" usemap=\"#map\"></span>"
+                                (org-export-string-as doc 'w3ctr t))))
+            ("file"
+             ($s (string-search "<a href=\"https://example.org\">Tile</a>"
+                                (org-export-string-as doc 'w3ctr t))))
+            (_ ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error)))
+          ($l calls '("https" "file"))))))
+  ($s (string-search "BROKEN LINK"
+                     (org-export-string-as
+                      "#+attr__: controls\n[[#missing][file:a.png]]"
+                      'w3ctr t '(:with-broken-links mark)))))
+
 (ert-deftest t-link-description-data ()
   "Reject interactive data in ordinary links, including nested markup."
   (dolist (case '(("https://example.org" "")

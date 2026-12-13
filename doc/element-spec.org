@@ -693,7 +693,10 @@ A date without a clock is [2026-12-13 Sun].
   or missing code label, unsupported cross-file searches and invalid
   resolver results.  Reject structured snippets that put another
   anchor, an interactive element or =tabindex= inside an emitted link.
-  Org's broken-link policy still applies before that check.
+  Also reject an =img= with =usemap= or =controls= when the back-end
+  emits both the image and the enclosing anchor.  An attribute omitted
+  with nil does not trigger this check.  Org's broken-link policy
+  still applies before the check.
 
 * Headline and template
 :PROPERTIES:

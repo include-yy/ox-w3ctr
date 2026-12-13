@@ -95,7 +95,7 @@
 | `References` | ☑ | ☑ | ☑ | 注册时拒绝重复 ID，最终输出时统一检查片段歧义并清理 OINFO，覆盖整页和仅正文导出。目标名仅在 ID 注册成功后登记，ASCII 判断关闭大小写折叠。显式 ID 与自动 ID 撞名时保留现有注册顺序规则。 |
 | `Element attributes` | ☑ | ☑ | ☑ | 已核对 13 种元素和场景下的属性输出与前后向链接。显式 ID 覆盖名称，省略 ID 后引用会报错，空的 `#+attr__:` 仍优先于 `#+attr_html:`。 |
 | `Image recognition` | ☑ | ☑ | ☑ | 图片规则由 `org-w3ctr-options-filter` [统一校验](doc/design-notes.md#validation-and-user-filters)。正文和 Logo 共用路径判定，自定义协议保留 `figure`。可点击图片沿用导出缓冲区的语法表和链接转换函数，只接受完整解析的链接。 |
-| `Image attributes` | ☐ | ☐ | ☐ | |
+| `Image attributes` | ☑ | ☑ | ☑ | 已核对属性分配、顺序、默认值和 `src` 拒绝行为。后端同时生成图片和外层链接时拒绝 `usemap` 或 `controls`，保留自定义协议和 Org 失效链接处理。其他属性约束由作者负责。 |
 | `Default CSS export.` | ☐ | ☐ | ☐ | |
 | `Navbar` | ☐ | ☐ | ☐ | |
 | `JSON-RPC` | ☐ | ☐ | ☐ | |
