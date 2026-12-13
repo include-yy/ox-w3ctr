@@ -2099,24 +2099,24 @@ space, or \"\" when nothing is emitted."
 ;;;; Files and source positions
 
 (defun t--load-file (file)
-  "Read the entire contents of FILE into a string.
+  "Read FILE as UTF-8 with standard line-ending conversion.
 
-Signal `org-w3ctr-error' if FILE is not readable or is a directory.
-FILE is decoded as UTF-8 (with standard line-ending conversion)
-regardless of the locale coding system, without adding or trimming
-surrounding content."
+Return the entire contents as a string, including surrounding whitespace.
+Signal `org-w3ctr-error' if FILE is a directory or cannot be read."
   (declare (ftype (function (string) string))
            (important-return-value t))
   (unless (and (file-readable-p file) (not (file-directory-p file)))
     (t-error "Invalid file: %s" file))
   (with-temp-buffer
     (let ((coding-system-for-read 'utf-8))
-      (insert-file-contents file))
-    (buffer-substring-no-properties
-     (point-min) (point-max))))
+      (condition-case err
+          (insert-file-contents file)
+        (file-error
+         (t-error "Cannot read %s: %s" file (error-message-string err)))))
+    (buffer-substring-no-properties (point-min) (point-max))))
 
 (defun t--node-line-number (node pos)
-  "Return the line number of NODE's position POS in the current buffer.
+  "Return the absolute line number of NODE's position POS in this buffer.
 Return nil if NODE belongs to another buffer or POS is not an
 accessible integer position.  Org parses keyword values in a
 separate buffer."
@@ -2125,7 +2125,7 @@ separate buffer."
   (and (integerp pos)
        (eq (org-element-property :buffer node) (current-buffer))
        (<= (point-min) pos (point-max))
-       (line-number-at-pos pos)))
+       (line-number-at-pos pos t)))
 
 ;;;; References
 
@@ -2137,12 +2137,13 @@ separate buffer."
 ;; duplicates across distinct elements.
 
 (defun t--reference-cache (info)
-  "Return the `(BY-DATUM . BY-ID)' reference hash tables for INFO.
-BY-DATUM (an `eq' table, datum -> id) caches each element's assigned
-id for repeat lookups; BY-ID (an `equal' table) maps string ids and
-`(target . NAME)' keys to their owning datum to detect collisions and
-duplicates.  Initialize and store the pair in `:html-reference-cache'
-on first use; return nil when INFO is nil."
+  "Return the (BY-DATUM . BY-ID) reference hash tables for INFO.
+BY-DATUM (an `eq' table) caches each datum's assigned id.
+BY-ID (an `equal' table) maps string ids and (target . NAME) keys
+to their owning datum.  A (fragment . ENCODED) key maps an encoded
+fragment back to its original id when the two strings differ.
+Initialize and store the pair in `:html-reference-cache' on first use.
+Return nil when INFO is nil."
   (declare (ftype (function (list) (or null cons)))
            (important-return-value t))
   (when info
@@ -2151,9 +2152,37 @@ on first use; return nil when INFO is nil."
                  (cons (make-hash-table :test #'eq)
                        (make-hash-table :test #'equal))))))
 
+(defun t--encode-fragment (id)
+  "Encode HTML ID as a URL fragment without the leading hash sign.
+Keep ID itself unchanged in the HTML and the reference registry."
+  (declare (ftype (function (string) string))
+           (important-return-value t))
+  (url-hexify-string id))
+
+(defun t--check-id-fragment (id by-id &optional previous pending)
+  "Check ID against registered URL fragments and IDs in BY-ID.
+Ignore PREVIOUS, the old ID of the same owner during a rename.
+PENDING is an optional table of IDs to be registered together.
+Signal `org-w3ctr-error' if one ID would intercept a link to another.
+Return the encoded fragment if it differs from ID, otherwise nil."
+  (declare (ftype (function (string hash-table &optional (or null string)
+                                    (or null hash-table))
+                            (or null string))))
+  ;; HTML tries the literal fragment first, then percent-decodes it.
+  ;; Compare exact spellings in both directions, regardless of order.
+  (let ((other (gethash (cons 'fragment id) by-id))
+        (fragment (t--encode-fragment id)))
+    (when (and other (not (equal other previous)))
+      (t-error "HTML id %S shadows the URL fragment of %S" id other))
+    (unless (equal id fragment)
+      (when (or (and (not (equal fragment previous)) (gethash fragment by-id))
+                (and pending (gethash fragment pending)))
+        (t-error "HTML id %S shadows the URL fragment of %S" fragment id))
+      fragment)))
+
 (defun t--register-id (datum id info)
   "Record ID as belonging to DATUM in INFO and return ID.
-Signal `org-w3ctr-error' if a different element in INFO already owns ID.
+Signal `org-w3ctr-error' for a duplicate ID or an ambiguous URL fragment.
 When DATUM was previously registered under a different id, remove that
 stale reverse entry so the two maps stay consistent.
 Do nothing and return ID when INFO is nil."
@@ -2164,10 +2193,15 @@ Do nothing and return ID when INFO is nil."
            (owner (gethash id by-id)))
       (cond
        ((not owner)
-        (when-let* ((prev (gethash datum by-datum)))
-          (remhash prev by-id))
-        (puthash id datum by-id)
-        (puthash datum id by-datum))
+        (let* ((prev (gethash datum by-datum))
+               (fragment (t--check-id-fragment id by-id prev)))
+          (when prev
+            (remhash prev by-id)
+            (remhash (cons 'fragment (t--encode-fragment prev)) by-id))
+          (when fragment
+            (puthash (cons 'fragment fragment) id by-id))
+          (puthash id datum by-id)
+          (puthash datum id by-datum)))
        ((not (eq owner datum))
         (t-error "Duplicate HTML id %S" id)))))
   id)
@@ -2223,8 +2257,8 @@ name and use \"\\0\" internally as a separator)."
   "Return a deterministic, unique \"orgXXXXXXXX\" reference string for DATUM.
 DATUM is an element or object.  INFO is the info plist.
 
-References are cached per export in `:html-reference-cache' as a
-`(BY-DATUM . BY-ID)' pair of hash tables.  If the candidate id is
+References are cached per export in `:html-reference-cache' as
+a (BY-DATUM . BY-ID) pair of hash tables.  If the candidate id is
 already owned by another element (explicit or generated), the salt is
 incremented and re-hashed until an unused id is found."
   (declare (ftype (function (t list) string))
@@ -2240,8 +2274,7 @@ incremented and re-hashed until an unused id is found."
             (while (gethash id by-id)
               (setq salt (1+ salt)
                     id (t--hash-reference key salt)))
-            (puthash datum id by-datum)
-            (puthash id datum by-id))
+            (t--register-id datum id info))
           id))))
 
 (defun t--target-reference (datum info)
@@ -2252,22 +2285,22 @@ Generate an ID for any other target.  Signal `org-w3ctr-error' if
 another target in export INFO already owns the same literal name."
   (declare (ftype (function (t list) string))
            (important-return-value t))
-  (let ((name (org-element-property :value datum)))
-    (when-let* ((by-id (cdr (t--reference-cache info)))
-                ((stringp name))
-                (key (cons 'target name)))
-      (let ((owner (gethash key by-id)))
-        (when (and owner (not (eq owner datum)))
-          (let ((line (t--node-line-number
-                       datum (org-element-property :begin datum))))
-            (t-error "Duplicate Org target name %S%s" name
-                     (if line (format " at line %d" line) ""))))
-        (puthash key datum by-id)))
-    (if (and (org-element-type-p datum 'target)
-             (stringp name)
-             (string-match-p "\\`[a-zA-Z][a-zA-Z0-9_-]*\\'" name))
-        (t--register-id datum name info)
-      (t--get-reference datum info))))
+  (let* ((name (org-element-property :value datum))
+         (by-id (cdr (t--reference-cache info)))
+         (key (and by-id (stringp name) (cons 'target name)))
+         (owner (and key (gethash key by-id)))
+         (case-fold-search nil))
+    (when (and owner (not (eq owner datum)))
+      (let ((line (t--node-line-number datum (org-element-property :begin datum))))
+        (t-error "Duplicate Org target name %S%s" name
+                 (if line (format " at line %d" line) ""))))
+    ;; Claim the target name only after the HTML ID has been registered.
+    (prog1 (if (and (org-element-type-p datum 'target)
+                    (stringp name)
+                    (string-match-p "\\`[a-zA-Z][a-zA-Z0-9_-]*\\'" name))
+               (t--register-id datum name info)
+             (t--get-reference datum info))
+      (when key (puthash key datum by-id)))))
 
 (defun t--check-id (id kind)
   "Validate ID as an HTML id string and return it.
@@ -2383,7 +2416,7 @@ for an invalid value or a requested link without a target."
                         (t-error ":self-link t requires a block id%s" where))))
             (format
              "<a class=\"self-link\" href=\"#%s\" aria-label=\"%s\"></a>\n"
-             (url-hexify-string id) (t--encode-plain-text* label))))))))
+             (t--encode-fragment id) (t--encode-plain-text* label))))))))
 
 ;;;; Element attributes
 
@@ -3027,7 +3060,7 @@ separated by `:html-footnote-separator'; wrapping uses
           (key (or (t--footnote-named-label label)
                    (org-export-get-footnote-number footnote-reference info))))
      (t--footnote-wrap
-      (format "<a href=\"#%s\">%s</a>" (url-hexify-string (t--footnote-id key)) key)
+      (format "<a href=\"#%s\">%s</a>" (t--encode-fragment (t--footnote-id key)) key)
       info))))
 
 (defun t--footnote-definition (definition info)
@@ -4474,7 +4507,7 @@ COLLECT-FN returns no elements."
              (format "<li>%s</li>"
                      (if (not label) title
                        (format "<a href=\"#%s\">%s</a>"
-                               (url-hexify-string label) title)))))
+                               (t--encode-fragment label) title)))))
          entries "\n")
         "\n</ul>")))))
 
@@ -4583,11 +4616,16 @@ Check the whole form for conflicts before publishing any of its IDs."
                                (make-hash-table :test #'eq))))
          (paths (or (gethash source sources)
                     (puthash source (make-hash-table :test #'equal) sources)))
-         (by-id (cdr (t--reference-cache info))))
+         (cache (t--reference-cache info))
+         (by-id (cdr cache)))
     (maphash (lambda (id path)
-               (when-let* ((taken (gethash id by-id)))
-                 (unless (eq taken (gethash path paths))
-                   (t-error "Duplicate HTML id %S" id))))
+               (let ((owner (gethash path paths))
+                     (taken (gethash id by-id)))
+                 (when (and taken (not (eq taken owner)))
+                   (t-error "Duplicate HTML id %S" id))
+                 (t--check-id-fragment id by-id
+                                       (and owner (gethash owner (car cache)))
+                                       ids)))
              ids)
     (maphash (lambda (id path)
                (t--register-id (or (gethash path paths)
@@ -7617,7 +7655,7 @@ or a cross-file `id' link."
   (cond
    ((and (eq type 'file) (string-prefix-p "#" option))
     (let ((id (t--check-id (substring option 1) "CUSTOM_ID")))
-      (concat path "#" (url-hexify-string id))))
+      (concat path "#" (t--encode-fragment id))))
    ((eq type 'file)
     (t-error
      (concat "Cross-file link %s::%s requires a `#custom-id' fragment "
@@ -7717,7 +7755,7 @@ when nil) if the target was not exported."
     (if (not destination) (or desc "")
       (t--check-link-description link info)
       (format "<a href=\"#%s\">%s</a>"
-              (url-hexify-string (t--reference destination info))
+              (t--encode-fragment (t--reference destination info))
               (or desc "")))))
 
 (defun t--link-to-headline (destination desc info)
@@ -7731,7 +7769,7 @@ or blank.  INFO is the info plist."
     (unless (t--nw-p desc)
       (t-error "Link to headline #%s requires a description" id))
     (format "<a href=\"#%s\">%s</a>"
-            (url-hexify-string id)
+            (t--encode-fragment id)
             desc)))
 
 (defun t--link-target (destination desc info)
@@ -7752,7 +7790,7 @@ nil or blank, or when DESTINATION emits no id.  INFO is the info plist."
       (t-error "Link to %s #%s requires a description"
                (org-element-type destination) id))
     (format "<a href=\"#%s\">%s</a>"
-            (url-hexify-string id)
+            (t--encode-fragment id)
             desc)))
 
 (defun t--headline-id-tables (info)
@@ -7846,7 +7884,7 @@ source position for errors."
                              (if (string-empty-p where) ""
                                (concat " (block" where ")")))))))
       (format "<a href=\"#%s\" class=\"coderef\">%s</a>"
-              (url-hexify-string id) (or desc label)))))
+              (t--encode-fragment id) (or desc label)))))
 
 (defun t--link-external (path desc)
   "Transcode an external or file link with URL PATH and description DESC.
@@ -8288,7 +8326,7 @@ non-nil, else nil."
     ;; name for screen readers (WCAG 2.4.4/4.1.2).
     (format (concat "<a class=\"self-link\" href=\"#%s\""
                     " aria-label=\"Link to this section\"></a>")
-            (url-hexify-string id))))
+            (t--encode-fragment id))))
 
 (defun t--headline-secno (headline info)
   "Return the section number for HEADLINE as an HTML span.
@@ -9062,7 +9100,7 @@ headlines get no section number."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (format "<a href=\"#%s\">%s</a>"
-          (url-hexify-string (t--reference headline info))
+          (t--encode-fragment (t--reference headline info))
           (concat (and (not (t--low-level-headline-p headline info))
                        (t--toc-headline-secno headline info))
                   (let ((t--toc-link-context (cons info "ALT_TITLE")))

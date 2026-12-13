@@ -91,8 +91,8 @@
 | `String helpers` | ☑ | ☑ | ☑ | 已核对空白处理、匹配数据保护和字符串重复。`org-w3ctr--2str` 转换数字时局部绑定 `float-output-format` 为 nil，已验证编译后的字面量、运行时变量和 HTML 属性值保持相同精度。 |
 | `HTML escaping` | ☑ | ☑ | ☑ | 已核对正文和属性的转义范围。用 HTML 和 XML 解析器对 4,694 组输入做往返验证，正文、单双引号属性和已有实体均能还原原文。 |
 | `HTML attributes` | ☑ | ☑ | ☑ | 先校验原名再转小写。已核对两种语法的优先级、重复键、省略值和转义。保留 Org 的 `#+attr_html:` 解析行为，在 docstring 和 Element Spec 中用 `xml:lang` 说明含冒号或点号的属性名应使用 `#+attr__:`。 |
-| `Files and source positions` | ☐ | ☐ | ☐ | |
-| `References` | ☐ | ☐ | ☐ | |
+| `Files and source positions` | ☑ | ☑ | ☑ | 子树和缩窄导出使用导出缓冲区的绝对行号。文件通过预检查后读取失败时，统一报 `org-w3ctr-error` 并保留文件名和原始错误信息。 |
+| `References` | ☑ | ☑ | ☑ | 已统一片段编码并双向检查冲突。目标名仅在 ID 注册成功后登记，ASCII 判断关闭大小写折叠。显式 ID 与自动 ID 撞名时保留现有注册顺序规则。 |
 | `Element attributes` | ☐ | ☐ | ☐ | |
 | `Image recognition` | ☐ | ☐ | ☐ | |
 | `Image attributes` | ☐ | ☐ | ☐ | |

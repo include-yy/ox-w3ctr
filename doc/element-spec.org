@@ -44,8 +44,12 @@ contracts it describes.
 - Unique IDs :: Reject an empty explicit ID or one containing NUL,
   ASCII whitespace, a quote, an angle bracket or an ampersand.  Two
   different owners cannot claim the same registered HTML ID.  A repeated
-  lookup of the same owner preserves its ID.  Encode fragment identifiers
-  for URLs.  Authors manage IDs in raw HTML.
+  lookup of the same owner preserves its ID.  Keep the literal ID in
+  the HTML and percent-encode it once in URL fragments.  Reject two
+  distinct registered IDs if one equals the encoded form of the other.
+  For example, =x%41= and =x%2541= conflict because a browser follows
+  =#x%2541= to the literal ID =x%2541= before trying =x%41=.  The pair
+  =xA= and =x%41= is valid.  Authors manage IDs in raw HTML.
 - Options :: A leading colon denotes an export property or a block
   parameter.  File switches appear as written on =#+OPTIONS:=.  Before parsing,
   reject values other than t and nil for =html-inline-images:=,

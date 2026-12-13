@@ -1211,6 +1211,17 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
                   `(org-w3ctr-error ,(format "Invalid file: %s" file)))))
       (delete-file file))))
 
+(ert-deftest t--load-file-read-error ()
+  "Report the file and cause when opening it fails after the checks."
+  (let ((file (make-temp-file "ox-w3ctr-read-")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'insert-file-contents)
+                   (lambda (&rest _) (signal 'file-missing '("File vanished")))))
+          (let ((msg (cadr ($e! (t--load-file file) 'org-w3ctr-error))))
+            ($s (string-search file msg))
+            ($s (string-search "File vanished" msg))))
+      (delete-file file))))
+
 (ert-deftest t--node-line-number ()
   "Tests for `org-w3ctr--node-line-number'."
   (with-temp-buffer
@@ -1222,8 +1233,11 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       (dolist (pos (list nil "3" 0 (1+ (point-max))))
         ($n (t--node-line-number node pos)))
       (save-restriction
-        (narrow-to-region 2 (point-max))
-        ($n (t--node-line-number node 1)))
+        (goto-char (point-min))
+        (forward-line 1)
+        (narrow-to-region (point) (point-max))
+        ($n (t--node-line-number node 1))
+        ($l (t--node-line-number node (point-min)) 2))
       (with-temp-buffer
         ($n (t--node-line-number node (point-min)))))))
 
@@ -1258,6 +1272,12 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
           '(org-w3ctr-error "Duplicate HTML id \"shared\""))
     ($s (string-search "<p id=\"shared\">Inner</p>" inner))))
 
+(ert-deftest t--encode-fragment ()
+  "Tests for `org-w3ctr--encode-fragment'."
+  ($l (t--encode-fragment "sec-1._~") "sec-1._~")
+  ($l (t--encode-fragment "x%41") "x%2541")
+  ($l (t--encode-fragment "A:#中") "A%3A%23%E4%B8%AD"))
+
 (ert-deftest t--register-id ()
   "Tests for `org-w3ctr--register-id'."
   (let ((e1 (t-get-element "a" 'paragraph))
@@ -1285,6 +1305,43 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
       ($q (gethash "dup" (cdr cache)) e2))
     ;; Nil INFO is a no-op.
     ($l (t--register-id e2 "dup" nil) "dup")))
+
+(ert-deftest t--register-id-fragment-conflicts ()
+  "A literal ID must not intercept the fragment of a different ID."
+  (pcase-dolist (`(,id ,fragment) '(("x%41" "x%2541") ("a:b" "a%3Ab")
+                                    ("中" "%E4%B8%AD")))
+    (dolist (order (list (list id fragment) (list fragment id)))
+      (let ((info (list :test t)))
+        (t--register-id 'first (car order) info)
+        (t--register-id 'second "old" info)
+        ($e!l (t--register-id 'second (cadr order) info)
+              (list 'org-w3ctr-error
+                    (format "HTML id %S shadows the URL fragment of %S"
+                            fragment id)))
+        ;; A failed rename leaves the original mappings intact.
+        ($e! (t--register-id 'other "old" info) 'org-w3ctr-error)
+        ($l (t--register-id 'first (car order) info) (car order))
+        ;; A successful rename releases both the old ID and its fragment.
+        ($l (t--register-id 'first (cadr order) info) (cadr order))
+        (t--register-id 'first "new" info)
+        ($l (t--register-id 'second (car order) info) (car order))))))
+
+(ert-deftest t--register-id-fragments-in-export ()
+  "Check headline and block IDs in both orders and across nested exports."
+  (let ((head "* H\n:PROPERTIES:\n:CUSTOM_ID: x%2541\n:END:\n")
+        (block "#+name: x%41\n#+begin_note :self-link t\nText\n#+end_note\n"))
+    (dolist (doc (list (concat head block) (concat block head)))
+      ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))
+    ;; Decoding an arbitrary ID would wrongly reject xA alongside x%41.
+    (let* ((org-export-filter-paragraph-functions
+            (list (lambda (html _backend _info)
+                    (let ((org-export-filter-paragraph-functions nil))
+                      (org-export-string-as head 'w3ctr t))
+                    html)))
+           (html (org-export-string-as (concat block "\n<<xA>>\n") 'w3ctr t)))
+      ($s (string-search "id=\"x%41\"" html))
+      ($s (string-search "href=\"#x%2541\"" html))
+      ($s (string-search "id=\"xA\"" html)))))
 
 (ert-deftest t--reference-key ()
   "Tests for `org-w3ctr--reference-key'."
@@ -1438,6 +1495,27 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     (let ((target `(target (:value ,name))))
       ($l (t--target-reference target nil)
           (t--hash-reference (t--reference-key target) 0)))))
+
+(ert-deftest t--target-reference-retry ()
+  "A failed HTML ID claim must leave the Org target name available."
+  (let ((info (list :test t))
+        (first (t-get-element "<<taken>>" 'target))
+        (retry (t-get-element "<<taken>>" 'target)))
+    (t--register-id 'other "taken" info)
+    ($e!l (t--target-reference first info)
+          '(org-w3ctr-error "Duplicate HTML id \"taken\""))
+    (t--register-id 'other "moved" info)
+    ($l (t--target-reference retry info) "taken")
+    ($e! (t--target-reference first info) 'org-w3ctr-error)))
+
+(ert-deftest t--target-reference-ascii ()
+  "Only ASCII target names qualify for literal IDs, even with case folding."
+  (let ((table (copy-case-table (current-case-table)))
+        (target '(target (:value "\u212aey"))))
+    (aset table ?\u212a ?k)
+    (with-case-table table
+      (dolist (case-fold-search '(nil t))
+        ($l (t--target-reference target nil) "orgf30a4b0b")))))
 
 (ert-deftest t--check-id ()
   "Tests for `org-w3ctr--check-id'."
@@ -5295,6 +5373,19 @@ plist, so the cache hits and the oclosure's pid does not flip."
       ($l (t--register-id 'unrelated "free" info) "free")
       (dolist (id '("first" "taken"))
         ($e! (t--register-id 'other id info) 'org-w3ctr-error)))))
+
+(ert-deftest t--sexp2html-fragment-conflicts ()
+  "Reject conflicts inside a form or with earlier IDs before registering it."
+  (dolist (pair '(("a:b" "a%3Ab") ("a%3Ab" "a:b")))
+    (dolist (external '(nil t))
+      (let ((info (list :test t)))
+        (when external (t--register-id 'prior (car pair) info))
+        ($e! (t--sexp2html
+              `(div ((id free)) ,(unless external `(i ((id ,(car pair)))))
+                    (b ((id ,(cadr pair)))))
+              'source info)
+             'org-w3ctr-error)
+        ($l (t--register-id 'retry "free" info) "free")))))
 
 (ert-deftest t--sexp2html-id-copies ()
   "Keep IDs in the body while preserving markup in TOCs and caption lists."
