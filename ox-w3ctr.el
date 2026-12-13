@@ -2670,11 +2670,13 @@ clear the cache.  This forces the exporter to re-read the file."
 
 NAME - the client and connection name.
 CONN - the live `jsonrpc-process-connection', or nil before first use.
+CACHE - a plist of validated results reusable while CONN is live.
 TIMEOUT - the default per-request timeout, in seconds.
 COMMAND - the argv used to (re)start the server.
 METHODS - the method names this client may call; nil disables the check."
   (name :type string)
   (conn :mutable t)
+  (cache :mutable t :type list)
   (timeout :type number)
   (command :type list)
   (methods :type list))
@@ -2693,6 +2695,7 @@ or restart the connection on demand."
            (important-return-value t))
   (oclosure-lambda (t--jrpc (name name)
                             (conn nil)
+                            (cache nil)
                             (timeout (or timeout 10.0))
                             (command command)
                             (methods methods))
@@ -2717,18 +2720,33 @@ child's stderr merged into stdout and corrupt the protocol."
               (make-process
                :name name
                :command command
+               :connection-type 'pipe
                :stderr (or (get-buffer (format "*%s stderr*" name))
                            (t-error "Missing jsonrpc stderr buffer for %s"
                                     name))
                :noquery t :coding 'binary))))
 
-(defun t--jrpc-shutdown (client)
-  "Shut down CLIENT's connection and clear its `conn' slot.
+(defun t--jrpc-live-connection (client)
+  "Return CLIENT's connection if it is running, or nil without starting it."
+  (declare (ftype (function (t) t)) (important-return-value t))
+  (let ((conn (t--jrpc--conn client)))
+    (and conn (jsonrpc-running-p conn) conn)))
 
+(defun t--jrpc-shutdown (client)
+  "Shut down CLIENT's connection and clear its connection cache.
+
+Send EOF to a live helper before waiting for it to exit.
 CLIENT is an `org-w3ctr--jrpc' object.  Return nil."
   (declare (ftype (function (t) null)))
   (let ((conn (t--jrpc--conn client)))
-    (when conn (ignore-errors (jsonrpc-shutdown conn t)))
+    (setf (t--jrpc--cache client) nil)
+    (when conn
+      ;; `jsonrpc-shutdown' expects us to have requested an exit.
+      ;; The helper may close the pipe between the check and the EOF.
+      (ignore-errors
+        (when (jsonrpc-running-p conn)
+          (process-send-eof (jsonrpc--process conn))))
+      (ignore-errors (jsonrpc-shutdown conn t)))
     (setf (t--jrpc--conn client) nil)))
 
 (defun t--jrpc-ensure (client)
@@ -2738,13 +2756,12 @@ CLIENT is an `org-w3ctr--jrpc' object.  A dead or absent connection is
 shut down and rebuilt from CLIENT's `command', and the result is stored
 back in CLIENT's `conn' slot."
   (declare (ftype (function (t) t)))
-  (let ((conn (t--jrpc--conn client)))
-    (if (and conn (jsonrpc-running-p conn))
-        conn
-      (t--jrpc-shutdown client)
-      (setf (t--jrpc--conn client)
-            (t--jrpc-connect (t--jrpc--name client)
-                             (t--jrpc--command client))))))
+  (or (t--jrpc-live-connection client)
+      (progn
+        (t--jrpc-shutdown client)
+        (setf (t--jrpc--conn client)
+              (t--jrpc-connect (t--jrpc--name client)
+                               (t--jrpc--command client))))))
 
 (defun t--jcall (client method params &optional timeout)
   "Call METHOD on CLIENT, restarting its connection if needed.
@@ -2780,30 +2797,37 @@ methods `echo' and `add'; they stay unexposed.")
   "The JSON-RPC client for the jstools Node helper (MathJax and Shiki).")
 
 (defun t--jstools-available-p (&optional package)
-  "Return non-nil when the jstools Node helper can run.
+  "Return t if the jstools helper is available for optional PACKAGE.
 
-If the helper process is already running, return non-nil.  Otherwise
-check that its executable is on the variable `exec-path', its entry
-script is readable, and `node_modules' exists next to the entry script
-\(plus PACKAGE beneath it, when PACKAGE is non-nil)."
+Before startup, check for Node in the variable `exec-path', a readable
+entry script and a local node_modules directory.  Check the directory of
+PACKAGE until a successful request confirms that the current connection
+has loaded it.  A Shiki language list also serves as its load marker."
   (declare (ftype (function (&optional (or null string)) boolean))
            (important-return-value t))
-  (or (when-let* ((conn (t--jrpc--conn t--jstools)))
-        (jsonrpc-running-p conn))
+  (let* ((live (t--jrpc-live-connection t--jstools))
+         (cache (and live (t--jrpc--cache t--jstools))))
+    (if (and live (pcase package
+                    ('nil t)
+                    ("mathjax" (plist-get cache :mathjax))
+                    ("shiki" (plist-get cache :shiki-languages))))
+        t
       (when-let* ((cmd (t--jrpc--command t--jstools))
-                  (_ (executable-find (car cmd)))
                   (script (cadr cmd))
-                  (_ (file-readable-p script))
+                  (_ (or live (and (executable-find (car cmd))
+                                   (file-readable-p script))))
                   (dir (file-name-directory script))
-                  (modules (file-name-concat dir "node_modules"))
-                  (_ (file-directory-p modules)))
-        (or (null package)
-            (file-directory-p (file-name-concat modules package))))))
+                  (modules (file-name-concat dir "node_modules")))
+        (file-directory-p
+         (if package (file-name-concat modules package) modules))))))
 
 (defun t-show-jstools-events ()
-  "Show the JSON-RPC event log for the jstools connection."
+  "Show the latest jstools event log, even after the helper exits.
+Signal a user error if there is no connection to inspect."
   (interactive)
-  (pop-to-buffer (jsonrpc-events-buffer (t--jrpc-ensure t--jstools))))
+  (let ((conn (t--jrpc--conn t--jstools)))
+    (unless conn (user-error "No jstools connection to inspect"))
+    (pop-to-buffer (jsonrpc-events-buffer conn))))
 
 (defun t-launch-jstools ()
   "Start or restart the jstools helper process."
@@ -3880,6 +3904,7 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
                  (seq-every-p #'stringp items)
                  (stringp head))
       (t-error "Invalid MathJax document response: %S" out))
+    (setf (plist-get (t--jrpc--cache t--jstools) :mathjax) t)
     (when info
       (t--pput info :html-math-head head))
     items))
@@ -5280,7 +5305,6 @@ TOKENS is a list of (CLASS . TEXT) pairs."
 ;; - (cache . face-table)      -> (EXTRA FACES TABLE)
 ;; - (cache . slugs)           -> (TABLE . SLUGS)
 ;; - (cache . lang-alist)      -> (ALIST . t); validated `:html-fontify-lang-alist'
-;; - (cache . shiki-languages) -> list of language names from the helper
 
 (defvar t--fontify-last-state nil
   "State most recently returned by `org-w3ctr--fontify-state', or nil.
@@ -5903,9 +5927,8 @@ grammar.  Signal `org-w3ctr-error' for an unknown
 ;; The `shiki' engine asks the jstools Node helper
 ;; (jstools/lib/highlight.js, Shiki with TextMate grammars) for the
 ;; tokens of a block.  The helper answers [TEXT, SLUG] pairs, never
-;; HTML; the slugs come from jstools/lib/slugs.json.  The language list
-;; is fetched once per export and kept in the fontify state, so a
-;; language Shiki does not know is declined without a round trip.
+;; HTML.  The slugs come from jstools/lib/slugs.json.  Cache the language
+;; list on the connection so unknown languages can be declined locally.
 
 ;; Options:
 ;; - :html-fontify-shiki-timeout (`org-w3ctr-fontify-shiki-timeout')
@@ -5916,11 +5939,8 @@ grammar.  Signal `org-w3ctr-error' for an unknown
 It must match UNKNOWN_LANGUAGE in jstools/lib/highlight.js.")
 
 (defun t--shiki-available-p (_info)
-  "Return non-nil when the `shiki' engine can run.
-
-Delegates to `org-w3ctr--jstools-available-p' for \"shiki\".  INFO is
-ignored."
-  (declare (ftype (function (t) boolean))
+  "Return t when Shiki is available to the helper.  INFO is unused."
+  (declare (ftype (function (list) boolean))
            (important-return-value t))
   (t--jstools-available-p "shiki"))
 
@@ -5938,22 +5958,22 @@ wins when present; otherwise LANG itself is the name."
 (defun t--shiki-languages (info)
   "Return the language names the helper accepts, as a list of strings.
 
-The list is asked for once per export (the `highlightLanguages'
-method) and kept in INFO's fontify state.  Signal `org-w3ctr-error'
-unless the reply's `:languages' is a non-empty vector of strings;
-RPC errors propagate."
+Reuse the validated language list across exports on the same live
+connection.  Use INFO's timeout for a fresh query.  Signal
+`org-w3ctr-error' unless the reply contains a non-empty vector of
+language names.  RPC errors propagate."
   (declare (ftype (function (list) list))
            (important-return-value t))
-  (let ((state (t--fontify-state info))
-        (key '(cache . shiki-languages)))
-    (or (gethash key state)
-        (let* ((reply (t--jcall t--jstools 'highlightLanguages nil
-                                (t--pget info :html-fontify-shiki-timeout)))
-               (names (plist-get reply :languages)))
-          (unless (and (vectorp names) (> (length names) 0)
-                       (seq-every-p #'stringp names))
-            (t-error "Malformed highlightLanguages reply: %S" reply))
-          (puthash key (append names nil) state)))))
+  (or (and (t--jrpc-live-connection t--jstools)
+           (plist-get (t--jrpc--cache t--jstools) :shiki-languages))
+      (let* ((reply (t--jcall t--jstools 'highlightLanguages nil
+                              (t--pget info :html-fontify-shiki-timeout)))
+             (names (plist-get reply :languages)))
+        (unless (and (vectorp names) (> (length names) 0)
+                     (seq-every-p #'stringp names))
+          (t-error "Malformed highlightLanguages reply: %S" reply))
+        (setf (plist-get (t--jrpc--cache t--jstools) :shiki-languages)
+              (append names nil)))))
 
 (defun t--shiki-pairs (pairs info)
   "Return the helper's PAIRS as a list of (CLASS . TEXT) tokens.

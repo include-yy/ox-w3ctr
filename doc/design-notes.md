@@ -241,8 +241,9 @@ returns tokens.  The contract:
   terminal palette (`#1f5bff` comes back pure blue), so inline styles use
   `tty-color-standard-values`.  Mode hooks run delayed by default, and
   `font-lock-ensure` still fontifies everything under `delay-mode-hooks`.
-- The `shiki` engine calls `highlightLanguages` once per export and
-  `highlight` per block; the helper answers `[TEXT, SLUG]` pairs.  Slugs
+- The `shiki` engine calls `highlightLanguages` on first use of a connection.
+  Subsequent exports reuse the list while the connection stays live.
+  For each supported block, `highlight` returns `[TEXT, SLUG]` pairs. Slugs
   come from `jstools/lib/slugs.json` through a synthetic Shiki theme whose
   fake colours (`#000001`, ...) decode back to slugs, so Shiki's own scope
   matching picks them.  Error `-32010` means "unknown language", i.e.
@@ -258,8 +259,18 @@ returns tokens.  The contract:
 
 ## JSON-RPC transport (`jsonrpc.el`)
 
-The `jstools` connection is a callable `org-w3ctr--jrpc` oclosure over a
-`jsonrpc-process-connection`; two measured facts to keep:
+The `jstools` client is a callable `org-w3ctr--jrpc` oclosure. Its
+`conn` slot holds a `jsonrpc-process-connection`. The helper loads
+MathJax and Shiki independently on demand. Until an engine succeeds,
+`org-w3ctr--jstools-available-p` checks its package directory without
+starting Node.
+
+The client's `cache` slot belongs to the current connection. A validated
+language list serves as proof that Shiki loaded. A valid math response
+sets a separate MathJax flag. Failures populate neither entry. An idle
+exit makes the cache unusable, and shutdown clears it before any new
+connection starts. Rendered math, macros, numbering and fontification
+counts remain local to each export.
 
 - **No restart.**  `jsonrpc.el` sets the process once in
   `initialize-instance` (buffer, filter, sentinel, coding and stderr are
@@ -267,9 +278,19 @@ The `jstools` connection is a callable `org-w3ctr--jrpc` oclosure over a
   restart, discard the connection and build a fresh one
   (`org-w3ctr--jrpc-ensure` / `org-w3ctr-launch-jstools`).  Never `setf`
   `jsonrpc--process`.
+- **Shutdown and inspection.** Send EOF on the helper's stdin pipe before
+  calling `jsonrpc-shutdown`, which expects an exit request to be underway.
+  Use `jsonrpc--process` to obtain the process for `process-send-eof`.
+  Always let `jsonrpc-shutdown` clean up, even if the pipe has closed.
+  After an idle exit, `org-w3ctr-show-jstools-events` reads the previous
+  connection's log until the next launch replaces it.
 - **`:process` must be a function, and it must pass `:stderr`.**  The
   `:process` initarg is called from `initialize-instance` *after* a
   `*NAME stderr*` buffer is created, so the factory has to hand that buffer
   to `make-process` as `:stderr` (the "bad coupling" jsonrpc.el itself
   flags with a FIXME).  Passing a ready process silently loses stderr
   separation and merges it into stdout, corrupting the stream.
+- **Reserve stdout for framed replies.** The helper sends console
+  diagnostics to stderr. A MathJax loader failure rejects initialization
+  with the original error so Emacs receives the missing component's name
+  in the RPC response and can continue using the connection.

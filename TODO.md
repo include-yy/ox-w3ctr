@@ -25,8 +25,7 @@
 每节对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。
 
 - [x] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
-- [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定、属性分配和默认 CSS 缓存。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
-  - [ ] **`jstools` 分包可用性** `js`。`org-w3ctr--jstools-available-p` 在进程存活时直接返回真，同名 ERT 也锁定了此行为。隔离复现 MathJax 先启动、缺少 Shiki 时 `org-w3ctr--shiki-available-p` 的误报，再交换两者。对照冷启动、运行中和重启后的检测结果与首次 RPC 结果，比较逐次检查 `node_modules/<package>` 和向 helper 查询能力两种方案。若调整契约，同步更新 ERT 和受影响的 Node 测试。
+- [x] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定、属性分配和默认 CSS 缓存。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
 - [ ] **3. Greater elements**。复查脚注收集与重复引用、列表项和表格的内容结构，以及特殊块注册表、处理函数、属性覆盖和资源注入之间的关系。
 - [ ] **4. Lesser elements，TOC requests 至 Paragraph**。检查目录请求、公式编号与引用、服务端方程 ID、目录副本和组装。复查原始 HTML、Lisp 求值和结构化数据的责任边界，以及图片和段落包装。
 - [ ] **5. Lesser elements，Fontify token IR 至 Source Block**。复查 Fontify 引擎切换及报告归属。沿代码引用、示例块、源码块和行内源码检查标签剥离、行号续排及自链接。核对 [jstools](jstools/) 与 [样式表](assets/style.css) 的约定。
@@ -61,7 +60,7 @@
 | `Fontify token IR` | ☑ | ☑ | ☑ | 核对了 face 映射、扩展表优先级和按语言选择引擎的配置。 |
 | `Fontify stylesheet` | ☑ | ☑ | ☑ | 数字改用松绿，已校验六种背景上的对比度及生成的 CSS。 |
 | `Fontify font-lock engine` | ☑ | ☑ | ☑ | 核对了 face 回退、模式钩子和缓冲区复用。 |
-| `Fontify Shiki engine` | ☑ | ☑ | ☑ | 核对了请求超时与失败处理。分包可用性留在第 2 轮。 |
+| `Fontify Shiki engine` | ☑ | ☑ | ☑ | 核对了请求超时与失败处理。分包可用性已在第 2 轮复核。 |
 | `Fontify dispatcher` | ☑ | ☑ | ☑ | Customize 和运行时统一排除布尔值、关键字引擎名。已说明重复引擎和带行号时使用 `client` 的限制。 |
 | `Markup texts` | ☑ | ☑ | ☑ | 核对了六种标记的前后缀、字面百分号及省略包装的行为。 |
 | `Timestamp` | ☑ | ☑ | ☑ | 核对了显示格式与时区转换，穷举了带符号的四位时区偏移。 |
@@ -97,7 +96,7 @@
 | `Image recognition` | ☑ | ☑ | ☑ | 图片规则由 `org-w3ctr-options-filter` [统一校验](doc/design-notes.md#validation-and-user-filters)。正文和 Logo 共用路径判定，自定义协议保留 `figure`。可点击图片沿用导出缓冲区的语法表和链接转换函数，只接受完整解析的链接。 |
 | `Image attributes` | ☑ | ☑ | ☑ | 已核对属性分配、顺序、默认值和 `src` 拒绝行为。后端同时生成图片和外层链接时拒绝 `usemap` 或 `controls`，保留自定义协议和 Org 失效链接处理。其他属性约束由作者负责。 |
 | `Default CSS export.` | ☑ | ☑ | ☑ | 使用外部 CSS 时先校验绝对路径再查缓存，保留内联样式优先级。已在 `org-w3ctr-style-file` 中说明 `</style>` 的限制和 CSS 字符串转义写法。 |
-| `JSON-RPC` | ☐ | ☐ | ☐ | |
+| `JSON-RPC` | ☑ | ☑ | ☑ | 已验证缺包、关闭和重启。按包检查可用性，在同一存活连接上跨文档复用 Shiki 语言表和 MathJax 加载标记。控制台日志写入 stderr，MathJax 加载失败返回原始错误，后续 RPC 仍可用。关闭前发送 EOF，空闲退出后仍可查看上次连接的日志。 |
 
 </details>
 
@@ -249,7 +248,7 @@
 按实测 ROI 排序。2026-10 在 57 篇文档语料库上测得的耗时占比（时间而非内存分配）：`find-file` + `org-mode` 初始化 ~78%、`org-export--annotate-info` 关键字/宏预处理 ~10%、解析树构建 ~4%、后端转码遍历 + transcoder + 语法高亮 ~12%（`ox-w3ctr` 目前已快于 `ox-html`）。
 
 1. **导出入口快路径**：原始读取路径（`insert-file-contents` + `buffer-file-name` + `default-directory` + `org-export-as`，跳过 `org-mode`）在 57 篇文档上输出按字节完全一致（`norm`），且快 4.4 倍（9.3s → 2.1s）。可应用到批处理/语料库入口（`yynt` 的 `yynt--do-export` 已采用此法）；单文档收益约 0.1s。
-2. **Fontify `font-lock` face-slug 记忆化**：源自 0.2.18 审阅（不紧急）；若后续 profiling 指向 font-lock 引擎，可按次导出缓存 `org-w3ctr--font-lock-face-slug`（state 中已有 `(cache . shiki-languages)` 模式可复用）。
+2. **Fontify `font-lock` face-slug 记忆化**：源自 0.2.18 审阅（不紧急）；若后续 profiling 指向 font-lock 引擎，可按次导出缓存 `org-w3ctr--font-lock-face-slug`（state 中已有 `(cache . face-table)` 模式可复用）。
 3. **后端微优化**：仅当 profiling 表明瓶颈转移至上述 ~12% 的后端占比时再重新考虑。
 
 ### 评估多页发布时的共享 SVG 字形文件 `perf` `math`

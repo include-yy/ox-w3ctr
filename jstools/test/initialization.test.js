@@ -8,7 +8,8 @@ import { highlightLanguages, theme } from '../lib/highlight.js'
 // This test file starts with both lazy runtimes uninitialized.
 test('the next document retries MathJax initialization', async (t) => {
     const failure = new Error('temporary startup failure')
-    t.mock.method(MathJax, 'init', () => { throw failure }, { times: 1 })
+    // Exercise the loader failure hook. MathJax's default logs and returns.
+    t.mock.method(MathJax, 'init', ({ loader }) => loader.failed(failure), { times: 1 })
 
     const render = () => renderMathDocument({
         format: 'mathml', entries: [{ tex: 'x', display: false }]

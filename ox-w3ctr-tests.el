@@ -2166,6 +2166,7 @@ must be classified here so the exclusion list cannot drift silently."
     ($s (functionp client))
     ($l (t--jrpc--name client) "test")
     ($n (t--jrpc--conn client))
+    ($n (t--jrpc--cache client))
     ($l (t--jrpc--timeout client) 10.0)
     ($l (t--jrpc--command client) '("true"))
     ($l (t--jrpc--methods client) '(test-method))
@@ -2187,9 +2188,8 @@ must be classified here so the exclusion list cannot drift silently."
   ;; with `make-process' replaced by a pipe process, so no child is
   ;; spawned: the factory must hand jsonrpc's `*NAME stderr*' buffer
   ;; to `make-process' as :stderr, under the exact name the coupling
-  ;; needs.  End-to-end stderr separation on a live server is the RPC
-  ;; transport harness's job (see the ox-w3ctr-verify skill's
-  ;; scripts/stderr-our.el).
+  ;; needs.  The subprocess test in jstools/test/rpc.test.js checks
+  ;; that the helper sends console diagnostics to stderr.
   (let* ((name "ox-w3ctr-test-jrpc")
          (command (list "some-server" "--arg"))
          (args nil)
@@ -2218,6 +2218,7 @@ must be classified here so the exclusion list cannot drift silently."
           ($s (process-live-p proc))
           ;; The factory passes the argv on ...
           ($l (plist-get args :command) command)
+          ($q (plist-get args :connection-type) 'pipe)
           ($q (plist-get args :name) name)
           ($q (plist-get args :noquery) t)
           ($l (plist-get args :coding) 'binary)
@@ -2253,14 +2254,25 @@ must be classified here so the exclusion list cannot drift silently."
 
 (ert-deftest t--jrpc-shutdown ()
   "Tests for `org-w3ctr--jrpc-shutdown'."
-  ;; a live connection is shut down with cleanup, and the slot cleared
-  (let ((client (t--jrpc-make "test" '("true"))) shut)
-    (setf (t--jrpc--conn client) 'conn)
-    (cl-letf (((symbol-function 'jsonrpc-shutdown)
-               (lambda (&rest args) (setq shut args))))
-      ($n (t--jrpc-shutdown client))
-      ($l shut '(conn t))
-      ($n (t--jrpc--conn client))))
+  ;; Even if the pipe closes before EOF, jsonrpc still owns cleanup.
+  (dolist (status '(live closed dead))
+    (let ((client (t--jrpc-make "test" '("true"))) steps)
+      (setf (t--jrpc--conn client) 'conn
+            (t--jrpc--cache client) '(:ready t))
+      (cl-letf (((symbol-function 'jsonrpc-running-p)
+                 (lambda (_) (not (eq status 'dead))))
+                ((symbol-function 'jsonrpc--process) (lambda (_) 'proc))
+                ((symbol-function 'process-send-eof)
+                 (lambda (proc)
+                   (push (list 'eof proc) steps)
+                   (when (eq status 'closed) (error "Broken pipe"))))
+                ((symbol-function 'jsonrpc-shutdown)
+                 (lambda (&rest args) (push args steps))))
+        ($n (t--jrpc-shutdown client))
+        ($l (nreverse steps) (if (eq status 'dead) '((conn t))
+                               '((eof proc) (conn t))))
+        ($n (t--jrpc--cache client))
+        ($n (t--jrpc--conn client)))))
   ;; no connection: nothing is shut down
   (let ((client (t--jrpc-make "test" '("true")))
         (calls 0))
@@ -2268,13 +2280,17 @@ must be classified here so the exclusion list cannot drift silently."
                (lambda (&rest _) (setq calls (1+ calls)))))
       (t--jrpc-shutdown client)
       ($l calls 0)
+      ($n (t--jrpc--cache client))
       ($n (t--jrpc--conn client))))
   ;; a failing shutdown is swallowed and the slot is still cleared
   (let ((client (t--jrpc-make "test" '("true"))))
-    (setf (t--jrpc--conn client) 'conn)
-    (cl-letf (((symbol-function 'jsonrpc-shutdown)
+    (setf (t--jrpc--conn client) 'conn
+          (t--jrpc--cache client) '(:ready t))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) #'ignore)
+              ((symbol-function 'jsonrpc-shutdown)
                (lambda (&rest _) (error "boom"))))
       (t--jrpc-shutdown client)
+      ($n (t--jrpc--cache client))
       ($n (t--jrpc--conn client)))))
 
 (ert-deftest t--jrpc-ensure ()
@@ -2411,64 +2427,65 @@ versa (excluding the test-only `echo' and `add' methods)."
 
 (ert-deftest t--jstools-available-p ()
   "Tests for `org-w3ctr--jstools-available-p'."
-  ;; A live connection short-circuits without checking exec-path or disk;
-  ;; a dead connection falls through to the checks.
-  (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) 'fake-conn))
-            ((symbol-function 't--jrpc--command)
-             (lambda (_) '("node" "/no-such-dir/index.js")))
-            ((symbol-function 'executable-find) (lambda (&rest _) nil)))
-    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) t)))
-      ($q (t--jstools-available-p "shiki") t))
-    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) nil)))
-      ($n (t--jstools-available-p))))
-  ;; Without a live process, executable, script, node_modules, and PACKAGE
-  ;; are each checked independently against the script's directory.
   (let* ((tmp (make-temp-file "ox-w3ctr-jstools" t))
-         (script (file-name-concat tmp "index.js")))
+         (script (file-name-concat tmp "index.js"))
+         (modules (file-name-concat tmp "node_modules"))
+         (mathjax (file-name-concat modules "mathjax"))
+         (shiki (file-name-concat modules "shiki"))
+         (t--jstools (t--jrpc-make "test-available" (list "node" script))))
     (unwind-protect
-        (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) nil))
-                  ((symbol-function 't--jrpc--command)
-                   (lambda (_) (list "node" script)))
-                  ((symbol-function 'executable-find)
-                   (lambda (name &rest _) (and (equal name "node") "node"))))
+        (cl-letf (((symbol-function 'executable-find)
+                   (lambda (name &rest _) (and (equal name "node") "node")))
+                  ((symbol-function 'jsonrpc-running-p)
+                   (lambda (conn) (and (eq conn 'live) '(run)))))
           (write-region "" nil script nil 'silent)
-          ;; Script exists, but node_modules is missing.
           ($n (t--jstools-available-p))
-          (make-directory (file-name-concat tmp "node_modules") t)
+          (make-directory modules)
           ($q (t--jstools-available-p) t)
-          ;; node_modules exists, but PACKAGE is missing.
           ($n (t--jstools-available-p "mathjax"))
-          (make-directory (file-name-concat tmp "node_modules" "mathjax") t)
+          (make-directory mathjax)
           ($q (t--jstools-available-p "mathjax") t)
-          ;; A dead connection falls through to the disk checks and succeeds.
-          (cl-letf (((symbol-function 't--jrpc--conn) (lambda (_) 'dead-conn))
-                    ((symbol-function 'jsonrpc-running-p) (lambda (_) nil)))
+          ;; A live helper needs no executable lookup, but it may have
+          ;; only one of the two engines installed.
+          (setf (t--jrpc--conn t--jstools) 'live)
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (&rest _) (ert-fail "Unnecessary executable lookup"))))
             ($q (t--jstools-available-p) t)
-            ($q (t--jstools-available-p "mathjax") t))
-          ;; Everything on disk is present, but the executable is missing.
-          (cl-letf (((symbol-function 'executable-find) (lambda (&rest _) nil)))
+            ($q (t--jstools-available-p "mathjax") t)
+            ($n (t--jstools-available-p "shiki"))
+            (delete-directory mathjax)
+            (make-directory shiki)
+            ($n (t--jstools-available-p "mathjax"))
+            ($q (t--jstools-available-p "shiki") t))
+          ;; A dead connection needs all startup conditions again.
+          (setf (t--jrpc--conn t--jstools) 'dead)
+          ($q (t--jstools-available-p) t)
+          ($q (t--jstools-available-p "shiki") t)
+          (cl-letf (((symbol-function 'executable-find) #'ignore))
             ($n (t--jstools-available-p))
-            ($n (t--jstools-available-p "mathjax")))
-          ;; Everything else is present, but the entry script is missing.
+            ($n (t--jstools-available-p "shiki")))
           (delete-file script)
           ($n (t--jstools-available-p))
-          ($n (t--jstools-available-p "mathjax")))
+          ($n (t--jstools-available-p "shiki")))
       (delete-directory tmp t))))
 
 (ert-deftest t-show-jstools-events ()
   "Tests for `org-w3ctr-show-jstools-events'."
-  ;; Only the wiring is checked (a smoke test): the command shows the
-  ;; jstools client's events buffer, and an interactive command's
-  ;; return value is incidental.
-  (let ((conn (make-instance 'jsonrpc-connection :name "ox-w3ctr-test-events"))
-        (buf-name "*ox-w3ctr-test-events events*"))
+  (let* ((t--jstools (t--jrpc-make "test-events" nil))
+         (conn (make-instance 'jsonrpc-connection :name "ox-w3ctr-test-events"))
+         (log (jsonrpc-events-buffer conn)))
     (unwind-protect
         (save-window-excursion
-          (cl-letf (((symbol-function 't--jrpc-ensure)
-                     (lambda (client) ($q client t--jstools) conn)))
+          (cl-letf (((symbol-function 't--jrpc-connect)
+                     (lambda (&rest _) (ert-fail "Viewing started a helper")))
+                    ((symbol-function 'jsonrpc-running-p) #'ignore))
+            ($e! (t-show-jstools-events) 'user-error)
+            ;; An idle exit leaves the last connection's log readable.
+            (setf (t--jrpc--conn t--jstools) conn)
             (t-show-jstools-events)
-            ($l (buffer-name (current-buffer)) buf-name)))
-      (when (get-buffer buf-name) (kill-buffer buf-name)))))
+            ($q (current-buffer) log)
+            ($q (t--jrpc--conn t--jstools) conn)))
+      (kill-buffer log))))
 
 (ert-deftest t-launch-jstools ()
   "Tests for `org-w3ctr-launch-jstools'."
@@ -3882,7 +3899,8 @@ int a = 1;</code></p>\n</details>")
 
 (ert-deftest t--render-math-document ()
   "Tests for `org-w3ctr--render-math-document'."
-  (let ((entries [(:tex "x" :display :json-false)]))
+  (let ((t--jstools (t--jrpc-make "test-math" nil))
+        (entries [(:tex "x" :display :json-false)]))
     (cl-letf (((symbol-function 't--jstools-available-p)
                (lambda (_) nil))
               ((symbol-function 't--jcall)
@@ -3918,6 +3936,7 @@ int a = 1;</code></p>\n</details>")
               (list 'org-w3ctr-error
                     (format "Invalid MathJax document response: %S"
                             bad)))))
+    ($n (t--jrpc--cache t--jstools))
     ;; A valid response returns the rendered items and stores :html-math-head.
     (let ((info (list :html-latex-preamble "")))
       (cl-letf (((symbol-function 't--jstools-available-p) (lambda (_) t))
@@ -6356,7 +6375,7 @@ fresh: the code under test may store its state in it."
     ;; stores, stay out of the report.
     (t--fontify-note state 'internal-marker 'x)
     (puthash '(broken . boom) t state)
-    (puthash '(cache . shiki-languages) '("py" "js") state)
+    (puthash '(cache . lang-alist) '(nil . t) state)
     ;; Sections in their fixed order, rows by count then by name.
     ($l (t--fontify-report-text state)
         ($c "Blocks fontified, by engine\n"
@@ -7331,8 +7350,10 @@ Handle the named, hex and rgba() colours used by the shipped backgrounds."
 (ert-deftest t--shiki-languages ()
   "Tests for `org-w3ctr--shiki-languages'."
   (let ((t--fontify-last-state nil)
+        (t--jstools (t--jrpc-make "test-shiki" nil))
         (calls 0))
-    (cl-letf (((symbol-function 't--jcall)
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (c) (eq c 'live)))
+              ((symbol-function 't--jcall)
                (lambda (client method params &optional timeout)
                  (setq calls (1+ calls))
                  ;; The client, the method and INFO's timeout go through.
@@ -7340,15 +7361,15 @@ Handle the named, hex and rgba() colours used by the shipped backgrounds."
                  ($q method 'highlightLanguages)
                  ($n params)
                  ($l timeout 7)
+                 (setf (t--jrpc--conn client) 'live)
                  '(:engine "shiki" :languages ["c" "python"]))))
       (let ((info (t-test-fontify-info :html-fontify-shiki-timeout 7)))
         ($l (t--shiki-languages info) '("c" "python"))
-        ;; Asked once per export.
-        ($l (t--shiki-languages info) '("c" "python"))
+        ;; A fresh INFO reuses the same successful query.
+        ($l (t--shiki-languages (t-test-fontify-info)) '("c" "python"))
         ($l calls 1)
-        (ignore (t--shiki-languages
-                 (t-test-fontify-info :html-fontify-shiki-timeout 7)))
-        ($l calls 2)))
+        ($n (plist-member info :html-fontify-state))))
+    (t--jrpc-shutdown t--jstools)
     ;; The whole reply is reported when `:languages' is not a non-empty
     ;; vector of strings, and neither a malformed reply nor an RPC error
     ;; populates the cache.
@@ -7377,7 +7398,58 @@ Handle the named, hex and rgba() colours used by the shipped backgrounds."
                    (signal 'jsonrpc-error err))))
         ($e!l (t--shiki-languages info) (cons 'jsonrpc-error err))
         ($e!l (t--shiki-languages info) (cons 'jsonrpc-error err))
-        ($l n 2)))))
+        ($l n 2)
+        ($n (t--jrpc--cache t--jstools))))))
+
+(ert-deftest t--shiki-languages-connection ()
+  "Reuse engine information across documents only on the same live helper."
+  (let* ((t--jstools (t--jrpc-make "test-shiki" '("node" "/test/index.js")))
+         (entries [(:tex "x" :display :json-false)])
+         (live 'first)
+         (queries 0) (renders 0))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (c) (eq c live)))
+              ((symbol-function 'jsonrpc-shutdown) #'ignore)
+              ((symbol-function 't--jrpc-connect) (lambda (&rest _) live))
+              ((symbol-function 'jsonrpc-request)
+               (lambda (conn method &rest _)
+                 ($q conn live)
+                 (pcase method
+                   ('highlightLanguages
+                    (setq queries (1+ queries))
+                    (if (eq conn 'first)
+                        '(:languages ["c"])
+                      '(:languages ["python"])))
+                   ('renderMathDocument
+                    (setq renders (1+ renders))
+                    '(:items ["<math/>"] :head "")))))
+              ;; No package is discoverable on disk.  Only successfully
+              ;; loaded engines can bypass this check.
+              ((symbol-function 'file-directory-p) #'ignore))
+      (let ((a (list :test 'a)) (b (list :test 'b)))
+        ($l (t--shiki-languages a) '("c"))
+        ($s (t--shiki-available-p b))
+        ($n (t--jstools-available-p "mathjax"))
+        ($l (t--shiki-languages b) '("c"))
+        ($l queries 1)
+        ;; Each document still needs a distinct render request.
+        (cl-letf (((symbol-function 'file-directory-p) #'always))
+          ($l (t--render-math-document entries 'mathml-by-mathjax a) ["<math/>"]))
+        ($s (t--jstools-available-p "mathjax"))
+        ($l (t--render-math-document entries 'mathml-by-mathjax b) ["<math/>"])
+        ($l renders 2)
+        ($l (t--shiki-languages b) '("c"))
+        ($l queries 1)
+        ;; An idle exit invalidates both entries even before reconnection.
+        (setq live 'second)
+        ($n (t--shiki-available-p a))
+        ($n (t--jstools-available-p "mathjax"))
+        ($l (t--shiki-languages a) '("python"))
+        ($l queries 2)
+        ($n (t--jstools-available-p "mathjax"))
+        (t-launch-jstools)
+        ($n (t--shiki-available-p a))
+        ($l (t--shiki-languages a) '("python"))
+        ($l queries 3)))))
 
 (ert-deftest t--shiki-pairs ()
   "Tests for `org-w3ctr--shiki-pairs'."
@@ -7404,7 +7476,8 @@ Handle the named, hex and rgba() colours used by the shipped backgrounds."
 
 (ert-deftest t--shiki-tokens ()
   "Tests for `org-w3ctr--shiki-tokens'."
-  (let* ((t--fontify-last-state nil)
+  (let* ((t--jstools (t--jrpc-make "test-tokens" nil))
+         (t--fontify-last-state nil)
          (t-fontify-faces (t-test-default-fontify-faces))
          (t-fontify-extra-faces nil)
          (highlights 0)

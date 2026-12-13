@@ -9,7 +9,8 @@
 // `highlight' / `highlightLanguages' (lib/highlight.js).  `echo' and `add' are
 // for manual testing.  Each library is loaded on its first call.
 
-import { stdin, stdout } from 'process'
+import { Console } from 'node:console'
+import { stdin, stdout, stderr } from 'node:process'
 
 import { JSONRPCServer } from 'json-rpc-2.0'
 import { Command } from 'commander'
@@ -17,6 +18,9 @@ import { Command } from 'commander'
 import { frame, createParser } from './lib/rpc.js'
 import { renderMathDocument } from './lib/math.js'
 import { highlight, highlightLanguages } from './lib/highlight.js'
+
+// Reserve stdout for framed replies, including during lazy engine startup.
+globalThis.console = new Console(stderr, stderr)
 
 // ---------------------------------------------------------------------------
 // Command line
@@ -46,9 +50,7 @@ touch()
 // RPC
 // ---------------------------------------------------------------------------
 
-// Errors are already returned to Emacs as JSON-RPC error responses, so silence
-// the default `console.warn`: its stderr output would be mixed into the stdout
-// stream and corrupt the protocol.
+// Request errors already reach Emacs in the JSON-RPC response.
 const server = new JSONRPCServer({ errorListener: () => {} })
 
 server.addMethod('renderMathDocument', renderMathDocument)

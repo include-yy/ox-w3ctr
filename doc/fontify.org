@@ -212,8 +212,9 @@ on its own:
 The Node helper in =jstools/= (also used for MathJax) answers two
 JSON-RPC methods for highlighting:
 
-- =highlightLanguages= returns the language names Shiki accepts; it
-  is asked once per export.
+- =highlightLanguages= returns the language names Shiki accepts.
+  All exports on the same live helper connection reuse this list.
+  After a restart, the first Shiki block requests a fresh list.
 - =highlight= with ={code, lang}= returns ={tokens: [[TEXT, SLUG], ...]}=:
   the code cut into runs, each with a slug or =null=.  It never
   returns HTML; Emacs escapes the text.  Error =-32010= means "unknown

@@ -19,6 +19,9 @@ const mathjax = () => mathjaxPromise ??= (async () => {
     await MathJax.init({
         loader: {
             load: ['input/tex', 'output/svg', 'ui/safe'],
+            // Reject initialization with the original loader error so the
+            // caller can report the missing component and retry later.
+            failed: (err) => { throw err },
             require: (file) => import(
                 isAbsolute(file) ? pathToFileURL(file).href : file),
         },

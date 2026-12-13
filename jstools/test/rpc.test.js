@@ -1,7 +1,28 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 
 import { frame, createParser } from '../lib/rpc.js'
+
+test('console diagnostics stay on stderr and leave stdout ready for RPC', () => {
+    const request = { jsonrpc: '2.0', id: 1, method: 'echo', params: { text: '中' } }
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+        await import('./index.js')
+        console.log('engine diagnostic')
+    `], {
+        cwd: new URL('../', import.meta.url),
+        input: frame(JSON.stringify(request)),
+        encoding: 'utf8',
+        timeout: 10000,
+    })
+    assert.ifError(child.error)
+    assert.equal(child.status, 0, child.stderr)
+    assert.match(child.stderr, /engine diagnostic/)
+    const response = /^Content-Length: (\d+)\r\n\r\n(.*)$/s.exec(child.stdout)
+    assert.ok(response, child.stdout)
+    assert.equal(Number(response[1]), Buffer.byteLength(response[2]))
+    assert.deepEqual(JSON.parse(response[2]), { jsonrpc: '2.0', id: 1, result: '中' })
+})
 
 test('frame counts UTF-8 bytes, not characters', () => {
     assert.equal(frame('{}'), 'Content-Length: 2\r\n\r\n{}')
