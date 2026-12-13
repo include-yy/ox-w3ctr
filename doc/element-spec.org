@@ -45,8 +45,9 @@ contracts it describes.
   ASCII whitespace, a quote, an angle bracket or an ampersand.  Two
   different owners cannot claim the same registered HTML ID.  A repeated
   lookup of the same owner preserves its ID.  Keep the literal ID in
-  the HTML and percent-encode it once in URL fragments.  Reject two
-  distinct registered IDs if one equals the encoded form of the other.
+  the HTML and percent-encode it once in URL fragments.  For full and
+  body-only exports, the final output filter rejects two distinct
+  registered IDs if one equals the encoded form of the other.
   For example, =x%41= and =x%2541= conflict because a browser follows
   =#x%2541= to the literal ID =x%2541= before trying =x%41=.  The pair
   =xA= and =x%41= is valid.  Authors manage IDs in raw HTML.
@@ -55,6 +56,9 @@ contracts it describes.
   reject values other than t and nil for =html-inline-images:=,
   =html-self-link-headlines:=, =html-style:=, =cc-badges:=, =html-preamble:=,
   =html-postamble:= and =fixup-js:=.  This also applies to body-only output.
+  The back-end checks =:html-inline-image-rules= at this stage even when
+  inline images are disabled.  Accept nil for Org's default rules or an
+  alist pairing link type strings with valid regular expressions.
 
 * Greater elements
 :PROPERTIES:
@@ -676,8 +680,8 @@ A date without a clock is [2026-12-13 Sun].
   An image path used as a link description can become a
   clickable image.  Default alternative text is empty.  With the switch
   off, image links are ordinary links.  See [[#el-paragraph][figure placement]].
-- Reject :: Invalid image rules, missing descriptions for local headline
-  or fuzzy destinations, an unaddressable resolved element, an invalid
+- Reject :: Missing descriptions for local headline or fuzzy
+  destinations, an unaddressable resolved element, an invalid
   or missing code label, unsupported cross-file searches and invalid
   resolver results.  Reject structured snippets that put another
   anchor, an interactive element or =tabindex= inside an emitted link.

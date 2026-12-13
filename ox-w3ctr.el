@@ -1003,6 +1003,7 @@ For example, \"a.png?v=1\" matches and \"article?name=a.png\" does not.")
 TYPE is a link type string.  Match REGEXP against the parsed link path,
 ignoring case.  A nil alist uses `org-export-default-inline-image-rule'.
 Set `org-w3ctr-inline-images' to nil to disable inline images.
+The options filter checks all rules even when images are disabled.
 
 By default, HTTP and HTTPS links need an image extension at the end
 of the URL path, before any query or fragment.  For file links, the
@@ -1621,10 +1622,10 @@ Warning: non-nil may break indentation of source code blocks."
 ;; property has a dedicated oclosure that remembers the last INFO object
 ;; (by `eq') and its value, avoiding repeated `plist-get' scans.
 ;;
-;; Clear cached references after option validation and full templates
-;; (`org-w3ctr--oinfo-cleanup'), or earlier via the optional hook
-;; `org-w3ctr-oinfo-cleanup-before-export'.  See `org-w3ctr-oinfo-enabled'
-;; for the build-time switch used to benchmark against the plain path.
+;; Clear caches after option validation, the full template and final
+;; output filtering.  The optional `org-w3ctr-oinfo-cleanup-before-export'
+;; hook releases references left by aborted exports.  See
+;; `org-w3ctr-oinfo-enabled' for the build-time benchmarking switch.
 ;;
 ;; IDEA: An alternative runtime layout is a fixed-size vector (parallel
 ;; pids/vals/cnts vectors or a flat stride-3 vector) addressed by
@@ -1721,7 +1722,7 @@ byte-compiled code."
       ;; Document head and body
       :title
       ;; Internal export state
-      :html-reference-cache :html-inline-image-rules-checked
+      :html-reference-cache
       :html-link-description-errors :html-fontify-state
       :html-special-block-registry-checked :html-table-align-cache
       :html-coderef-cache)
@@ -1786,9 +1787,9 @@ evaluated before any update, so it may safely read PROP from INFO."
 (defun t--oinfo-cleanup ()
   "Clear every OINFO oclosure's cached INFO reference and value.
 
-Called after option validation and at the end of `org-w3ctr-template'
-to release cached plists.  Lookup counters are left unchanged (see
-`org-w3ctr-clear-oinfo-statistics').  Does nothing when the cache is
+Run after option validation, full template rendering and final output
+filtering.  Leave lookup counters unchanged (see
+`org-w3ctr-clear-oinfo-statistics').  Do nothing when the cache is
 disabled."
   (declare (ftype (function () null)))
   (dolist (pair t--oinfo-cache-alist)
@@ -1800,8 +1801,8 @@ disabled."
   "Clear the OINFO caches before an export.
 
 Add this hook to `org-export-before-processing-functions' to release
-cached INFO plists left behind by aborted or body-only exports (where
-`org-w3ctr-template' does not run).  All arguments are ignored."
+cached INFO plists left behind by exports aborted before the final
+output filter runs.  All arguments are ignored."
   (declare (ftype (function (&rest t) null)))
   (t--oinfo-cleanup))
 
@@ -2140,8 +2141,7 @@ separate buffer."
   "Return the (BY-DATUM . BY-ID) reference hash tables for INFO.
 BY-DATUM (an `eq' table) caches each datum's assigned id.
 BY-ID (an `equal' table) maps string ids and (target . NAME) keys
-to their owning datum.  A (fragment . ENCODED) key maps an encoded
-fragment back to its original id when the two strings differ.
+to their owning datum to detect collisions and duplicates.
 Initialize and store the pair in `:html-reference-cache' on first use.
 Return nil when INFO is nil."
   (declare (ftype (function (list) (or null cons)))
@@ -2159,30 +2159,9 @@ Keep ID itself unchanged in the HTML and the reference registry."
            (important-return-value t))
   (url-hexify-string id))
 
-(defun t--check-id-fragment (id by-id &optional previous pending)
-  "Check ID against registered URL fragments and IDs in BY-ID.
-Ignore PREVIOUS, the old ID of the same owner during a rename.
-PENDING is an optional table of IDs to be registered together.
-Signal `org-w3ctr-error' if one ID would intercept a link to another.
-Return the encoded fragment if it differs from ID, otherwise nil."
-  (declare (ftype (function (string hash-table &optional (or null string)
-                                    (or null hash-table))
-                            (or null string))))
-  ;; HTML tries the literal fragment first, then percent-decodes it.
-  ;; Compare exact spellings in both directions, regardless of order.
-  (let ((other (gethash (cons 'fragment id) by-id))
-        (fragment (t--encode-fragment id)))
-    (when (and other (not (equal other previous)))
-      (t-error "HTML id %S shadows the URL fragment of %S" id other))
-    (unless (equal id fragment)
-      (when (or (and (not (equal fragment previous)) (gethash fragment by-id))
-                (and pending (gethash fragment pending)))
-        (t-error "HTML id %S shadows the URL fragment of %S" fragment id))
-      fragment)))
-
 (defun t--register-id (datum id info)
   "Record ID as belonging to DATUM in INFO and return ID.
-Signal `org-w3ctr-error' for a duplicate ID or an ambiguous URL fragment.
+Signal `org-w3ctr-error' if a different element in INFO already owns ID.
 When DATUM was previously registered under a different id, remove that
 stale reverse entry so the two maps stay consistent.
 Do nothing and return ID when INFO is nil."
@@ -2193,15 +2172,10 @@ Do nothing and return ID when INFO is nil."
            (owner (gethash id by-id)))
       (cond
        ((not owner)
-        (let* ((prev (gethash datum by-datum))
-               (fragment (t--check-id-fragment id by-id prev)))
-          (when prev
-            (remhash prev by-id)
-            (remhash (cons 'fragment (t--encode-fragment prev)) by-id))
-          (when fragment
-            (puthash (cons 'fragment fragment) id by-id))
-          (puthash id datum by-id)
-          (puthash datum id by-datum)))
+        (when-let* ((prev (gethash datum by-datum)))
+          (remhash prev by-id))
+        (puthash id datum by-id)
+        (puthash datum id by-datum))
        ((not (eq owner datum))
         (t-error "Duplicate HTML id %S" id)))))
   id)
@@ -2450,31 +2424,6 @@ Parse ELEMENT's attributes and format them via
 ;; Math collection and paragraph rendering must agree with the link
 ;; transcoder on which paragraphs contain just one image.
 
-(defun t--get-inline-image-rules (info)
-  "Return the validated inline image rules in INFO.
-Nil selects Org's default rules.  Each explicit rule must pair a
-link type string with a valid regexp.  Signal `org-w3ctr-error' on
-invalid input.  Remember the checked list for the current export."
-  (declare (ftype (function (list) list))
-           (important-return-value t))
-  (let ((rules (t--pget info :html-inline-image-rules)))
-    (when (and rules
-               (not (eq rules (t--pget info :html-inline-image-rules-checked))))
-      (unless (proper-list-p rules)
-        (t-error "Invalid :html-inline-image-rules (expected a list): %S" rules))
-      (dolist (rule rules)
-        (unless (and (consp rule) (stringp (car rule)) (stringp (cdr rule)))
-          (t-error "Invalid :html-inline-image-rules entry: %S" rule))
-        (condition-case err
-            (ignore (string-match-p (cdr rule) ""))
-          (invalid-regexp
-           (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
-                    rule (error-message-string err)))))
-      ;; Org runs the image filter before installing the parse tree.
-      (when (t--pget info :back-end)
-        (t--pput info :html-inline-image-rules-checked rules)))
-    rules))
-
 ;; The "exactly one link" rule below fixes an upstream Org bug found
 ;; while refactoring `ox-html.el'; see
 ;; https://lists.gnu.org/archive/html/emacs-orgmode/2026-09/msg00073.html
@@ -2504,7 +2453,7 @@ Modify DATA in place and return it."
   (declare (ftype (function (t list) t)))
   (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
                          org-link-plain-re org-link-angle-re))
-        (rules (t--get-inline-image-rules info))
+        (rules (t--pget info :html-inline-image-rules))
         (case-fold-search t))
     (org-element-map data 'link
       (lambda (outer)
@@ -2538,7 +2487,7 @@ description into a link object before calling this function."
 (defun t-inline-image-p (link info)
   "Return non-nil if LINK satisfies the inline image rules.
 
-Use `:html-inline-image-rules' from INFO.  Either LINK has no
+Use the validated `:html-inline-image-rules' from INFO.  Either LINK has no
 description and its path matches a rule for its type, or its
 description consists of a single matching link apart from white space.
 
@@ -2547,7 +2496,7 @@ the description with `org-w3ctr-image-link-filter'.  A bare file name
 such as `img.png' stays plain text."
   (declare (ftype (function (t list) t))
            (important-return-value t))
-  (let ((rules (t--get-inline-image-rules info)))
+  (let ((rules (t--pget info :html-inline-image-rules)))
     (if (not (org-element-contents link))
         (org-export-inline-image-p link rules)
       (t--link-description-image-p link rules))))
@@ -4609,23 +4558,18 @@ PATH.  Use its return value as the ID, omitting it if nil."
   "Register the IDs in IDS for Org node SOURCE in export INFO.
 IDS maps ID strings to non-empty child paths within the form.  Intern
 each path per source so a second render uses the same owner object.
-Check the whole form for conflicts before publishing any of its IDs."
+Check the whole form for duplicate IDs before registering any of them."
   (declare (ftype (function (hash-table t list) t)))
   (let* ((sources (or (t--pget info :html-sexp-id-owners)
                       (t--pput info :html-sexp-id-owners
                                (make-hash-table :test #'eq))))
          (paths (or (gethash source sources)
                     (puthash source (make-hash-table :test #'equal) sources)))
-         (cache (t--reference-cache info))
-         (by-id (cdr cache)))
+         (by-id (cdr (t--reference-cache info))))
     (maphash (lambda (id path)
-               (let ((owner (gethash path paths))
-                     (taken (gethash id by-id)))
-                 (when (and taken (not (eq taken owner)))
-                   (t-error "Duplicate HTML id %S" id))
-                 (t--check-id-fragment id by-id
-                                       (and owner (gethash owner (car cache)))
-                                       ids)))
+               (when-let* ((taken (gethash id by-id)))
+                 (unless (eq taken (gethash path paths))
+                   (t-error "Duplicate HTML id %S" id))))
              ids)
     (maphash (lambda (id path)
                (t--register-id (or (gethash path paths)
@@ -7595,7 +7539,7 @@ as checked by `org-export-inline-image-p'."
            (important-return-value t))
   (and (t--pget info :html-inline-images)
        (org-export-inline-image-p
-        link (t--get-inline-image-rules info))))
+        link (t--pget info :html-inline-image-rules))))
 
 (defun t--format-image (source &optional attrs)
   "Return an <img> element for image URL SOURCE, with IR alist ATTRS.
@@ -9507,6 +9451,23 @@ Signal `org-w3ctr-error' unless VALUE is t or nil."
   (unless (booleanp value)
     (t-error "Invalid #+OPTIONS: %s:%S (expected t or nil)" name value)))
 
+(defun t--check-inline-image-rules (rules)
+  "Validate inline image RULES before parsing the document.
+Nil selects Org's default rules.  Otherwise RULES must be an alist
+of link type strings paired with valid regular expressions.
+Signal `org-w3ctr-error' on invalid input."
+  (declare (ftype (function (t) null)))
+  (unless (proper-list-p rules)
+    (t-error "Invalid :html-inline-image-rules (expected a list): %S" rules))
+  (dolist (rule rules)
+    (unless (and (consp rule) (stringp (car rule)) (stringp (cdr rule)))
+      (t-error "Invalid :html-inline-image-rules entry: %S" rule))
+    (condition-case err
+        (ignore (string-match-p (cdr rule) ""))
+      (invalid-regexp
+       (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
+                rule (error-message-string err))))))
+
 (defun t--copy-navbar-objects (value)
   "Copy the list of parsed navbar objects in VALUE for one export.
 Signal `org-w3ctr-error' for invalid input, including URL/name pairs
@@ -9555,10 +9516,10 @@ alone.  Return nil."
   nil)
 
 (defun t-options-filter (info _backend)
-  "Check document switches and prepare the navigation bar in INFO.
-BACKEND is unused.  Return INFO.  Clear cached reads before
-user filters can change INFO in place.  Signal `org-w3ctr-error' for
-non-boolean values even when the export omits that part of the template."
+  "Check document switches and image rules, then prepare the navbar in INFO.
+BACKEND is unused.  Return INFO.  Signal `org-w3ctr-error' for invalid
+switches or image rules even if the export omits the affected content.
+Clear cached reads before user filters can change INFO in place."
   (declare (ftype (function (list symbol) list)))
   (unwind-protect
       (progn
@@ -9576,6 +9537,7 @@ non-boolean values even when the export omits that part of the template."
                                  (t--pget info :html-include-postamble))
         (t--check-boolean-option "fixup-js"
                                  (t--pget info :html-include-fixup-js))
+        (t--check-inline-image-rules (t--pget info :html-inline-image-rules))
         (t--prepare-navbar info)
         info)
     ;; Org runs backend filters first.  A user's `plist-put' preserves
@@ -9607,22 +9569,41 @@ BACKEND and INFO are unused."
            (pure t) (important-return-value t))
   (string-replace "\u200b" "" text))
 
-(defun t-final-function (contents _backend info)
-  "Indent HTML CONTENTS when `:html-indent' is non-nil, and return it.
-BACKEND is unused.  INFO is the info plist.
+(defun t--check-id-fragments (info)
+  "Check the final set of HTML IDs registered in INFO.
+Signal `org-w3ctr-error' if a literal ID would intercept a URL fragment
+intended for another element."
+  (declare (ftype (function (list) null)))
+  (when-let* ((cache (t--pget info :html-reference-cache)))
+    ;; HTML tries the literal fragment before percent-decoding it.
+    (maphash (lambda (_datum id)
+               (let ((fragment (t--encode-fragment id)))
+                 (when (and (not (equal fragment id))
+                            (gethash fragment (cdr cache)))
+                   (t-error "HTML id %S shadows the URL fragment of %S"
+                            fragment id))))
+             (car cache))))
 
-This is the backend's `:filter-final-output' filter.  Set the major
-mode only when indenting, with delayed hooks as in
-`org-html-final-function'."
+(defun t-final-function (contents _backend info)
+  "Check ID fragments and return HTML CONTENTS, optionally indented.
+BACKEND is unused.  INFO is the export options plist.
+
+This final output filter runs for full and body-only exports.
+Indent when `:html-indent' is non-nil.  Clear the OINFO caches
+even if checking or indentation fails."
   (declare (ftype (function (string t list) string))
            (important-return-value t))
-  (if (not (t--pget info :html-indent))
-      (substring-no-properties contents)
-    (with-temp-buffer
-      (insert contents)
-      (delay-mode-hooks (html-mode))
-      (indent-region (point-min) (point-max))
-      (buffer-substring-no-properties (point-min) (point-max)))))
+  (unwind-protect
+      (progn
+        (t--check-id-fragments info)
+        (if (not (t--pget info :html-indent))
+            (substring-no-properties contents)
+          (with-temp-buffer
+            (insert contents)
+            (delay-mode-hooks (html-mode))
+            (indent-region (point-min) (point-max))
+            (buffer-substring-no-properties (point-min) (point-max)))))
+    (static-when t--oinfo-cache-p (t--oinfo-cleanup))))
 
 ;;; End-user functions
 

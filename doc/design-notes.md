@@ -23,6 +23,29 @@ Four measured facts, learned while building `org-w3ctr-oinfo-enabled`:
   `inline-quote`: inside it is a runtime branch, and the whole machinery
   is expanded into every call site.
 
+## Validation and user filters
+
+Org runs the back-end's filters before user filters at each stage.
+The back-end checks the inputs it receives and can rely on those checks
+in later stages. A user filter, callback or advice that changes a
+validated value must preserve its contract. Code that calls a transcoder
+directly must supply valid INFO.
+
+For example, `org-w3ctr-options-filter` checks the entire inline image
+rule list before parsing, even when inline images are disabled. The
+parse-tree filter, link and paragraph transcoders, and logo formatter
+then use the rules in INFO directly. A later options filter can replace
+the list, and is responsible for validating its replacement. This keeps
+image recognition free of repeated checks and per-export validation state.
+
+ID registration rejects duplicate owners immediately. URL fragment
+ambiguity depends on the final set of IDs. For both full and body-only
+exports, `org-w3ctr-final-function` walks the registered IDs once and
+checks each encoded fragment against the literal IDs. This also covers
+IDs introduced by the template. The check runs before user output
+filters and does not inspect raw HTML. The filter releases cached INFO
+references even if validation or indentation fails.
+
 ## Special block handlers and custom elements (special-block)
 
 The design is explicit over implicit: every custom element or custom

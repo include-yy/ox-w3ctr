@@ -1306,43 +1306,6 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
     ;; Nil INFO is a no-op.
     ($l (t--register-id e2 "dup" nil) "dup")))
 
-(ert-deftest t--register-id-fragment-conflicts ()
-  "A literal ID must not intercept the fragment of a different ID."
-  (pcase-dolist (`(,id ,fragment) '(("x%41" "x%2541") ("a:b" "a%3Ab")
-                                    ("中" "%E4%B8%AD")))
-    (dolist (order (list (list id fragment) (list fragment id)))
-      (let ((info (list :test t)))
-        (t--register-id 'first (car order) info)
-        (t--register-id 'second "old" info)
-        ($e!l (t--register-id 'second (cadr order) info)
-              (list 'org-w3ctr-error
-                    (format "HTML id %S shadows the URL fragment of %S"
-                            fragment id)))
-        ;; A failed rename leaves the original mappings intact.
-        ($e! (t--register-id 'other "old" info) 'org-w3ctr-error)
-        ($l (t--register-id 'first (car order) info) (car order))
-        ;; A successful rename releases both the old ID and its fragment.
-        ($l (t--register-id 'first (cadr order) info) (cadr order))
-        (t--register-id 'first "new" info)
-        ($l (t--register-id 'second (car order) info) (car order))))))
-
-(ert-deftest t--register-id-fragments-in-export ()
-  "Check headline and block IDs in both orders and across nested exports."
-  (let ((head "* H\n:PROPERTIES:\n:CUSTOM_ID: x%2541\n:END:\n")
-        (block "#+name: x%41\n#+begin_note :self-link t\nText\n#+end_note\n"))
-    (dolist (doc (list (concat head block) (concat block head)))
-      ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))
-    ;; Decoding an arbitrary ID would wrongly reject xA alongside x%41.
-    (let* ((org-export-filter-paragraph-functions
-            (list (lambda (html _backend _info)
-                    (let ((org-export-filter-paragraph-functions nil))
-                      (org-export-string-as head 'w3ctr t))
-                    html)))
-           (html (org-export-string-as (concat block "\n<<xA>>\n") 'w3ctr t)))
-      ($s (string-search "id=\"x%41\"" html))
-      ($s (string-search "href=\"#x%2541\"" html))
-      ($s (string-search "id=\"xA\"" html)))))
-
 (ert-deftest t--reference-key ()
   "Tests for `org-w3ctr--reference-key'."
   ;; Headline key includes the ancestor headline chain.
@@ -1892,37 +1855,6 @@ must be classified here so the exclusion list cannot drift silently."
          (out (org-export-string-as "[[file:a.custom]]" 'w3ctr t
                                     '(:html-inline-image-rules nil))))
     ($s (string-search "<img src=\"a.custom\"" out))))
-
-(ert-deftest t--get-inline-image-rules ()
-  "Tests for `org-w3ctr--get-inline-image-rules'."
-  ($n (t--get-inline-image-rules nil))
-  (let* ((rules '(("file" . "\\.svg\\'") ("https" . ".")))
-         (info (list :html-inline-image-rules rules :back-end 'w3ctr)))
-    ($q (t--get-inline-image-rules info) rules)
-    ($q (t--pget info :html-inline-image-rules-checked) rules)
-    ;; A replacement list must be checked, even if the first rule matches.
-    (t--pput info :html-inline-image-rules '(("file" . ".") ("https" . "[")))
-    ($e! (t--get-inline-image-rules info) 'org-w3ctr-error)
-    ($q (t--pget info :html-inline-image-rules-checked) rules))
-  (dolist (bad '(42 ("file") ((file . ".")) (("file" . 42))
-                    (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
-    (let ((err ($e! (t--get-inline-image-rules
-                     (list :html-inline-image-rules bad)) 'org-w3ctr-error)))
-      ($s (string-search ":html-inline-image-rules" (cadr err))))))
-
-(ert-deftest t--get-inline-image-rules-consumers ()
-  "Validate the configured rules before expanding or rendering an image."
-  (let ((bad '(:html-inline-image-rules (("file" . "[")))))
-    (dolist (input '("[[file:a.png]]" "[[https://example.com][file:a.png]]"))
-      (let ((err ($e! (org-export-string-as input 'w3ctr t bad)
-                      'org-w3ctr-error)))
-        ($s (string-search ":html-inline-image-rules" (cadr err)))
-        ($s (string-search "[" (cadr err)))))
-    (let ((link (t-get-element "[[file:a.png]]" 'link)))
-      ($e! (t-inline-image-p link bad) 'org-w3ctr-error)
-      ($e! (t--link-image-p link (cons :html-inline-images (cons t bad)))
-           'org-w3ctr-error)
-      ($n (t--link-image-p link bad)))))
 
 (ert-deftest t--sole-image-link-p ()
   "Tests for `org-w3ctr--sole-image-link-p'."
@@ -5375,17 +5307,17 @@ plist, so the cache hits and the oclosure's pid does not flip."
         ($e! (t--register-id 'other id info) 'org-w3ctr-error)))))
 
 (ert-deftest t--sexp2html-fragment-conflicts ()
-  "Reject conflicts inside a form or with earlier IDs before registering it."
+  "Defer checking IDs in structured HTML until the final output filter."
   (dolist (pair '(("a:b" "a%3Ab") ("a%3Ab" "a:b")))
     (dolist (external '(nil t))
       (let ((info (list :test t)))
         (when external (t--register-id 'prior (car pair) info))
-        ($e! (t--sexp2html
-              `(div ((id free)) ,(unless external `(i ((id ,(car pair)))))
-                    (b ((id ,(cadr pair)))))
-              'source info)
-             'org-w3ctr-error)
-        ($l (t--register-id 'retry "free" info) "free")))))
+        (let ((html (t--sexp2html
+                     `(div nil ,(unless external `(i ((id ,(car pair)))))
+                           (b ((id ,(cadr pair)))))
+                     'source info)))
+          ($e!l (t-final-function html 'w3ctr info)
+                '(org-w3ctr-error "HTML id \"a%3Ab\" shadows the URL fragment of \"a:b\"")))))))
 
 (ert-deftest t--sexp2html-id-copies ()
   "Keep IDs in the body while preserving markup in TOCs and caption lists."
@@ -12862,6 +12794,15 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error
           "Invalid #+OPTIONS: html-inline-images:\"nil\" (expected t or nil)")))
 
+(ert-deftest t--check-inline-image-rules ()
+  "Tests for `org-w3ctr--check-inline-image-rules'."
+  ($n (t--check-inline-image-rules nil))
+  ($n (t--check-inline-image-rules '(("file" . "\\.svg\\'") ("https" . "."))))
+  (dolist (bad '(42 ("file") ((file . ".")) (("file" . 42))
+                    (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
+    (let ((err ($e! (t--check-inline-image-rules bad) 'org-w3ctr-error)))
+      ($s (string-search ":html-inline-image-rules" (cadr err))))))
+
 (ert-deftest t--prepare-navbar ()
   "Tests for `org-w3ctr--prepare-navbar'."
   (let ((org-export-use-babel nil)
@@ -12907,6 +12848,36 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (org-export-string-as
        "#+OPTIONS: html-style:nil cc-badges:t fixup-js:nil\nText" 'w3ctr t)
       (org-export-string-as "Text" 'w3ctr t)))
+
+(ert-deftest t-options-filter-invalid-image-rules ()
+  "Reject every invalid rule before user filters, even with images disabled."
+  (let ((bad '(("file" . ".") ("https" . "[")))
+        (org-export-filter-options-functions
+         (list (lambda (&rest _) (ert-fail "Invalid rules reached a user filter")))))
+    (dolist (images '(nil t))
+      (dolist (input '("Text." "[[file:a.png]]" "[[https://example.com][file:a.png]]"))
+        (let* ((opts (list :html-inline-images images :html-inline-image-rules bad))
+               (err ($e! (org-export-string-as input 'w3ctr t opts) 'org-w3ctr-error)))
+          ($s (string-search ":html-inline-image-rules" (cadr err)))
+          ($s (string-search "[" (cadr err))))))))
+
+(ert-deftest t-options-filter-replace-image-rules ()
+  "Validate once and honor the rules supplied by a later user filter."
+  (let* ((initial '(("file" . "\\.png\\'")))
+         (replacement '(("file" . "\\.logo\\'")))
+         (check (symbol-function 't--check-inline-image-rules))
+         (org-export-filter-options-functions
+          (list (lambda (info _backend)
+                  (plist-put info :html-inline-image-rules replacement))))
+         checked)
+    (cl-letf (((symbol-function 't--check-inline-image-rules)
+               (lambda (rules) (push rules checked) (funcall check rules))))
+      (let ((html (org-export-string-as
+                   "[[https://example.org][file:a.logo]]\n\n[[file:b.png]]"
+                   'w3ctr t (list :html-inline-images t :html-inline-image-rules initial))))
+        ($l checked (list initial))
+        ($s (string-search "<img src=\"a.logo\"" html))
+        ($s (string-search "<a href=\"b.png\"" html))))))
 
 (ert-deftest t-options-filter-images-and-self-links ()
   "Image and headline switches override Lisp settings independently."
@@ -13030,6 +13001,25 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($s (string-search "g\u200bh</code>" html)))
     ($l (org-export-string-as doc 'w3ctr t opts) default)))
 
+(ert-deftest t--check-id-fragments ()
+  "Tests for `org-w3ctr--check-id-fragments'."
+  (let ((info (list :test t)))
+    ($n (t--check-id-fragments info))
+    ($n (plist-member info :html-reference-cache)))
+  (pcase-dolist (`(,id ,fragment) '(("x%41" "x%2541") ("a:b" "a%3Ab")
+                                    ("中" "%E4%B8%AD")))
+    (dolist (order (list (list id fragment) (list fragment id)))
+      (let ((info (list :test t)))
+        (t--register-id 'first (car order) info)
+        (t--register-id 'second (cadr order) info)
+        ($e!l (t--check-id-fragments info)
+              (list 'org-w3ctr-error
+                    (format "HTML id %S shadows the URL fragment of %S"
+                            fragment id)))
+        ;; Only the final names matter.  A rename resolves the conflict.
+        (t--register-id 'first "new" info)
+        ($n (t--check-id-fragments info))))))
+
 (ert-deftest t-final-function ()
   "Tests for `org-w3ctr-final-function'."
   ;; indent off: CONTENTS comes back unchanged, with text properties stripped.
@@ -13060,6 +13050,39 @@ using `signal' for WINNER when the dispatcher signals an error."
       ($n mode-sets)
       (t-final-function "<p>x</p>" nil '(:html-indent t))
       ($l (length mode-sets) 1))))
+
+(ert-deftest t-final-function-fragments-in-export ()
+  "Check headline and block IDs in both orders and across nested exports."
+  (let ((head "* H\n:PROPERTIES:\n:CUSTOM_ID: x%2541\n:END:\n")
+        (block "#+name: x%41\n#+begin_note :self-link t\nText\n#+end_note\n"))
+    (dolist (doc (list (concat head block) (concat block head)))
+      ($e! (org-export-string-as doc 'w3ctr t) 'org-w3ctr-error))
+    ;; Decoding an arbitrary ID would wrongly reject xA alongside x%41.
+    (let* ((org-export-filter-paragraph-functions
+            (list (lambda (html _backend _info)
+                    (let ((org-export-filter-paragraph-functions nil))
+                      (org-export-string-as head 'w3ctr t))
+                    html)))
+           (html (org-export-string-as (concat block "\n<<xA>>\n") 'w3ctr t)))
+      ($s (string-search "id=\"x%41\"" html))
+      ($s (string-search "href=\"#x%2541\"" html))
+      ($s (string-search "id=\"xA\"" html)))))
+
+(ert-deftest t-final-function-oinfo-cleanup ()
+  "Release cached INFO on success and on a final fragment error."
+  (skip-unless t--oinfo-cache-p)
+  (dolist (body '(nil t))
+    (dolist (conflict '(nil t))
+      (let ((doc (concat "#+name: x%41\nOne\n"
+                         (when conflict "\n#+name: x%2541\nTwo\n"))))
+        (if conflict
+            ($e!l (org-export-string-as doc 'w3ctr body)
+                  '(org-w3ctr-error "HTML id \"x%2541\" shadows the URL fragment of \"x%41\""))
+          ($s (string-search "id=\"x%41\"" (org-export-string-as doc 'w3ctr body))))
+        (dolist (pair t--oinfo-cache-alist)
+          (let ((o (symbol-function (cdr pair))))
+            ($n (t--oinfo--pid o))
+            ($n (t--oinfo--val o))))))))
 
 (ert-deftest t-filter-registration ()
   "The backend registers the options, parse-tree and final-output filters."

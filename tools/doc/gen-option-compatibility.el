@@ -40,7 +40,7 @@
     (:html-timestamp-format-function hook "A required formatter receives TIMESTAMP and INFO and returns a string.")
     (:html-link-org-files-as-html caller "Rewrite the .org extension in file links. No document switch.")
     (:html-inline-images flag "On by default. Nil renders body images as links and suppresses figures. The header logo is independent.")
-    (:html-inline-image-rules checked "Validate each link type and regexp pair before passing the rules to Org. Different default extensions. Nil selects Org's default rule.")
+    (:html-inline-image-rules checked "The options filter checks every link type and regexp pair before parsing, even when images are disabled. Different default extensions. Nil selects Org's default rule.")
     (:html-extension checked "File extension without a leading dot. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links.")
     (:html-external-link-function hook "Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO.")
     (:html-todo-kwd-class-prefix caller "Class prefix for TODO keywords. No document switch.")

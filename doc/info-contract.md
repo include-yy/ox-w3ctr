@@ -50,7 +50,7 @@ Dead options (0 readers): **0**.
 | `:html-timestamp-format-function` | — | — | `org-w3ctr-timestamp-format-function` | — | yes | `org-w3ctr-timestamp` |
 | `:html-link-org-files-as-html` | — | — | `org-w3ctr-link-org-files-as-html` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-inline-images` | — | `html-inline-images` | `org-w3ctr-inline-images` | — | yes | `org-w3ctr--link-image-p`, `org-w3ctr--render-logo-link`, `org-w3ctr-image-link-filter`, `org-w3ctr-options-filter`, `org-w3ctr-standalone-image-p` |
-| `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--get-inline-image-rules` |
+| `:html-inline-image-rules` | — | — | `org-w3ctr-inline-image-rules` | — | yes | `org-w3ctr--expand-image-links`, `org-w3ctr--link-image-p`, `org-w3ctr-inline-image-p`, `org-w3ctr-options-filter` |
 | `:html-extension` | — | — | `org-w3ctr-extension` | — | yes | `org-w3ctr--link-org-files-as-html` |
 | `:html-external-link-function` | — | — | `org-w3ctr-external-link-function` | — | yes | `org-w3ctr--resolve-external-link` |
 | `:html-todo-kwd-class-prefix` | — | — | `org-w3ctr-todo-kwd-class-prefix` | — | yes | `org-w3ctr-todo-default-format-function` |
@@ -140,7 +140,7 @@ Dead options (0 readers): **0**.
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
-| `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--get-inline-image-rules`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
+| `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
 | `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
 | `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-inner-template` | — |
 | `:exported-data` | — | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` |
@@ -149,7 +149,7 @@ Dead options (0 readers): **0**.
 | `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
 | `:translate-alist` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
 
-## 4. `ox-w3ctr` Private Runtime Slots (16 keys)
+## 4. `ox-w3ctr` Private Runtime Slots (15 keys)
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
@@ -158,13 +158,12 @@ Dead options (0 readers): **0**.
 | `:html-fontify-state` | yes | `org-w3ctr--fontify-face-table`, `org-w3ctr--fontify-lang-entry`, `org-w3ctr--fontify-slugs`, `org-w3ctr--fontify-state` | `org-w3ctr--fontify-state` |
 | `:html-footnote-definitions` | — | `org-w3ctr--footnote-definitions` | `org-w3ctr--footnote-definitions` |
 | `:html-headline-id-tables` | — | `org-w3ctr--headline-id-tables` | `org-w3ctr--headline-id-tables` |
-| `:html-inline-image-rules-checked` | yes | `org-w3ctr--get-inline-image-rules` | `org-w3ctr--get-inline-image-rules` |
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-latex-targets` | — | `org-w3ctr--latex-finalize-body` | `org-w3ctr--latex-document-cache` |
 | `:html-link-description-errors` | yes | `org-w3ctr--check-link-description`, `org-w3ctr--sexp2html` | `org-w3ctr--sexp2html` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
-| `:html-reference-cache` | yes | `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
+| `:html-reference-cache` | yes | `org-w3ctr--check-id-fragments`, `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
 | `:html-sexp-id-owners` | — | `org-w3ctr--register-sexp-ids` | `org-w3ctr--register-sexp-ids` |
 | `:html-special-block-registry-checked` | yes | `org-w3ctr--special-block-validate-registry` | `org-w3ctr--special-block-validate-registry` |
 | `:html-table-align-cache` | yes | `org-w3ctr--table-cell-align` | `org-w3ctr--table-cell-align` |
@@ -189,12 +188,11 @@ Dead options (0 readers): **0**.
   OINFO column. A direct `plist-put` leaves the identity of INFO unchanged,
   so later reads can return the cached value until another export evicts
   it or the cache is cleared.
-- **Image rules.** The exporter remembers the validated list in
-  `:html-inline-image-rules-checked` and compares it by `eq`. Editing that
-  list in place bypasses revalidation. To change the rules during
-  transcoding, supply a fresh list with
-  `(org-w3ctr--pput info :html-inline-image-rules new-rules)`.
-  This affects subsequent lookups only.
+- **Image rules.** `org-w3ctr-options-filter` checks
+  `:html-inline-image-rules` once before parsing. Later filters that
+  replace the rules must supply a valid list. Direct callers of image
+  predicates and transcoders have the same responsibility. See
+  [validation and user filters](design-notes.md#validation-and-user-filters).
 - **Logo links.** The default logo formatter temporarily enables
   `:html-inline-images` and uses a fresh `:exported-data` cache. Both
   original values are restored even if rendering fails.

@@ -92,9 +92,9 @@
 | `HTML escaping` | ☑ | ☑ | ☑ | 已核对正文和属性的转义范围。用 HTML 和 XML 解析器对 4,694 组输入做往返验证，正文、单双引号属性和已有实体均能还原原文。 |
 | `HTML attributes` | ☑ | ☑ | ☑ | 先校验原名再转小写。已核对两种语法的优先级、重复键、省略值和转义。保留 Org 的 `#+attr_html:` 解析行为，在 docstring 和 Element Spec 中用 `xml:lang` 说明含冒号或点号的属性名应使用 `#+attr__:`。 |
 | `Files and source positions` | ☑ | ☑ | ☑ | 子树和缩窄导出使用导出缓冲区的绝对行号。文件通过预检查后读取失败时，统一报 `org-w3ctr-error` 并保留文件名和原始错误信息。 |
-| `References` | ☑ | ☑ | ☑ | 已统一片段编码并双向检查冲突。目标名仅在 ID 注册成功后登记，ASCII 判断关闭大小写折叠。显式 ID 与自动 ID 撞名时保留现有注册顺序规则。 |
-| `Element attributes` | ☐ | ☐ | ☐ | |
-| `Image recognition` | ☐ | ☐ | ☐ | |
+| `References` | ☑ | ☑ | ☑ | 注册时拒绝重复 ID，最终输出时统一检查片段歧义并清理 OINFO，覆盖整页和仅正文导出。目标名仅在 ID 注册成功后登记，ASCII 判断关闭大小写折叠。显式 ID 与自动 ID 撞名时保留现有注册顺序规则。 |
+| `Element attributes` | ☑ | ☑ | ☑ | 已核对 13 种元素和场景下的属性输出与前后向链接。显式 ID 覆盖名称，省略 ID 后引用会报错，空的 `#+attr__:` 仍优先于 `#+attr_html:`。 |
+| `Image recognition` | ☐ | ☐ | ☐ | 图片规则已移至 `org-w3ctr-options-filter` 统一校验，移除校验状态缓存。后续过滤器和直接调用者的责任见[设计说明](doc/design-notes.md#validation-and-user-filters)。 |
 | `Image attributes` | ☐ | ☐ | ☐ | |
 | `Default CSS export.` | ☐ | ☐ | ☐ | |
 | `Navbar` | ☐ | ☐ | ☐ | |
