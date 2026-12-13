@@ -96,7 +96,7 @@
 | `Element attributes` | ☑ | ☑ | ☑ | 已核对 13 种元素和场景下的属性输出与前后向链接。显式 ID 覆盖名称，省略 ID 后引用会报错，空的 `#+attr__:` 仍优先于 `#+attr_html:`。 |
 | `Image recognition` | ☑ | ☑ | ☑ | 图片规则由 `org-w3ctr-options-filter` [统一校验](doc/design-notes.md#validation-and-user-filters)。正文和 Logo 共用路径判定，自定义协议保留 `figure`。可点击图片沿用导出缓冲区的语法表和链接转换函数，只接受完整解析的链接。 |
 | `Image attributes` | ☑ | ☑ | ☑ | 已核对属性分配、顺序、默认值和 `src` 拒绝行为。后端同时生成图片和外层链接时拒绝 `usemap` 或 `controls`，保留自定义协议和 Org 失效链接处理。其他属性约束由作者负责。 |
-| `Default CSS export.` | ☐ | ☐ | ☐ | |
+| `Default CSS export.` | ☑ | ☑ | ☑ | 使用外部 CSS 时先校验绝对路径再查缓存，保留内联样式优先级。已在 `org-w3ctr-style-file` 中说明 `</style>` 的限制和 CSS 字符串转义写法。 |
 | `Navbar` | ☐ | ☐ | ☐ | |
 | `JSON-RPC` | ☐ | ☐ | ☐ | |
 

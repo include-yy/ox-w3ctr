@@ -1330,13 +1330,13 @@ and not whitespace-only, it takes precedence over
 (defcustom t-style-file (file-name-concat t--dir "assets" "style.css")
   "Absolute path to a readable regular CSS file, or nil.
 
-This option is used as a fallback when `org-w3ctr-style' is empty or
-blank; when nil as well, no default style is loaded.  Setting a new
-file name through Customize clears the cached CSS so the new file is
-loaded on the next export.
+Use this file when `org-w3ctr-style' is nil or blank.  Set this option
+to nil to omit the fallback.  Changing it through Customize clears the
+cache.  The default is `assets/style.css' in the package directory.
 
-The default points to `assets/style.css' inside the package
-directory."
+The exporter embeds the file in a <style> element.  A literal </style>
+ends the element even inside a CSS string or comment.  In a CSS string,
+write \\3C /style> to produce the same text without closing the element."
   :group 'org-export-w3ctr
   :initialize #'custom-initialize-default
   :set (lambda (symbol value)
@@ -2625,18 +2625,18 @@ Return a cons (IMG . FIGURE) of IR alists from
 ;; - `org-w3ctr-style-file'
 
 (defun t--load-css (_info)
-  "Return the CSS for HTML export.
+  "Return the default style markup for HTML export, or nil.  Ignore INFO.
 
-INFO is unused.  Return `org-w3ctr-style' when it is a non-whitespace
-string.  Otherwise, when `org-w3ctr-style-file' is non-nil, return the
-cached CSS in `org-w3ctr--style-cache' when it matches that file, else
-load the file, wrap its contents in a <style> element, store the result
-in `org-w3ctr--style-cache', and return it.  Return nil when neither is
-set."
+Prefer nonblank `org-w3ctr-style'.  Otherwise cache the wrapped contents
+of `org-w3ctr-style-file' by absolute path in `org-w3ctr--style-cache'.
+Signal `org-w3ctr-error' if the file name is relative or reading fails."
   (declare (ftype (function (t) (or null string)))
            (important-return-value t))
   (or (t--nw-p t-style)
       (when t-style-file
+        (unless (and (stringp t-style-file)
+                     (file-name-absolute-p t-style-file))
+          (t-error "Expected an absolute CSS file name: %S" t-style-file))
         (if (and (consp t--style-cache)
                  (equal (car t--style-cache) t-style-file)
                  (t--nw-p (cdr t--style-cache)))

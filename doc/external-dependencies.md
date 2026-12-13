@@ -27,7 +27,7 @@ Provider names and autoload status can vary across Emacs and Org builds.
 
 At `31a88c7` on Emacs 32.0.50 and Org 10.0-pre, the default Org backend
 list loaded both `ox-html` and `ox-latex`. With that list disabled, the only
-test explicitly requiring HTML was [the HTML5 element list comparison](../ox-w3ctr-tests.el#L3300).
+test explicitly requiring HTML was [the HTML5 element list comparison](../ox-w3ctr-tests.el#L3315).
 Excluding that comparison, both source and compiled runs passed 411 tests
 with one expected skip and neither backend loaded. The complete suite
 passed 412 tests with the same skip. The only direct call whose load state

@@ -2137,6 +2137,21 @@ must be classified here so the exclusion list cannot drift silently."
       ($l (t--load-css nil) expected)
       ($l t--style-cache (cons t-style-file expected)))))
 
+(ert-deftest t--load-css-absolute-path ()
+  "Reject relative CSS paths before reading a file or reusing cached CSS."
+  (let ((default-directory t--dir)
+        (t-style " ")
+        (t-style-file "assets/style.css"))
+    (dolist (cache (list nil (cons t-style-file "<style>stale</style>")))
+      (let ((t--style-cache cache))
+        (let ((msg (cadr ($e! (t--load-css nil) 'org-w3ctr-error))))
+          ($s (string-search "absolute" msg))
+          ($s (string-search t-style-file msg)))
+        ($q t--style-cache cache)))
+    ;; An unused fallback must not block an explicit style.
+    (let ((t-style "<style>body { color: red }</style>"))
+      ($l (t--load-css nil) t-style))))
+
 (ert-deftest t-clear-css ()
   "Tests for `org-w3ctr-clear-css'."
   (let ((t--style-cache (cons "/a.css" "<style>x</style>")))
