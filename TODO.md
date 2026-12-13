@@ -87,7 +87,7 @@
 
 | 审阅单元 | 维护者 | AI | 整改完成 | 结论或提交 |
 |---|:---:|:---:|:---:|---|
-| `OINFO oclosure` | ☐ | ☐ | ☐ | |
+| `OINFO oclosure` | ☑ | ☑ | ☑ | 已核对编译开关、写回、嵌套导出、清理和统计。按 130 篇文章的实测结果调整缓存名单，新增 6 个高频键，移除 10 个低复用模板键。[INFO 契约 §5](doc/info-contract.md#5-contract-notes-hand-maintained) 已说明过滤器修改选项的时机和图片规则的写回方式。 |
 | `String helpers` | ☐ | ☐ | ☐ | |
 | `HTML escaping` | ☐ | ☐ | ☐ | |
 | `HTML attributes` | ☐ | ☐ | ☐ | |

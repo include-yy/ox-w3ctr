@@ -61,16 +61,16 @@ Dead options (0 readers): **0**.
 | `:html-headline-format-function` | — | — | `org-w3ctr-headline-format-function` | — | yes | `org-w3ctr--build-bare-headline` |
 | `:html-toplevel-hlevel` | — | — | `org-w3ctr-toplevel-hlevel` | — | yes | `org-w3ctr--build-table-of-contents`, `org-w3ctr--get-headline-hlevel` |
 | `:html-honor-ox-headline-levels` | — | — | `org-w3ctr-honor-ox-headline-levels` | — | yes | `org-w3ctr--low-level-headline-p` |
-| `:html-container` | — | — | `org-w3ctr-container-element` | — | — | `org-w3ctr--headline-container` |
-| `:html-self-link-headlines` | — | `html-self-link-headlines` | `org-w3ctr-self-link-headlines` | — | — | `org-w3ctr--headline-self-link`, `org-w3ctr-options-filter` |
+| `:html-container` | — | — | `org-w3ctr-container-element` | — | yes | `org-w3ctr--headline-container` |
+| `:html-self-link-headlines` | — | `html-self-link-headlines` | `org-w3ctr-self-link-headlines` | — | yes | `org-w3ctr--headline-self-link`, `org-w3ctr-options-filter` |
 | `:html-heading-format-function` | — | — | `org-w3ctr-heading-format-function` | — | yes | `org-w3ctr--build-normal-headline` |
-| `:html-viewport` | — | — | `org-w3ctr-viewport` | — | yes | `org-w3ctr--build-viewport-options` |
-| `:html-meta-tags` | — | — | `org-w3ctr-meta-tags` | — | yes | `org-w3ctr--build-meta-tags` |
-| `:author` | `AUTHOR` | — | `user-full-name` | `space` | yes | `org-w3ctr--get-info-author` |
+| `:html-viewport` | — | — | `org-w3ctr-viewport` | — | — | `org-w3ctr--build-viewport-options` |
+| `:html-meta-tags` | — | — | `org-w3ctr-meta-tags` | — | — | `org-w3ctr--build-meta-tags` |
+| `:author` | `AUTHOR` | — | `user-full-name` | `space` | — | `org-w3ctr--get-info-author` |
 | `:description` | `DESCRIPTION` | — | — | `newline` | — | `org-w3ctr-meta-tags-default` |
 | `:keywords` | `KEYWORDS` | — | — | `space` | — | `org-w3ctr-meta-tags-default` |
-| `:html-mathjax-config` | — | — | `org-w3ctr-mathjax-config` | — | yes | `org-w3ctr-math-head-default-function` |
-| `:html-math-head-function` | — | — | `org-w3ctr-math-head-function` | — | yes | `org-w3ctr--build-math-config` |
+| `:html-mathjax-config` | — | — | `org-w3ctr-mathjax-config` | — | — | `org-w3ctr-math-head-default-function` |
+| `:html-math-head-function` | — | — | `org-w3ctr-math-head-function` | — | — | `org-w3ctr--build-math-config` |
 | `:html-head` | `HTML_HEAD` | — | `org-w3ctr-head` | `newline` | — | `org-w3ctr--build-head` |
 | `:html-head-extra` | `HTML_HEAD_EXTRA` | — | `org-w3ctr-head-extra` | `newline` | — | `org-w3ctr--build-head` |
 | `:html-head-include-style` | — | `html-style` | `org-w3ctr-head-include-style` | — | — | `org-w3ctr--use-default-style-p`, `org-w3ctr-options-filter` |
@@ -80,9 +80,9 @@ Dead options (0 readers): **0**.
 | `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
 | `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
 | `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
-| `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | yes | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
-| `:html-license` | — | `license` | `org-w3ctr-public-license` | — | yes | `org-w3ctr-license-default-format-function` |
-| `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | yes | `org-w3ctr-format-public-license` |
+| `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | — | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
+| `:html-license` | — | `license` | `org-w3ctr-public-license` | — | — | `org-w3ctr-license-default-format-function` |
+| `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | — | `org-w3ctr-format-public-license` |
 | `:html-cc-badges-format-function` | — | — | `org-w3ctr-cc-badges-format-function` | — | — | `org-w3ctr-license-default-format-function` |
 | `:html-include-preamble` | — | `html-preamble` | `t` | — | — | `org-w3ctr--build-pre/postamble`, `org-w3ctr-options-filter` |
 | `:html-preamble` | — | — | `org-w3ctr-preamble` | — | — | `org-w3ctr--build-pre/postamble` |
@@ -105,14 +105,14 @@ Dead options (0 readers): **0**.
 
 | Key | Keyword | `#+OPTIONS` | Overridden | OINFO | Readers |
 |---|---|---|---|---|---|
-| `:author` | `AUTHOR` | — | yes | yes | `org-w3ctr--get-info-author` |
+| `:author` | `AUTHOR` | — | yes | — | `org-w3ctr--get-info-author` |
 | `:creator` | `CREATOR` | — | yes | — | `org-w3ctr-preamble-default-function` |
 | `:date` | `DATE` | — | no | — | `org-w3ctr--get-info-date` |
 | `:language` | `LANGUAGE` | — | no | — | `org-w3ctr-template-1` |
 | `:preserve-breaks` | — | `\n` | no | yes | `org-w3ctr-plain-text` |
-| `:time-stamp-file` | — | `timestamp` | no | yes | `org-w3ctr--get-info-file-timestamp` |
+| `:time-stamp-file` | — | `timestamp` | no | — | `org-w3ctr--get-info-file-timestamp` |
 | `:title` | `TITLE` | — | no | yes | `org-w3ctr--build-title`, `org-w3ctr--get-info-title-raw`, `org-w3ctr--latex-metadata` |
-| `:with-author` | — | `author` | no | yes | `org-w3ctr--get-info-author` |
+| `:with-author` | — | `author` | no | — | `org-w3ctr--get-info-author` |
 | `:with-creator` | — | `creator` | no | — | `org-w3ctr-preamble-default-function` |
 | `:with-date` | — | `date` | no | — | `org-w3ctr-preamble-default-function` |
 | `:with-latex` | — | `tex` | yes | yes | `org-w3ctr--has-math-p`, `org-w3ctr--latex-document-cache`, `org-w3ctr--latex-finalize-body`, `org-w3ctr--render-latex-fragment`, `org-w3ctr-latex-environment`, `org-w3ctr-math-head-default-function` |
@@ -155,16 +155,16 @@ Dead options (0 readers): **0**.
 |---|---|---|---|
 | `:html-client-fontify-langs` | — | `org-w3ctr--build-head`, `org-w3ctr--client-tokens` | `org-w3ctr--client-tokens` |
 | `:html-coderef-cache` | yes | `org-w3ctr--coderef-table` | `org-w3ctr--coderef-table` |
-| `:html-fontify-state` | — | `org-w3ctr--fontify-face-table`, `org-w3ctr--fontify-lang-entry`, `org-w3ctr--fontify-slugs`, `org-w3ctr--fontify-state` | `org-w3ctr--fontify-state` |
+| `:html-fontify-state` | yes | `org-w3ctr--fontify-face-table`, `org-w3ctr--fontify-lang-entry`, `org-w3ctr--fontify-slugs`, `org-w3ctr--fontify-state` | `org-w3ctr--fontify-state` |
 | `:html-footnote-definitions` | — | `org-w3ctr--footnote-definitions` | `org-w3ctr--footnote-definitions` |
 | `:html-headline-id-tables` | — | `org-w3ctr--headline-id-tables` | `org-w3ctr--headline-id-tables` |
-| `:html-inline-image-rules-checked` | — | `org-w3ctr--get-inline-image-rules` | `org-w3ctr--get-inline-image-rules` |
+| `:html-inline-image-rules-checked` | yes | `org-w3ctr--get-inline-image-rules` | `org-w3ctr--get-inline-image-rules` |
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-latex-targets` | — | `org-w3ctr--latex-finalize-body` | `org-w3ctr--latex-document-cache` |
-| `:html-link-description-errors` | — | `org-w3ctr--check-link-description`, `org-w3ctr--sexp2html` | `org-w3ctr--sexp2html` |
+| `:html-link-description-errors` | yes | `org-w3ctr--check-link-description`, `org-w3ctr--sexp2html` | `org-w3ctr--sexp2html` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
-| `:html-reference-cache` | — | `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
+| `:html-reference-cache` | yes | `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
 | `:html-sexp-id-owners` | — | `org-w3ctr--register-sexp-ids` | `org-w3ctr--register-sexp-ids` |
 | `:html-special-block-registry-checked` | yes | `org-w3ctr--special-block-validate-registry` | `org-w3ctr--special-block-validate-registry` |
 | `:html-table-align-cache` | yes | `org-w3ctr--table-cell-align` | `org-w3ctr--table-cell-align` |
@@ -182,10 +182,20 @@ Dead options (0 readers): **0**.
   integrate with `ox-publish`.  `:base-directory` is retained for
   external batch/site callers that supply it via `ext-plist` (when nil,
   `org-export-file-relative-name-maybe` is a no-op).
-- **Image rules.** The export stores the validated list in
-  `:html-inline-image-rules-checked`. Replace the list to change rules
-  during export. In-place edits retain its identity and bypass revalidation.
-  While rendering a logo link, the default formatter temporarily enables
+- **Changing export options.** Prefer the `:filter-options` stage. A filter in
+  `org-export-filter-options-functions` can use `plist-put` and return
+  the updated INFO before transcoding begins. During transcoding, use the
+  internal helper `org-w3ctr--pput` to update keys marked `yes` in the
+  OINFO column. A direct `plist-put` leaves the identity of INFO unchanged,
+  so later reads can return the cached value until another export evicts
+  it or the cache is cleared.
+- **Image rules.** The exporter remembers the validated list in
+  `:html-inline-image-rules-checked` and compares it by `eq`. Editing that
+  list in place bypasses revalidation. To change the rules during
+  transcoding, supply a fresh list with
+  `(org-w3ctr--pput info :html-inline-image-rules new-rules)`.
+  This affects subsequent lookups only.
+- **Logo links.** The default logo formatter temporarily enables
   `:html-inline-images` and uses a fresh `:exported-data` cache. Both
   original values are restored even if rendering fails.
 - **Mutated framework slots**: `:back-end`, `:translate-alist`, and

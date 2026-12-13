@@ -428,18 +428,18 @@ closures, and that both the read and the write go through them."
 ;;;; OINFO structural checks
 
 (ert-deftest t--oinfo-switch-is-compile-time ()
-  "Tests for `org-w3ctr-oinfo-enabled'.
-The switch is resolved at macro-expansion time: the flag never reaches
-the expanded call, and the oclosure is inlined when the cache is on.
-`macroexpand-all' runs the compiler macro of `org-w3ctr--pget', the
-same mechanism the byte compiler uses."
-  (dolist (form '((t--pget info :title)
-                  (t--pput info :title v)))
-    (let ((symbols (flatten-tree (macroexpand-all form))))
-      ($n (memq 'org-w3ctr-oinfo-enabled symbols))
-      ($n (memq 'org-w3ctr--oinfo-cache-p symbols))
-      ($l (and (memq 'org-w3ctr--oinfo:title symbols) t)
-          t--oinfo-cache-p))))
+  "Check the compiled read and write paths for every OINFO key."
+  ;; `macroexpand-all' runs the compiler macros.  Neither switch should
+  ;; reach the expanded call, even when the cache is disabled.
+  (dolist (key t--oinfo-cache-props)
+    (dolist (form `((t--pget info ,key)
+                    (t--pput info ,key v)))
+      (ert-info ((format "Expanding %S" form))
+        (let ((symbols (flatten-tree (macroexpand-all form))))
+          ($n (memq 'org-w3ctr-oinfo-enabled symbols))
+          ($n (memq 'org-w3ctr--oinfo-cache-p symbols))
+          ($l (and (memq (t--oinfo-oclosure key) symbols) t)
+              t--oinfo-cache-p))))))
 
 (ert-deftest t--oinfo-props-are-looked-up ()
   "Static check: every cached OINFO key is looked up via `org-w3ctr--pget'.

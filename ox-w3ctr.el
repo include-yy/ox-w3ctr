@@ -1646,7 +1646,7 @@ cache against the plain path; releases ship with it enabled.")
 
   ;; Decided once, when the file is compiled or evaluated; it cannot
   ;; change at run time.
-  (defconst t--oinfo-cache-p (eval-when-compile (and t-oinfo-enabled t))
+  (defconst t--oinfo-cache-p (eval-when-compile (not (null t-oinfo-enabled)))
     "Non-nil if this build of ox-w3ctr uses the OINFO cache.")
 
   (oclosure-define t--oinfo
@@ -1690,10 +1690,10 @@ byte-compiled code."
              (important-return-value t))
     (intern (concat "org-w3ctr--oinfo" (symbol-name key))))
 
-  ;; FIXME: Revisit which keys belong in this list (add hot keys like
-  ;; `:html-container' and `:html-self-link-headlines', and consider
-  ;; dropping once-per-export template keys based on
-  ;; `org-w3ctr-collect-oinfo-statistics').
+  ;; Favor repeated reads, especially of internal state near the end
+  ;; of INFO.  A missing key also costs a full scan on every lookup.
+  ;; Most template options are read only once per export.  The title
+  ;; is shared by the document head and body.
   (defconst t--oinfo-cache-props
     '(;; Item and Plain Lists
       :html-checkbox-type
@@ -1716,13 +1716,13 @@ byte-compiled code."
       :html-tags-format-function :html-tag-class-prefix :with-tags
       :html-headline-format-function
       :html-toplevel-hlevel :html-honor-ox-headline-levels
+      :html-container :html-self-link-headlines
       :html-heading-format-function
-      ;; <meta>, Math, and CC badges
-      :html-viewport :html-meta-tags
-      :time-stamp-file :with-author :author :title
-      :html-mathjax-config :html-math-head-function
-      :html-use-cc-badges :html-license :html-license-format-function
+      ;; Document head and body
+      :title
       ;; Internal export state
+      :html-reference-cache :html-inline-image-rules-checked
+      :html-link-description-errors :html-fontify-state
       :html-special-block-registry-checked :html-table-align-cache
       :html-coderef-cache)
     "List of property keys cached by the OINFO oclosures.
