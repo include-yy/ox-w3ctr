@@ -1556,6 +1556,32 @@ All cases signal `org-w3ctr-error'; the error value is pinned."
          'w3ctr t)
         '(org-w3ctr-error "Duplicate HTML id \"dup\"")))
 
+(ert-deftest t--reference-named-results ()
+  "Give named results a reachable ID distinct from the source block's name."
+  (let ((org-export-use-babel nil)
+        (link "[[calc][result]]\n\n"))
+    (dolist (body '(": 42" "| 42 |" "42" "[[file:plot.png]]"))
+      (let ((result ($c "#+RESULTS: calc\n" body "\n\n")))
+        (dolist (src (list ($c link result) ($c result link)))
+          (let ((out (org-export-string-as src 'w3ctr t)))
+            ($s (string-match "href=\"#\\(org[0-9a-f]\\{8\\}\\)\"" out))
+            ($s (string-search (format " id=\"%s\"" (match-string 1 out)) out))))))
+    (let ((out (org-export-string-as
+                ($c "#+name: calc\n#+begin_src text\nx\n#+end_src\n\n"
+                    "#+RESULTS: calc\n: 42")
+                'w3ctr t '(:html-fontify-method nil))))
+      ($s (string-search "id=\"calc\"" out))
+      ($s (string-match-p "<pre id=\"org[0-9a-f]\\{8\\}\">" out)))
+    ($n (string-search " id=\"" (org-export-string-as "#+RESULTS:\n: 42" 'w3ctr t)))
+    (let ((out (org-export-string-as
+                ($c link "#+attr__: (id explicit)\n#+RESULTS: calc\n: 42")
+                'w3ctr t)))
+      ($s (string-search "href=\"#explicit\"" out))
+      ($s (string-search "<pre id=\"explicit\">" out)))
+    ($e! (org-export-string-as
+          ($c link "#+attr__: (id nil)\n#+RESULTS: calc\n: 42") 'w3ctr t)
+         'org-w3ctr-error)))
+
 (ert-deftest t--reference-duplicate-target-names ()
   "Reject duplicate names across both kinds of Org target."
   (dolist (source '("<<same>>\n\n<<same>>"
@@ -3858,11 +3884,11 @@ int a = 1;</code></p>\n</details>")
   (let (locations)
     (cl-letf (((symbol-function 't--render-math-document)
                (lambda (entries _mode _info)
-                 (setq locations
-                       (mapcar (lambda (e) (cons (plist-get e :tex)
+                 (push (mapcar (lambda (e) (cons (plist-get e :tex)
                                                  (plist-get e :line)))
-                               entries))
-                 (vconcat (mapcar #'car locations)))))
+                               entries)
+                       locations)
+                 (vconcat (mapcar #'car (car locations))))))
       (org-export-string-as
        (concat "\n\n\n\n#+TITLE: T \\(title\\)\n"
                "#+SUBTITLE: S \\(sub\\)\n"
@@ -3872,9 +3898,10 @@ int a = 1;</code></p>\n</details>")
        'w3ctr nil '(:with-latex mathml-by-mathjax)))
     ;; Metadata positions refer to Org's parser buffer; environments
     ;; report `:post-affiliated' rather than affiliated keywords.
-    ($l locations
-        '(("nav") ("title") ("sub") ("body" . 8) ("cap" . 10)
-          ("\\begin{equation}\nx=1\n\\end{equation}\n" . 14)))))
+    ($l (nreverse locations)
+        '((("body" . 8) ("cap" . 10)
+           ("\\begin{equation}\nx=1\n\\end{equation}\n" . 14))
+          (("nav")) (("title")) (("sub"))))))
 
 (ert-deftest t--latex-nodes ()
   "Tests for `org-w3ctr--latex-nodes'."
@@ -4049,7 +4076,7 @@ int a = 1;</code></p>\n</details>")
                         "<mtd></mtd><mtd></mtd>"))))))
 
 (ert-deftest t--latex-document-cache-nested-export ()
-  "Batch math once per export, including metadata and referenced notes."
+  "Batch the body with its notes and render each metadata formula separately."
   (let (requests nested)
     (cl-letf (((symbol-function 't--jstools-available-p)
                (lambda (&rest _) t))
@@ -4067,12 +4094,13 @@ int a = 1;</code></p>\n</details>")
                          :head "")))))
       (let ((org-export-filter-latex-fragment-functions
              (list (lambda (html _backend _info)
-                     (unless nested
+                     ;; A nested export from the title still batches its body.
+                     (when (and (not nested) (equal html "[outer:a]"))
                        (let ((org-export-filter-latex-fragment-functions
                               nil))
                          (setq nested
                                (org-export-string-as
-                                "#+HTML_LATEX: inner\nText \\(x\\)."
+                                "#+HTML_LATEX: inner\nText \\(x\\) and \\(y\\)."
                                 'w3ctr t
                                 '(:with-latex mathml-by-mathjax)))))
                      html))))
@@ -4098,9 +4126,10 @@ int a = 1;</code></p>\n</details>")
           ($s (string-search "Title [outer:a]" outer))
           ($s (string-search "Text [outer:x]" outer))
           ($s (string-search "Used [outer:c]" outer))
-          ($s (string-search "Text [inner:x]" nested))
+          ($s (string-search "Text [inner:x] and [inner:y]" nested))
           ($l (reverse requests)
-              '(("outer" "n" "a" "s" "b" "x" "c") ("inner" "x")))))
+              '(("outer" "b" "x" "c") ("outer" "n") ("outer" "a")
+                ("inner" "x" "y") ("outer" "s")))))
       (org-export-string-as
        "#+HTML_LATEX: unused\nPath C:\\Users\\hello." 'w3ctr t
        '(:with-latex mathml-by-mathjax))
@@ -4119,7 +4148,7 @@ int a = 1;</code></p>\n</details>")
                       'org-w3ctr-error)))
         ($s (string-search "outside the document math scan"
                            (cadr err))))
-      ($l (length requests) 2))))
+      ($l (length requests) 5))))
 
 (ert-deftest t-latex-client-document-setup ()
   "Put repeated #+HTML_LATEX lines before client-side math in the title."
@@ -4137,7 +4166,7 @@ int a = 1;</code></p>\n</details>")
            (string-search "<h1 id=\"title\">\\(\\myR\\)</h1>" html))))
   (let ((html (org-export-string-as "#+HTML_LATEX: unused\nText." 'w3ctr nil
                                     '(:with-latex mathjax))))
-    ($n (string-search "MathJax-script" html))
+    ($n (string-search t-mathjax-config html))
     ($n (string-search "<div hidden>" html)))
   ;; Raw LaTeX for ox-latex supplies no MathJax setup on its own.
   (let ((html (org-export-string-as "#+LATEX: \\clearpage\nText \\(x\\)."
@@ -4305,29 +4334,34 @@ int a = 1;</code></p>\n</details>")
                                 'w3ctr t opts)
                                'org-w3ctr-error)))))))
 
-(ert-deftest t--latex-document-cache-navbar ()
-  "Resolve a navbar reference only when the navbar is visible."
+(ert-deftest t--latex-document-cache-metadata ()
+  "Keep template formulas independent of body labels and each other."
   (t-test-with-jstools "mathjax"
-    (let* ((text "See \\eqref{energy}")
-           (body "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}")
-           (doc (concat "#+OPTIONS: title:nil\n#+HTML_LINK_NAVBAR: " text "\n" body))
-           (hidden (concat "#+HTML_LINK_NAVBAR: \\eqref{missing}\n"
-                           "Body \\(x\\).")))
+    (let ((body "\\begin{equation}\nx=1 \\label{energy}\n\\end{equation}")
+          (hidden "#+HTML_LINK_NAVBAR: \\eqref{missing}\nBody \\(x\\).")
+          (t-head-include-style nil)
+          (t-include-fixup-js nil))
       (dolist (mode '(mathml-by-mathjax svg-by-mathjax))
-        (let* ((opts (list :with-latex mode))
-               (html (org-export-string-as doc 'w3ctr nil opts)))
-          ($s (string-match-p
-               (concat "<nav id=\"navbar\">[^<]*See[ \n]+"
-                       "<a href=\"#mjx-eqn%3Aenergy\">(1)</a>")
-               html))
-          ($s (string-search "id=\"mjx-eqn:energy\"" html))
-          ;; The renderer must use the same reference node as the math scan.
-          (let ((t-link-navbar text))
-            ($s (string-search "href=\"#mjx-eqn%3Aenergy\""
-                               (org-export-string-as body 'w3ctr nil opts))))
-          ;; Scanning the hidden navbar would fail on its missing label.
+        (let ((opts (list :with-latex mode)))
+          (dolist (field '("TITLE" "SUBTITLE" "HTML_LINK_NAVBAR"))
+            (let ((ref (format "#+%s: See \\eqref{energy}\n%s" field body))
+                  (tag (format "#+%s: $$x\\tag{T}\\label{tagged}$$\nText." field)))
+              ($s (string-search "unresolved equation reference"
+                                 (cadr ($e! (org-export-string-as ref 'w3ctr nil opts)
+                                            'org-w3ctr-error))))
+              ($s (string-search "Equation target in metadata"
+                                 (cadr ($e! (org-export-string-as tag 'w3ctr nil opts)
+                                            'org-w3ctr-error))))))
+          ;; A definition in one fragment cannot leak into the next.
           ($s (string-search
-               "Body " (org-export-string-as hidden 'w3ctr t opts)))
+               "Undefined control sequence"
+               (cadr ($e! (org-export-string-as
+                           "#+TITLE: \\(\\newcommand{\\localx}{x}1\\) \\(\\localx\\)\nText."
+                           'w3ctr nil opts)
+                          'org-w3ctr-error))))
+          (let ((t-link-navbar "See \\eqref{energy}"))
+            ($e! (org-export-string-as body 'w3ctr nil opts) 'org-w3ctr-error))
+          ($s (string-search "Body " (org-export-string-as hidden 'w3ctr t opts)))
           (dolist (renderer '(nil (lambda (_i) "<nav>Custom</nav>")))
             ($s (string-search
                  "Body " (org-export-string-as
@@ -4339,7 +4373,7 @@ int a = 1;</code></p>\n</details>")
   "Resolve a forward reference and reuse title math via the helper."
   (t-test-with-jstools "mathjax"
     (let ((doc (concat
-                "#+TITLE: Doc $$\\docmark\\tag{T}\\label{title-tag}$$\n"
+                "#+TITLE: Doc \\(\\docmark\\)\n"
                 "Before \\eqref{energy}.\n"
                 "#+HTML_LATEX: \\newcommand{\\docmark}{X}\n"
                 "* Heading \\ref{energy}\n"
@@ -4357,11 +4391,16 @@ int a = 1;</code></p>\n</details>")
           ($s (string-search
                "Before <a href=\"#mjx-eqn%3Aenergy\">(1)</a>." html))
           ($s (string-search "id=\"mjx-eqn:energy\"" html))
+          ;; Rendering an inline title last must keep the display style.
+          ($s (string-search (if (eq mode 'svg-by-mathjax)
+                                 ".math-display {" "math[display=\"block\"] {")
+                             html))
           (with-temp-buffer
             (insert html)
-            ($l (count-matches "id=\"mjx-eqn:title-tag\""
+            ($l (count-matches (if (eq mode 'svg-by-mathjax)
+                                   "Doc <svg" "Doc <math")
                                (point-min) (point-max))
-                1))
+                2))
           ($s (string-search "Heading 1</a>" html))
           ($s (string-search "Undefined control sequence"
                              (error-message-string
@@ -11651,6 +11690,17 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($e!l (t--build-math-config '(:html-math-head-function "bad"))
           '(org-w3ctr-error "Invalid :html-math-head-function: \"bad\""))))
 
+(ert-deftest t--build-math-config-no-script-id ()
+  "Keep MathJax-script available as a document ID."
+  (let ((html (org-export-string-as
+               "#+name: MathJax-script\n\\(x\\)" 'w3ctr nil
+               '(:with-latex mathjax :html-head-include-style nil :html-include-fixup-js nil))))
+    ($s (string-search "/tex-mml-chtml.js\"" html))
+    ($s (string-search "<p id=\"MathJax-script\">" html))
+    (with-temp-buffer
+      (insert html)
+      ($l (count-matches "id=\"MathJax-script\"" (point-min) (point-max)) 1))))
+
 ;;;; Rest of <head>
 
 (ert-deftest t--use-default-style-p ()
@@ -11669,9 +11719,7 @@ using `signal' for WINNER when the dispatcher signals an error."
   ;; (including math in `#+TITLE:') inject the MathJax `<head>' config;
   ;; plain text, unclosed `$', and bare `\Users' backslashes do not.
   (cl-flet ((has-mathjax (doc)
-              (and (string-match-p
-                    "MathJax-script"
-                    (org-export-string-as doc 'w3ctr nil))
+              (and (string-search t-mathjax-config (org-export-string-as doc 'w3ctr nil))
                    t)))
     ($n (has-mathjax "123"))
     ($n (has-mathjax "$1+2"))
@@ -12093,7 +12141,7 @@ using `signal' for WINNER when the dispatcher signals an error."
       ;; The previous export must not have replaced the caller's math.
       ($s (org-element-map objects 'latex-fragment #'identity nil t))
       (let ((t-link-navbar objects))
-        ($s (string-search "MathJax-script" (org-export-string-as "Body." 'w3ctr)))))))
+        ($s (string-search t-mathjax-config (org-export-string-as "Body." 'w3ctr)))))))
 
 ;;;; CC license badges
 
@@ -13157,6 +13205,20 @@ using `signal' for WINNER when the dispatcher signals an error."
             ($l (org-element-contents (car links)) '("file:a.png")))
         ($l (length links) 2)
         ($l (org-element-property :path (cadr links)) "a.png")))))
+
+(ert-deftest t-image-link-filter-metadata ()
+  "Expand image descriptions only in the body and explicit logo."
+  (let* ((link "[[https://example.org][file:icon.svg]]")
+         (value ($c link " [[file:plain.svg]]"))
+         (doc ($c "#+TITLE: " value "\n#+SUBTITLE: " value "\n"
+                  "#+HTML_LINK_NAVBAR: " value "\n#+HTML_LOGO: " link "\n\n" link))
+         (t-head-include-style nil)
+         (t-include-fixup-js nil))
+    (with-temp-buffer
+      (insert (org-export-string-as doc 'w3ctr))
+      ($l (count-matches ">file:icon.svg</a>" (point-min) (point-max)) 3)
+      ($l (count-matches "<img src=\"plain.svg\"" (point-min) (point-max)) 3)
+      ($l (count-matches "<img src=\"icon.svg\"" (point-min) (point-max)) 2))))
 
 (ert-deftest t-image-link-filter-search-option ()
   "Match the parsed file path even when a search option has an image suffix."

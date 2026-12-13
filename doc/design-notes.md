@@ -160,15 +160,24 @@ Org handles `tex:nil` and `tex:verbatim` before the renderer runs,
 dropping the environment or displaying its source as text, respectively.
 Selecting `tex:html` for a LaTeX environment raises an unknown-mode error.
 
-In MathML and SVG modes the first formula or bare `\ref` or `\eqref`
-triggers one `renderMathDocument` request containing the preamble and
-the formulas in the default navbar, visible title and subtitle, pruned
-body, and referenced footnotes. `#+AUTHOR:` supplies plain text for the
-HTML metadata and license byline. MathJax compiles the formulas in
-reading order and revisits forward references. Preamble and postamble functions
-receive the export options and may reuse nodes already in the batch.
-Each batch has a fresh TeX input processor, equation counter and label
-table. Concurrent or nested exports can reuse the Node process.
+In MathML and SVG modes, the first body formula or bare `\ref` or
+`\eqref` triggers one `renderMathDocument` request for the pruned body,
+including section headings and referenced footnotes. MathJax compiles
+the formulas in reading order and revisits forward references.
+Preamble and postamble functions receive the export options and may
+reuse nodes already in the batch.
+
+Each formula in the document title, subtitle and default navbar is
+rendered on demand in its own request. Every request receives the same
+`#+HTML_LATEX:` preamble and a fresh TeX input processor, equation
+counter and label table. A metadata formula cannot reference another
+fragment or the body. An emitted equation target raises an export
+error. A display formula supplies the page's math style even when a
+later inline formula needs no style. Concurrent or nested exports can
+reuse the Node process. Client-side MathJax still typesets the page
+in the browser. `#+AUTHOR:` supplies plain text for the HTML metadata
+and license byline.
+
 Requested TOCs and lists contribute their alternate titles and captions
 after the document's equations. These index-only entries may refer to
 document labels. If MathJax emits an equation target for one, export

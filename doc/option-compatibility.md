@@ -332,8 +332,10 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   tags in the TOC. The h6 ceiling always applies.
 - **Math.** Both MathJax paths read `#+HTML_LATEX:` lines in source order.
   Client mode inserts the definitions before the visible title. Server
-  mode sends them with the formulas in one request. W3CTR ignores
-  `#+LATEX:` lines intended for `ox-latex`.
+  mode sends them with the body batch and with each independent formula
+  in the document title, subtitle and default navbar. These fields cannot
+  reference body equations or define equation targets in server modes.
+  W3CTR ignores `#+LATEX:` lines intended for `ox-latex`.
 
 ## Inline markup
 

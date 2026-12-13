@@ -77,9 +77,9 @@ Dead options (0 readers): **0**.
 | `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
-| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
+| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
 | `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
-| `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
+| `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
 | `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | — | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | — | `org-w3ctr-license-default-format-function` |
 | `:html-license-format-function` | — | — | `org-w3ctr-license-format-function` | — | — | `org-w3ctr-format-public-license` |
@@ -96,7 +96,7 @@ Dead options (0 readers): **0**.
 | `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
 | `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-options-filter`, `org-w3ctr-template-1` |
 | `:html-fixup-js` | `HTML_FIXUP_JS` | — | `org-w3ctr-fixup-js` | `newline` | — | `org-w3ctr-template-1` |
-| `:subtitle` | `SUBTITLE` | — | — | `parse` | — | `org-w3ctr--build-title`, `org-w3ctr--latex-metadata` |
+| `:subtitle` | `SUBTITLE` | — | — | `parse` | — | `org-w3ctr--build-title` |
 | `:html-indent` | — | — | `org-w3ctr-indent` | — | — | `org-w3ctr-final-function` |
 
 ## 2. `ox.el` Global Options (`org-export-options-alist`, 45 keys)
@@ -111,7 +111,7 @@ Dead options (0 readers): **0**.
 | `:language` | `LANGUAGE` | — | no | — | `org-w3ctr-template-1` |
 | `:preserve-breaks` | — | `\n` | no | yes | `org-w3ctr-plain-text` |
 | `:time-stamp-file` | — | `timestamp` | no | — | `org-w3ctr--get-info-file-timestamp` |
-| `:title` | `TITLE` | — | no | yes | `org-w3ctr--build-title`, `org-w3ctr--get-info-title-raw`, `org-w3ctr--latex-metadata` |
+| `:title` | `TITLE` | — | no | yes | `org-w3ctr--build-title`, `org-w3ctr--get-info-title-raw` |
 | `:with-author` | — | `author` | no | — | `org-w3ctr--get-info-author` |
 | `:with-creator` | — | `creator` | no | — | `org-w3ctr-preamble-default-function` |
 | `:with-date` | — | `date` | no | — | `org-w3ctr-preamble-default-function` |
@@ -120,7 +120,7 @@ Dead options (0 readers): **0**.
 | `:with-smart-quotes` | — | `'` | no | yes | `org-w3ctr-plain-text` |
 | `:with-special-strings` | — | `-` | no | yes | `org-w3ctr-plain-text`, `org-w3ctr-timestamp-default-format-function` |
 | `:with-tags` | — | `tags` | no | yes | `org-w3ctr--build-bare-headline` |
-| `:with-title` | — | `title` | no | — | `org-w3ctr--build-title`, `org-w3ctr--latex-metadata` |
+| `:with-title` | — | `title` | no | — | `org-w3ctr--build-title` |
 | `:with-toc` | — | `toc` | no | — | `org-w3ctr--build-table-of-contents`, `org-w3ctr--latex-index-contents` |
 | `:with-todo-keywords` | — | `todo` | no | yes | `org-w3ctr--build-bare-headline` |
 
@@ -142,7 +142,7 @@ Dead options (0 readers): **0**.
 |---|---|---|---|
 | `:back-end` | — | `org-w3ctr--build-bare-headline`, `org-w3ctr--render-toc-entries`, `org-w3ctr--sexp2html` | `org-w3ctr--render-toc-entries` |
 | `:base-directory` | — | `org-w3ctr--link-dispatch`, `org-w3ctr--link-path` | — |
-| `:export-options` | — | `org-w3ctr--latex-metadata`, `org-w3ctr--prepare-navbar`, `org-w3ctr-inner-template` | — |
+| `:export-options` | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-inner-template` | — |
 | `:exported-data` | — | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` | `org-w3ctr--render-logo-link`, `org-w3ctr--render-toc-entries` |
 | `:id-alist` | — | `org-w3ctr--resolve-id-link` | — |
 | `:input-file` | — | `org-w3ctr--get-info-mtime` | — |

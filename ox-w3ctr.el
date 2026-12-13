@@ -482,8 +482,11 @@ The value specifies the rendering method:
 - `custom'           : Use `org-w3ctr-math-custom-format-function'
 
 In MathJax modes, repeated #+HTML_LATEX: keywords supply this document's
-TeX preamble in source order.  The server renders the pruned document's
-math in one batch, including forward references to equation labels."
+TeX preamble in source order.  Server modes render body math and
+referenced footnotes together, including forward references.  Each
+formula in the document title, subtitle and default navbar is independent.
+It can use the preamble but cannot reference body equations or create
+an equation target."
   :group 'org-export-w3ctr
   :type '(choice
           (const :tag "Drop the math" nil)
@@ -1257,7 +1260,7 @@ A nil entry skips the entire tag.  The default function
 <script>
   window.MathJax = { tex: { tags: 'ams' } };
 </script>
-<script id=\"MathJax-script\" async
+<script async
   src=\"https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js\">
 </script>"
   "HTML setup for client-side MathJax rendering.
@@ -2300,6 +2303,8 @@ Resolve either kind of target with `org-w3ctr--target-reference'.
 For other elements, use a headline's `CUSTOM_ID', then `NAME', then
 `ID' with an \"ID-\" prefix.  Otherwise generate an ID.
 
+Named #+RESULTS qualify for a generated ID, since Org can resolve
+links to them and the source block may already own the literal name.
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
 than headlines and either kind of target.  Signal `org-w3ctr-error'
 if `CUSTOM_ID', `NAME', or `ID' fails `org-w3ctr--check-id', or if
@@ -2319,7 +2324,9 @@ another node in INFO already owns the same ID or target name."
                    (concat "ID-" (t--check-id id "ID"))))))
         (cond
          (explicit (t--register-id datum explicit info))
-         ((and named-only (not (eq type 'headline))) nil)
+         ((and named-only (not (eq type 'headline))
+               (not (t--nw-p (car (org-element-property :results datum)))))
+          nil)
          (t (t--get-reference datum info)))))))
 
 (defun t--explicit-id (entry element info)
@@ -3772,23 +3779,6 @@ and `:line', the source line number or nil when unavailable."
                          node (or (org-element-property :post-affiliated node)
                                   (org-element-property :begin node))))))
 
-(defun t--latex-metadata (info)
-  "Return the metadata to scan for math in export INFO, in reading order.
-Scan the default navbar followed by the visible title and subtitle.
-Body-only exports omit the template."
-  (declare (ftype (function (list) list))
-           (important-return-value t))
-  (unless (memq 'body-only (t--pget info :export-options))
-    (let ((navbar (t--pget info :html-link-navbar)))
-      (append
-       (and (eq (t--pget info :html-navbar-format-function)
-                't-navbar-default-format-function)
-            (consp navbar)
-            (proper-list-p navbar)
-            (list navbar))
-       (when (t--pget info :with-title)
-         (list (t--pget info :title) (t--pget info :subtitle)))))))
-
 (defun t--latex-index-contents (roots info)
   "Return alternate titles and captions used by indexes in export INFO.
 Collect ALT_TITLE values at the depth and scope of each headline TOC.
@@ -3850,7 +3840,7 @@ belongs to the TOC.  Footnote bodies are separate roots."
 
 (defun t--latex-document-entries (info)
   "Return (NODE ENTRY INDEX-ONLY) triples in reading order for INFO.
-Collect metadata, body and referenced footnote math first.  Append math
+Collect body and referenced footnote math first.  Append math
 found only in a requested index with INDEX-ONLY set to t.  Include each
 source node once.  Only ENTRY is sent to MathJax."
   (declare (ftype (function (list) list)) (important-return-value t))
@@ -3858,8 +3848,7 @@ source node once.  Only ENTRY is sent to MathJax."
          (seen (make-hash-table :test #'eq))
          entries)
     (dolist (index-only '(nil t))
-      (dolist (root (if index-only (t--latex-index-contents roots info)
-                      (append (t--latex-metadata info) roots)))
+      (dolist (root (if index-only (t--latex-index-contents roots info) roots))
         (dolist (node (t--latex-nodes root info))
           (unless (gethash node seen)
             (puthash node t seen)
@@ -3877,7 +3866,7 @@ source node once.  Only ENTRY is sent to MathJax."
   "Render the vector ENTRIES in an isolated MathJax document.
 MODE selects MathML or SVG.  The TeX preamble from INFO is processed
 before ENTRIES and contributes no entry to the response.
-Return one HTML string per entry in order and store the RPC-supplied
+Return one HTML string per entry in order and store any non-empty
 head setup in INFO's `:html-math-head'.  Signal `org-w3ctr-error'
 when MathJax is unavailable, rendering fails, or the reply is malformed."
   (declare (ftype (function (vector symbol list) vector))
@@ -3905,7 +3894,8 @@ when MathJax is unavailable, rendering fails, or the reply is malformed."
                  (stringp head))
       (t-error "Invalid MathJax document response: %S" out))
     (setf (plist-get (t--jrpc--cache t--jstools) :mathjax) t)
-    (when info
+    ;; Inline metadata rendered later must not erase the display style.
+    (when (and info (not (string-empty-p head)))
       (t--pput info :html-math-head head))
     items))
 
@@ -4037,7 +4027,7 @@ of retained ids in a fresh TABLE.  Only marked tags are finalized."
 
 (defun t--latex-document-cache (info)
   "Return the rendered math keyed by source node for this export INFO.
-On first use collect metadata, the body, and referenced footnotes in
+On first use collect the body and referenced footnotes in
 reading order and render them in one isolated MathJax document.
 Keep the batch's id-to-number map in :html-latex-targets for finalization.
 Signal `org-w3ctr-error' if index-only math produces an equation target."
@@ -4066,19 +4056,27 @@ Signal `org-w3ctr-error' if index-only math produces an equation target."
           (t--pput info :html-latex-targets numbers))
         (t--pput info :html-latex-cache cache))))
 
+(defvar t--metadata-info nil
+  "Export INFO while rendering the default navbar, title or subtitle.
+Compare by identity so a nested export still batches its own body math.")
+
 (defun t--latex-server-output (split kind mode info node)
   "Return server-rendered HTML for SPLIT of semantic KIND under MODE.
-Use NODE's cached result in a document export with INFO.  For a direct
-call, render the single entry as its own document."
+Use NODE's cached result in the body of a document export with INFO.
+Render metadata and direct calls as independent one-entry documents.
+Signal `org-w3ctr-error' if metadata produces an equation target."
   (declare (ftype (function (cons symbol symbol list t) string))
            (important-return-value t))
-  (if (and node (t--pget info :parse-tree))
-      (or (gethash node (t--latex-document-cache info))
-          (t-error (concat "Server-side LaTeX outside the document math scan "
-                           "(visible template metadata, body and footnotes): %s")
-                   (org-element-property :value node)))
-    (let ((entry (t--latex-document-entry (car split) kind node)))
-      (aref (t--render-math-document (vector entry) mode info) 0))))
+  (let ((metadata (and info (eq info t--metadata-info))))
+    (if (and node (not metadata) (t--pget info :parse-tree))
+        (or (gethash node (t--latex-document-cache info))
+            (t-error "Server-side LaTeX outside the document math scan: %s"
+                     (org-element-property :value node)))
+      (let* ((entry (t--latex-document-entry (car split) kind node))
+             (html (aref (t--render-math-document (vector entry) mode info) 0)))
+        (when (and metadata (not (equal html (t--latex-equation-targets html 'omit))))
+          (t-error "Equation target in metadata: %s" (car split)))
+        html))))
 
 (defun t--latex-custom-output (frag info)
   "Render FRAG with the custom LaTeX formatter in INFO.
@@ -4098,7 +4096,7 @@ returns anything but a string or nil."
   "Format LaTeX FRAG under MODE, returning an HTML string or nil.
 INFO is the info plist.  Non-nil DEFAULT-DISPLAY treats a
 delimiter-less FRAG (such as an environment) as display math.  NODE
-identifies FRAG in the document cache for server-side export.
+identifies FRAG in the server-side cache for body math.
 
 MODE is `:with-latex' (nil, `verbatim', `mathjax'/t,
 `mathml-by-mathjax', `svg-by-mathjax', or `custom').  Blank bodies
@@ -8716,7 +8714,8 @@ results.  Return the wrapped navbar, or \"\" when nothing remains."
   (declare (ftype (function (list list) string))
            (important-return-value t))
   (if (null elements) ""
-    (let* ((rendered (mapcar (lambda (x) (org-export-data x info)) elements))
+    (let* ((t--metadata-info info)
+           (rendered (mapcar (lambda (x) (org-export-data x info)) elements))
            (kept (delq nil (mapcar #'t--nw-trim rendered))))
       (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
 
@@ -9385,7 +9384,8 @@ invisible, but it keeps the heading anchor alive."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
   (when (t--pget info :with-title)
-    (let ((title (t--pget info :title))
+    (let ((t--metadata-info info)
+          (title (t--pget info :title))
           (subtitle (t--pget info :subtitle)))
       (concat
        (format "<h1 id=\"%s\">" (t--register-id 'title "title" info))
@@ -9554,7 +9554,7 @@ supplied as a list instead of a vector."
                     value (error-message-string err)))))
 
 (defun t--prepare-navbar (info)
-  "Resolve the navigation bar in INFO before the document math scan.
+  "Prepare the navigation bar in INFO during option filtering.
 Use Org's parsed objects for the document keyword.  Apply the same
 interpretation settings to Org text and objects supplied by Lisp.
 Skip body-only exports and disabled navbars.  Leave vectors and nil

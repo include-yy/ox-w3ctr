@@ -39,7 +39,10 @@ contracts it describes.
   =note :xml:lang en=.
 - Named ID :: On an attribute-bearing element, an explicit =id= wins.
   An explicit =(id nil)= suppresses the ID.  Otherwise a named element
-  uses =#+NAME:=.  Entries that need a target without a name say so.
+  uses =#+NAME:=.  A nonblank =#+RESULTS:= name also qualifies the
+  result for a generated ID.  The source block can keep the literal
+  name, and Org links to the result reach its generated target.
+  Entries that need a target without a name say so.
   Use explicit IDs for permanent references.
 - Unique IDs :: Reject an empty explicit ID or one containing NUL,
   ASCII whitespace, a quote, an angle bracket or an ampersand.  Two
@@ -360,6 +363,10 @@ First line
   =:html-math-custom-format-function= on math and leaves bare references
   as text.  Server-rendered math inside links loses its own navigation
   links.  In index copies it also loses equation targets.
+- Metadata :: In server modes, each formula in the document title,
+  subtitle and default navbar is independent.  It can use macros
+  from =#+HTML_LATEX:=.  Reject equation targets and references to
+  other fragments or the body.  Section headings belong to the body.
 - Reject :: An unsupported mode, invalid custom result, unavailable
   server renderer, failed rendering or malformed reply.  Reject targets
   defined only in index math and collisions with emitted equation IDs.
@@ -685,7 +692,10 @@ A date without a clock is [2026-12-13 Sun].
   image rules.  Treat subscripts and superscripts as literal parts of
   the path, as in the file name =brand_v2.svg=.  Leave descriptions
   containing other markup, even inside a subscript or superscript,
-  to normal rendering.
+  to normal rendering.  Expand clickable image descriptions in the
+  body parse tree and in the explicit logo.  The document title,
+  subtitle and default navbar accept ordinary images but render link
+  descriptions as ordinary Org text and markup.
   Default alternative text is empty.  With the switch off, image links
   are ordinary links.  See [[#el-paragraph][figure placement]].
 - Reject :: Missing descriptions for local headline or fuzzy
