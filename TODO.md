@@ -25,14 +25,14 @@
 每节对照实现、[Element Spec](doc/element-spec.org) 和 [ERT](ox-w3ctr-tests.el)，检查职责划分、依赖方向、命名与调用顺序。遇到重复逻辑或多余封装时，说明简化后能保留哪些契约。发现缺陷先给最小复现和测试，涉及行为取舍的改动单独讨论。
 
 - [x] **1. 文件头、后端注册与 User Configuration Variables**。核对包头、安装说明和 0.4 的 Emacs 版本目标。逐项核对转码器注册顺序、选项入口与默认值，复查文档开关和 Lisp 回调的边界。
-- [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定与属性分配、默认 CSS 缓存和导航栏。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
+- [ ] **2. Basic utilities**。复查 OINFO 的写回与清理、属性解析和转义、严格 `NAME` 校验、确定性引用及全局 ID 注册。检查图片判定、属性分配和默认 CSS 缓存。沿 JSON-RPC 调用链检查 helper 的启动、复用、失败和重启。
   - [ ] **`jstools` 分包可用性** `js`。`org-w3ctr--jstools-available-p` 在进程存活时直接返回真，同名 ERT 也锁定了此行为。隔离复现 MathJax 先启动、缺少 Shiki 时 `org-w3ctr--shiki-available-p` 的误报，再交换两者。对照冷启动、运行中和重启后的检测结果与首次 RPC 结果，比较逐次检查 `node_modules/<package>` 和向 helper 查询能力两种方案。若调整契约，同步更新 ERT 和受影响的 Node 测试。
 - [ ] **3. Greater elements**。复查脚注收集与重复引用、列表项和表格的内容结构，以及特殊块注册表、处理函数、属性覆盖和资源注入之间的关系。
 - [ ] **4. Lesser elements，TOC requests 至 Paragraph**。检查目录请求、公式编号与引用、服务端方程 ID、目录副本和组装。复查原始 HTML、Lisp 求值和结构化数据的责任边界，以及图片和段落包装。
 - [ ] **5. Lesser elements，Fontify token IR 至 Source Block**。复查 Fontify 引擎切换及报告归属。沿代码引用、示例块、源码块和行内源码检查标签剥离、行号续排及自链接。核对 [jstools](jstools/) 与 [样式表](assets/style.css) 的约定。
   - [ ] **CSS 行号槽宽度** `css`。对比 `-n` 和 `+n` 跨越第 99、100 行的示例，检查普通文本和带制表符的代码起始位置。若当前 `min-width: 2.5ch` 造成明显跳动，再比较 `3ch` 的效果，记录是否值得调整。
 - [ ] **6. Objects**。复查行内标记的字符串对、纯文本转义、时间戳与时区，以及普通链接、跨文件链接、数学引用和自定义协议的分派与报错。
-- [ ] **7. Headline and Section、Template and Inner Template、End-user functions**。从标题层级和目录条目追到整页组装及导出命令，核对脚注节与低级标题的列表开合、前后言开关、头部资源和整页与正文导出的差异。
+- [ ] **7. Headline and Section、Template and Inner Template、End-user functions**。从标题层级和目录条目追到整页组装及导出命令，核对脚注节与低级标题的列表开合、导航栏、前后言开关、头部资源和整页与正文导出的差异。
   - [ ] **`;;; Objects` 之后的格式与 docstring** `doc`。按 [elisp-docstring](.agents/skills/elisp-docstring/SKILL.md) 逐节核对上述三章的排版、节头注释、函数签名与说明。回查对应的 `defcustom`，确认默认值、可禁用条件、回调参数、返回值和错误说明与调用点一致。
 
 ##### 增量走查与进度
@@ -97,7 +97,6 @@
 | `Image recognition` | ☑ | ☑ | ☑ | 图片规则由 `org-w3ctr-options-filter` [统一校验](doc/design-notes.md#validation-and-user-filters)。正文和 Logo 共用路径判定，自定义协议保留 `figure`。可点击图片沿用导出缓冲区的语法表和链接转换函数，只接受完整解析的链接。 |
 | `Image attributes` | ☑ | ☑ | ☑ | 已核对属性分配、顺序、默认值和 `src` 拒绝行为。后端同时生成图片和外层链接时拒绝 `usemap` 或 `controls`，保留自定义协议和 Org 失效链接处理。其他属性约束由作者负责。 |
 | `Default CSS export.` | ☑ | ☑ | ☑ | 使用外部 CSS 时先校验绝对路径再查缓存，保留内联样式优先级。已在 `org-w3ctr-style-file` 中说明 `</style>` 的限制和 CSS 字符串转义写法。 |
-| `Navbar` | ☐ | ☐ | ☐ | |
 | `JSON-RPC` | ☐ | ☐ | ☐ | |
 
 </details>
@@ -188,6 +187,7 @@
 | `<meta> tags export.` | ☐ | ☐ | ☐ | |
 | `Math config` | ☐ | ☐ | ☐ | |
 | `Rest of <head>` | ☐ | ☐ | ☐ | |
+| `Navbar` | ☐ | ☐ | ☐ | |
 | `CC license badges` | ☐ | ☐ | ☐ | |
 | `Preamble and Postamble` | ☐ | ☐ | ☐ | |
 | `TOC entry formatting` | ☐ | ☐ | ☐ | |

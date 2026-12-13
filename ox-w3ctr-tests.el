@@ -2158,261 +2158,6 @@ must be classified here so the exclusion list cannot drift silently."
     (t-clear-css)
     ($q t--style-cache nil)))
 
-;;;; Navbar
-
-(ert-deftest t--format-home/up ()
-  "Tests for `org-w3ctr--format-home/up'."
-  ;; The first %s is UP, the second HOME.
-  ($l (t--format-home/up "%s|%s" "u" "h") "u|h")
-  ;; Links go in verbatim, without HTML escaping.
-  ($l (t--format-home/up "%s %s" "<u>" "&h") "<u> &h")
-  ;; A literal %% survives.
-  ($l (t--format-home/up "100%% %s" "u" "h") "100% u")
-  ;; A non-string FMT signals `org-w3ctr-error' with our own message.
-  ($e!l (t--format-home/up nil "u" "h")
-        '(org-w3ctr-error "Invalid :html-home/up-format: nil"))
-  ($e!l (t--format-home/up 'foo "u" "h")
-        '(org-w3ctr-error "Invalid :html-home/up-format: foo"))
-  ;; `format' rejections are wrapped in `org-w3ctr-error' too.  Assert
-  ;; the symbol only: the message text is `format''s own and may drift.
-  ($e! (t--format-home/up "100%" "u" "h") 'org-w3ctr-error)
-  ($e! (t--format-home/up "%q%s" "u" "h") 'org-w3ctr-error))
-
-(ert-deftest t--format-legacy-navbar ()
-  "Tests for `org-w3ctr--format-legacy-navbar'."
-  ;; Missing and blank links both mean "no bar".
-  ($n (t--format-legacy-navbar '(:html-home/up-format "%s|%s")))
-  ($n (t--format-legacy-navbar '(:html-link-up " " :html-link-home "\t")))
-  (let ((info '(:html-link-up "" :html-link-home "")))
-    ($n (t--format-legacy-navbar info)))
-  (let ((info `( :html-link-up "1" :html-link-home "2"
-                 :html-home/up-format ,t-home/up-format)))
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
- <a href=\"2\"> HOME </a>\n</nav>\n")
-    (setq info (plist-put info :html-link-home ""))
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
- <a href=\"1\"> HOME </a>\n</nav>\n")
-    (setq info (plist-put info :html-link-up ""))
-    (setf (plist-get info :html-link-home) "2")
-    ($l (t--format-legacy-navbar info) "\
-<nav id=\"navbar\">\n <a href=\"2\"> UP </a>
- <a href=\"2\"> HOME </a>\n</nav>\n"))
-  ;; A custom format string: UP first, HOME second, and the result
-  ;; normalized to exactly one trailing newline.
-  ($l (t--format-legacy-navbar
-       '(:html-link-up "u" :html-link-home "h"
-                       :html-home/up-format "[%s][%s]"))
-      "[u][h]\n")
-  ($l (t--format-legacy-navbar
-       '(:html-link-up "u" :html-link-home "h"
-                       :html-home/up-format "<%s %s>\n\n\n"))
-      "<u h>\n")
-  ;; A bad format string errors when the bar is built, and goes
-  ;; unnoticed when it is not.
-  ($e! (t--format-legacy-navbar
-        '(:html-link-up "u" :html-home/up-format "100%"))
-       'org-w3ctr-error)
-  ($n (t--format-legacy-navbar '(:html-home/up-format nil)))
-  (t-check-element-values
-   #'t--format-legacy-navbar
-   `(("#+html_link_up: https://example.com"
-      ,($c "<nav id=\"navbar\">\n <a href=\"https://example.com\"> UP "
-           "</a>\n <a href=\"https://example.com\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: https://a.com"
-      ,($c "<nav id=\"navbar\">\n <a href=\"https://a.com\"> UP "
-           "</a>\n <a href=\"https://a.com\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: a\n#+html_link_up:b"
-      ,($c "<nav id=\"navbar\">\n <a href=\"b\"> UP "
-           "</a>\n <a href=\"a\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: \n#+html_link_up:"
-      nil)
-     ;; The HTML_HOME/UP_FORMAT keyword, ox-html compatible: one line,
-     ;; or several lines joined with newlines.
-     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
-           "#+html_home/up_format: [%s][%s]")
-      "[u][h]\n")
-     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
-           "#+html_home/up_format: <nav>\n"
-           "#+html_home/up_format: %s %s\n"
-           "#+html_home/up_format: </nav>")
-      "<nav>\nu h\n</nav>\n"))
-   nil `( :html-link-up "" :html-link-home ""
-          :html-link-navbar nil
-          :html-home/up-format ,t-home/up-format)))
-
-(ert-deftest t--wrap-navbar ()
-  "Tests for `org-w3ctr--wrap-navbar'."
-  ($l (t--wrap-navbar "") "<nav id=\"navbar\">\n</nav>\n")
-  ($l (t--wrap-navbar "1") "<nav id=\"navbar\">\n1\n</nav>\n")
-  ;; Content passes through verbatim; the wrapper only adds the
-  ;; element and its surrounding newlines.
-  ($l (t--wrap-navbar "<a href=\"u\">U</a>\n<a href=\"h\">H</a>")
-      ($c "<nav id=\"navbar\">\n<a href=\"u\">U</a>\n"
-          "<a href=\"h\">H</a>\n</nav>\n"))
-  ;; Surrounding whitespace and newlines are trimmed: the block shape
-  ;; does not depend on how the caller formats its input.  Internal
-  ;; newlines are kept.
-  ($l (t--wrap-navbar "a\n") "<nav id=\"navbar\">\na\n</nav>\n")
-  ($l (t--wrap-navbar "\n  a\nb  \n\n") "<nav id=\"navbar\">\na\nb\n</nav>\n")
-  ;; Blank input is wrapped as an empty shell.
-  ($l (t--wrap-navbar "  \n ") "<nav id=\"navbar\">\n</nav>\n"))
-
-(ert-deftest t--format-navbar-vector ()
-  "Tests for `org-w3ctr--format-navbar-vector'."
-  ($l "" (t--format-navbar-vector []))
-  ($l (t--format-navbar-vector [("a" . "b")]) "\
-<nav id=\"navbar\">
-<a href=\"a\">b</a>
-</nav>\n")
-  ($l (t--format-navbar-vector [("a" . "b") ("c" . "d")]) "\
-<nav id=\"navbar\">
-<a href=\"a\">b</a>
-<a href=\"c\">d</a>
-</nav>\n")
-  ;; Link and name go in verbatim, without HTML escaping.
-  ($l (t--format-navbar-vector [("<u>" . "N")])
-      "<nav id=\"navbar\">\n<a href=\"<u>\">N</a>\n</nav>\n")
-  ;; An entry that is not a (URL . NAME) cons of strings is an error.
-  ($e! (t--format-navbar-vector [(a . "b")]) 'org-w3ctr-error)
-  ($e! (t--format-navbar-vector [("a" . b)]) 'org-w3ctr-error))
-
-(ert-deftest t--format-navbar-list ()
-  "Tests for `org-w3ctr--format-navbar-list'."
-  ;; A nil list and an all-blank list both mean "no links".
-  ($l (t--format-navbar-list nil nil) "")
-  (cl-letf (((symbol-function 'org-export-data)
-             (lambda (x _info) x))
-            ((symbol-function 't--wrap-navbar)
-             (lambda (x) x)))
-    ($l (t--format-navbar-list '("a") nil) "a")
-    ($l (t--format-navbar-list '("a" "b" "c") nil) "a\nb\nc")
-    ($l (t--format-navbar-list '("a" " " "\t" "\n" "e") nil) "a\ne")
-    ($l (t--format-navbar-list '(" " "\t") nil) "")))
-
-(ert-deftest t-navbar-default-format-function ()
-  "Tests for `org-w3ctr-navbar-default-format-function'."
-  ($it t-navbar-default-format-function
-    (let ((info '(:html-link-navbar [("a" . "b")])))
-      ($l (it info) "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n</nav>\n"))
-    (let ((info '(:html-link-navbar [("a" . "b") ("c" . "d")])))
-      ($l (it info)
-          ($c "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n"
-              "<a href=\"c\">d</a>\n</nav>\n")))
-    ;; An entry that is not a (URL . NAME) cons of strings is an error.
-    ($e! (it '(:html-link-navbar [(a . "b")])) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar [("a" . b)])) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar [(a . b)])) 'org-w3ctr-error)
-    ;; Neither a vector nor a proper list is an error.
-    ($e! (it '(:html-link-navbar "str")) 'org-w3ctr-error)
-    ($e! (it '(:html-link-navbar ("a" . "b"))) 'org-w3ctr-error)
-    ;; No links anywhere is "".
-    ($l (it '(:html-link-navbar [])) "")
-    ;; An empty vector and a blank link list fall back to the legacy bar.
-    ($l (it '( :html-link-navbar [] :html-link-up "u" :html-link-home "h"
-               :html-home/up-format "%s|%s"))
-        "u|h\n")
-    (cl-letf (((symbol-function 'org-export-data) (lambda (x _info) x)))
-      ($l (it '( :html-link-navbar (" " "\t") :html-link-up "u"
-                 :html-link-home "h" :html-home/up-format "%s|%s"))
-          "u|h\n")))
-  (t-check-element-values
-   #'t-navbar-default-format-function
-   `(("" ,($c "<nav id=\"navbar\">\n<a href=\"https://example.com\">"
-              "example</a>\n</nav>\n")))
-   nil '( :html-link-navbar [("https://example.com" . "example")]
-          :html-navbar-format-function
-          t-navbar-default-format-function))
-  (t-check-element-values
-   #'t-navbar-default-format-function
-   `(("#+html_link_navbar: [[https://a.com][b]]"
-      "<nav id=\"navbar\">\n<a href=\"https://a.com\">b</a>\n</nav>\n")
-     ("#+html_link_navbar: [[https://a.com]]"
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n</nav>\n"))
-     (,($c "#+html_link_navbar: [[https://a.com]]\n"
-           "#+html_link_navbar: [[https://b.com]]")
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n<a href=\"https://b.com\">"
-           "https://b.com</a>\n</nav>\n"))
-     ("#+html_link_navbar: [[https://a.com]] [[https://b.com]]"
-      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
-           "https://a.com</a>\n<a href=\"https://b.com\">"
-           "https://b.com</a>\n</nav>\n"))
-     ("#+html_link_navbar: 1 2 3"
-      "<nav id=\"navbar\">\n1 2 3\n</nav>\n")
-     ("#+html_link_navbar: \n#+html_link_home: 123"
-      ,($c "<nav id=\"navbar\">\n <a href=\"123\"> UP </a>\n"
-           " <a href=\"123\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_up: 456"
-      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
-           " <a href=\"456\"> HOME </a>\n</nav>\n"))
-     ("#+html_link_home: 123\n#+html_link_up: 456"
-      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
-           " <a href=\"123\"> HOME </a>\n</nav>\n")))
-   nil `(:html-navbar-format-function
-         t-navbar-default-format-function
-         :html-link-up "" :html-link-home ""
-         :html-home/up-format ,t-home/up-format)))
-
-(ert-deftest t-navbar-default-format-function-inputs ()
-  "Resolve Lisp, export, document and subtree navigation settings in order."
-  (let* ((org-export-use-babel nil)
-         (t-link-home "/home")
-         (t-link-navbar [("/global" . "Global")])
-         (opts '(:html-head-include-style nil :html-include-fixup-js nil))
-         (link "[[https://example.org][Parsed]]")
-         (objects (org-element-parse-secondary-string
-                   link (org-element-restriction 'keyword))))
-    (cl-flet ((render (doc &rest args)
-                (org-export-string-as doc 'w3ctr nil (append args opts))))
-      (pcase-dolist
-          (`(,value ,expected)
-           (list (list t-link-navbar "<a href=\"/global\">Global</a>")
-                 (list [] "<a href=\"/home\"> HOME </a>")
-                 (list nil "<a href=\"/home\"> HOME </a>")
-                 (list objects "<a href=\"https://example.org\">Parsed</a>")
-                 (list link "<a href=\"https://example.org\">Parsed</a>")))
-        (let ((t-link-navbar value))
-          (should (string-search expected (render "Body."))))
-        (should (string-search expected (render "Body." :html-link-navbar value))))
-      (let ((doc "#+HTML_LINK_NAVBAR: *File*\n#+HTML_LINK_NAVBAR: [[https://example.org][Link]]\nBody."))
-        ($s (string-search "<b>File</b>\n<a href=\"https://example.org\">Link</a>"
-                           (render doc :html-link-navbar [("/ext" . "Ext")]))))
-      ($s (string-search "href=\"/home\"" (render "#+HTML_LINK_NAVBAR:\nBody.")))
-      ($n (string-search "id=\"navbar\"" (render "Body." :html-navbar-format-function nil)))
-      ($n (string-search "id=\"navbar\"" (org-export-string-as "Body." 'w3ctr t)))
-      (with-temp-buffer
-        (org-mode)
-        (insert "#+HTML_LINK_NAVBAR: File\n* Part\n:PROPERTIES:\n"
-                ":EXPORT_HTML_LINK_NAVBAR: *Subtree*\n:END:\nBody.\n")
-        (goto-char (point-min))
-        (forward-line 1)
-        ($s (string-search "<b>Subtree</b>" (org-export-as 'w3ctr t nil nil opts)))))))
-
-(ert-deftest t-navbar-default-format-function-org-text ()
-  "Preserve Org keyword macros and export switches in navbar text."
-  (let ((org-export-use-babel nil)
-        (t-head-include-style nil)
-        (t-include-fixup-js nil))
-    (let ((doc "#+MACRO: label *Test*\n#+HTML_LINK_NAVBAR: {{{label}}}\nBody."))
-      ($s (string-search "<b>Test</b>" (org-export-string-as doc 'w3ctr))))
-    (let* ((text "See *label* \\(x\\)")
-           (objects (org-element-parse-secondary-string
-                     text (org-element-restriction 'keyword))))
-      (dolist (source '(file lisp plist objects))
-        (let* ((t-link-navbar (pcase source ('lisp text) ('objects objects)))
-               (doc ($c "#+OPTIONS: tex:verbatim\n"
-                        (when (eq source 'file) ($c "#+HTML_LINK_NAVBAR: " text "\n"))
-                        "Body."))
-               (options (and (eq source 'plist) (list :html-link-navbar text))))
-          (should (string-search "\\(x\\)" (org-export-string-as doc 'w3ctr nil options)))))
-      ;; The previous export must not have replaced the caller's math.
-      ($s (org-element-map objects 'latex-fragment #'identity nil t))
-      (let ((t-link-navbar objects))
-        ($s (string-search "MathJax-script" (org-export-string-as "Body." 'w3ctr)))))))
-
 ;;;; JSON-RPC
 
 (ert-deftest t--jrpc-make ()
@@ -12021,6 +11766,261 @@ using `signal' for WINNER when the dispatcher signals an error."
             "<script src=\"mjx.js\"></script>\n"
             "<script src=\"hl.js\"></script>\n"
             "</head>\n"))))
+
+;;;; Navbar
+
+(ert-deftest t--format-home/up ()
+  "Tests for `org-w3ctr--format-home/up'."
+  ;; The first %s is UP, the second HOME.
+  ($l (t--format-home/up "%s|%s" "u" "h") "u|h")
+  ;; Links go in verbatim, without HTML escaping.
+  ($l (t--format-home/up "%s %s" "<u>" "&h") "<u> &h")
+  ;; A literal %% survives.
+  ($l (t--format-home/up "100%% %s" "u" "h") "100% u")
+  ;; A non-string FMT signals `org-w3ctr-error' with our own message.
+  ($e!l (t--format-home/up nil "u" "h")
+        '(org-w3ctr-error "Invalid :html-home/up-format: nil"))
+  ($e!l (t--format-home/up 'foo "u" "h")
+        '(org-w3ctr-error "Invalid :html-home/up-format: foo"))
+  ;; `format' rejections are wrapped in `org-w3ctr-error' too.  Assert
+  ;; the symbol only: the message text is `format''s own and may drift.
+  ($e! (t--format-home/up "100%" "u" "h") 'org-w3ctr-error)
+  ($e! (t--format-home/up "%q%s" "u" "h") 'org-w3ctr-error))
+
+(ert-deftest t--format-legacy-navbar ()
+  "Tests for `org-w3ctr--format-legacy-navbar'."
+  ;; Missing and blank links both mean "no bar".
+  ($n (t--format-legacy-navbar '(:html-home/up-format "%s|%s")))
+  ($n (t--format-legacy-navbar '(:html-link-up " " :html-link-home "\t")))
+  (let ((info '(:html-link-up "" :html-link-home "")))
+    ($n (t--format-legacy-navbar info)))
+  (let ((info `( :html-link-up "1" :html-link-home "2"
+                 :html-home/up-format ,t-home/up-format)))
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
+ <a href=\"2\"> HOME </a>\n</nav>\n")
+    (setq info (plist-put info :html-link-home ""))
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"1\"> UP </a>
+ <a href=\"1\"> HOME </a>\n</nav>\n")
+    (setq info (plist-put info :html-link-up ""))
+    (setf (plist-get info :html-link-home) "2")
+    ($l (t--format-legacy-navbar info) "\
+<nav id=\"navbar\">\n <a href=\"2\"> UP </a>
+ <a href=\"2\"> HOME </a>\n</nav>\n"))
+  ;; A custom format string: UP first, HOME second, and the result
+  ;; normalized to exactly one trailing newline.
+  ($l (t--format-legacy-navbar
+       '(:html-link-up "u" :html-link-home "h"
+                       :html-home/up-format "[%s][%s]"))
+      "[u][h]\n")
+  ($l (t--format-legacy-navbar
+       '(:html-link-up "u" :html-link-home "h"
+                       :html-home/up-format "<%s %s>\n\n\n"))
+      "<u h>\n")
+  ;; A bad format string errors when the bar is built, and goes
+  ;; unnoticed when it is not.
+  ($e! (t--format-legacy-navbar
+        '(:html-link-up "u" :html-home/up-format "100%"))
+       'org-w3ctr-error)
+  ($n (t--format-legacy-navbar '(:html-home/up-format nil)))
+  (t-check-element-values
+   #'t--format-legacy-navbar
+   `(("#+html_link_up: https://example.com"
+      ,($c "<nav id=\"navbar\">\n <a href=\"https://example.com\"> UP "
+           "</a>\n <a href=\"https://example.com\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: https://a.com"
+      ,($c "<nav id=\"navbar\">\n <a href=\"https://a.com\"> UP "
+           "</a>\n <a href=\"https://a.com\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: a\n#+html_link_up:b"
+      ,($c "<nav id=\"navbar\">\n <a href=\"b\"> UP "
+           "</a>\n <a href=\"a\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: \n#+html_link_up:"
+      nil)
+     ;; The HTML_HOME/UP_FORMAT keyword, ox-html compatible: one line,
+     ;; or several lines joined with newlines.
+     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
+           "#+html_home/up_format: [%s][%s]")
+      "[u][h]\n")
+     (,($c "#+html_link_up: u\n#+html_link_home: h\n"
+           "#+html_home/up_format: <nav>\n"
+           "#+html_home/up_format: %s %s\n"
+           "#+html_home/up_format: </nav>")
+      "<nav>\nu h\n</nav>\n"))
+   nil `( :html-link-up "" :html-link-home ""
+          :html-link-navbar nil
+          :html-home/up-format ,t-home/up-format)))
+
+(ert-deftest t--wrap-navbar ()
+  "Tests for `org-w3ctr--wrap-navbar'."
+  ($l (t--wrap-navbar "") "<nav id=\"navbar\">\n</nav>\n")
+  ($l (t--wrap-navbar "1") "<nav id=\"navbar\">\n1\n</nav>\n")
+  ;; Content passes through verbatim; the wrapper only adds the
+  ;; element and its surrounding newlines.
+  ($l (t--wrap-navbar "<a href=\"u\">U</a>\n<a href=\"h\">H</a>")
+      ($c "<nav id=\"navbar\">\n<a href=\"u\">U</a>\n"
+          "<a href=\"h\">H</a>\n</nav>\n"))
+  ;; Surrounding whitespace and newlines are trimmed: the block shape
+  ;; does not depend on how the caller formats its input.  Internal
+  ;; newlines are kept.
+  ($l (t--wrap-navbar "a\n") "<nav id=\"navbar\">\na\n</nav>\n")
+  ($l (t--wrap-navbar "\n  a\nb  \n\n") "<nav id=\"navbar\">\na\nb\n</nav>\n")
+  ;; Blank input is wrapped as an empty shell.
+  ($l (t--wrap-navbar "  \n ") "<nav id=\"navbar\">\n</nav>\n"))
+
+(ert-deftest t--format-navbar-vector ()
+  "Tests for `org-w3ctr--format-navbar-vector'."
+  ($l "" (t--format-navbar-vector []))
+  ($l (t--format-navbar-vector [("a" . "b")]) "\
+<nav id=\"navbar\">
+<a href=\"a\">b</a>
+</nav>\n")
+  ($l (t--format-navbar-vector [("a" . "b") ("c" . "d")]) "\
+<nav id=\"navbar\">
+<a href=\"a\">b</a>
+<a href=\"c\">d</a>
+</nav>\n")
+  ;; Link and name go in verbatim, without HTML escaping.
+  ($l (t--format-navbar-vector [("<u>" . "N")])
+      "<nav id=\"navbar\">\n<a href=\"<u>\">N</a>\n</nav>\n")
+  ;; An entry that is not a (URL . NAME) cons of strings is an error.
+  ($e! (t--format-navbar-vector [(a . "b")]) 'org-w3ctr-error)
+  ($e! (t--format-navbar-vector [("a" . b)]) 'org-w3ctr-error))
+
+(ert-deftest t--format-navbar-list ()
+  "Tests for `org-w3ctr--format-navbar-list'."
+  ;; A nil list and an all-blank list both mean "no links".
+  ($l (t--format-navbar-list nil nil) "")
+  (cl-letf (((symbol-function 'org-export-data)
+             (lambda (x _info) x))
+            ((symbol-function 't--wrap-navbar)
+             (lambda (x) x)))
+    ($l (t--format-navbar-list '("a") nil) "a")
+    ($l (t--format-navbar-list '("a" "b" "c") nil) "a\nb\nc")
+    ($l (t--format-navbar-list '("a" " " "\t" "\n" "e") nil) "a\ne")
+    ($l (t--format-navbar-list '(" " "\t") nil) "")))
+
+(ert-deftest t-navbar-default-format-function ()
+  "Tests for `org-w3ctr-navbar-default-format-function'."
+  ($it t-navbar-default-format-function
+    (let ((info '(:html-link-navbar [("a" . "b")])))
+      ($l (it info) "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n</nav>\n"))
+    (let ((info '(:html-link-navbar [("a" . "b") ("c" . "d")])))
+      ($l (it info)
+          ($c "<nav id=\"navbar\">\n<a href=\"a\">b</a>\n"
+              "<a href=\"c\">d</a>\n</nav>\n")))
+    ;; An entry that is not a (URL . NAME) cons of strings is an error.
+    ($e! (it '(:html-link-navbar [(a . "b")])) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar [("a" . b)])) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar [(a . b)])) 'org-w3ctr-error)
+    ;; Neither a vector nor a proper list is an error.
+    ($e! (it '(:html-link-navbar "str")) 'org-w3ctr-error)
+    ($e! (it '(:html-link-navbar ("a" . "b"))) 'org-w3ctr-error)
+    ;; No links anywhere is "".
+    ($l (it '(:html-link-navbar [])) "")
+    ;; An empty vector and a blank link list fall back to the legacy bar.
+    ($l (it '( :html-link-navbar [] :html-link-up "u" :html-link-home "h"
+               :html-home/up-format "%s|%s"))
+        "u|h\n")
+    (cl-letf (((symbol-function 'org-export-data) (lambda (x _info) x)))
+      ($l (it '( :html-link-navbar (" " "\t") :html-link-up "u"
+                 :html-link-home "h" :html-home/up-format "%s|%s"))
+          "u|h\n")))
+  (t-check-element-values
+   #'t-navbar-default-format-function
+   `(("" ,($c "<nav id=\"navbar\">\n<a href=\"https://example.com\">"
+              "example</a>\n</nav>\n")))
+   nil '( :html-link-navbar [("https://example.com" . "example")]
+          :html-navbar-format-function
+          t-navbar-default-format-function))
+  (t-check-element-values
+   #'t-navbar-default-format-function
+   `(("#+html_link_navbar: [[https://a.com][b]]"
+      "<nav id=\"navbar\">\n<a href=\"https://a.com\">b</a>\n</nav>\n")
+     ("#+html_link_navbar: [[https://a.com]]"
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n</nav>\n"))
+     (,($c "#+html_link_navbar: [[https://a.com]]\n"
+           "#+html_link_navbar: [[https://b.com]]")
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n<a href=\"https://b.com\">"
+           "https://b.com</a>\n</nav>\n"))
+     ("#+html_link_navbar: [[https://a.com]] [[https://b.com]]"
+      ,($c "<nav id=\"navbar\">\n<a href=\"https://a.com\">"
+           "https://a.com</a>\n<a href=\"https://b.com\">"
+           "https://b.com</a>\n</nav>\n"))
+     ("#+html_link_navbar: 1 2 3"
+      "<nav id=\"navbar\">\n1 2 3\n</nav>\n")
+     ("#+html_link_navbar: \n#+html_link_home: 123"
+      ,($c "<nav id=\"navbar\">\n <a href=\"123\"> UP </a>\n"
+           " <a href=\"123\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_up: 456"
+      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
+           " <a href=\"456\"> HOME </a>\n</nav>\n"))
+     ("#+html_link_home: 123\n#+html_link_up: 456"
+      ,($c "<nav id=\"navbar\">\n <a href=\"456\"> UP </a>\n"
+           " <a href=\"123\"> HOME </a>\n</nav>\n")))
+   nil `(:html-navbar-format-function
+         t-navbar-default-format-function
+         :html-link-up "" :html-link-home ""
+         :html-home/up-format ,t-home/up-format)))
+
+(ert-deftest t-navbar-default-format-function-inputs ()
+  "Resolve Lisp, export, document and subtree navigation settings in order."
+  (let* ((org-export-use-babel nil)
+         (t-link-home "/home")
+         (t-link-navbar [("/global" . "Global")])
+         (opts '(:html-head-include-style nil :html-include-fixup-js nil))
+         (link "[[https://example.org][Parsed]]")
+         (objects (org-element-parse-secondary-string
+                   link (org-element-restriction 'keyword))))
+    (cl-flet ((render (doc &rest args)
+                (org-export-string-as doc 'w3ctr nil (append args opts))))
+      (pcase-dolist
+          (`(,value ,expected)
+           (list (list t-link-navbar "<a href=\"/global\">Global</a>")
+                 (list [] "<a href=\"/home\"> HOME </a>")
+                 (list nil "<a href=\"/home\"> HOME </a>")
+                 (list objects "<a href=\"https://example.org\">Parsed</a>")
+                 (list link "<a href=\"https://example.org\">Parsed</a>")))
+        (let ((t-link-navbar value))
+          (should (string-search expected (render "Body."))))
+        (should (string-search expected (render "Body." :html-link-navbar value))))
+      (let ((doc "#+HTML_LINK_NAVBAR: *File*\n#+HTML_LINK_NAVBAR: [[https://example.org][Link]]\nBody."))
+        ($s (string-search "<b>File</b>\n<a href=\"https://example.org\">Link</a>"
+                           (render doc :html-link-navbar [("/ext" . "Ext")]))))
+      ($s (string-search "href=\"/home\"" (render "#+HTML_LINK_NAVBAR:\nBody.")))
+      ($n (string-search "id=\"navbar\"" (render "Body." :html-navbar-format-function nil)))
+      ($n (string-search "id=\"navbar\"" (org-export-string-as "Body." 'w3ctr t)))
+      (with-temp-buffer
+        (org-mode)
+        (insert "#+HTML_LINK_NAVBAR: File\n* Part\n:PROPERTIES:\n"
+                ":EXPORT_HTML_LINK_NAVBAR: *Subtree*\n:END:\nBody.\n")
+        (goto-char (point-min))
+        (forward-line 1)
+        ($s (string-search "<b>Subtree</b>" (org-export-as 'w3ctr t nil nil opts)))))))
+
+(ert-deftest t-navbar-default-format-function-org-text ()
+  "Preserve Org keyword macros and export switches in navbar text."
+  (let ((org-export-use-babel nil)
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (let ((doc "#+MACRO: label *Test*\n#+HTML_LINK_NAVBAR: {{{label}}}\nBody."))
+      ($s (string-search "<b>Test</b>" (org-export-string-as doc 'w3ctr))))
+    (let* ((text "See *label* \\(x\\)")
+           (objects (org-element-parse-secondary-string
+                     text (org-element-restriction 'keyword))))
+      (dolist (source '(file lisp plist objects))
+        (let* ((t-link-navbar (pcase source ('lisp text) ('objects objects)))
+               (doc ($c "#+OPTIONS: tex:verbatim\n"
+                        (when (eq source 'file) ($c "#+HTML_LINK_NAVBAR: " text "\n"))
+                        "Body."))
+               (options (and (eq source 'plist) (list :html-link-navbar text))))
+          (should (string-search "\\(x\\)" (org-export-string-as doc 'w3ctr nil options)))))
+      ;; The previous export must not have replaced the caller's math.
+      ($s (org-element-map objects 'latex-fragment #'identity nil t))
+      (let ((t-link-navbar objects))
+        ($s (string-search "MathJax-script" (org-export-string-as "Body." 'w3ctr)))))))
 
 ;;;; CC license badges
 

@@ -2657,114 +2657,6 @@ clear the cache.  This forces the exporter to re-read the file."
   (interactive)
   (setq t--style-cache nil))
 
-;;;; Navbar
-
-;; Options:
-;; - :html-link-navbar (`org-w3ctr-link-navbar')
-;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
-;; - :html-link-up (`org-w3ctr-link-up')
-;; - :html-link-home (`org-w3ctr-link-home')
-;; - :html-home/up-format (`org-w3ctr-home/up-format')
-
-;; The legacy home/up bar fills in when the navbar yields no links.
-
-(defun t--format-home/up (fmt up home)
-  "Apply the home/up format string FMT to link URLs UP and HOME.
-
-Insert UP and HOME verbatim (no HTML escaping) as the first and
-second arguments to `format'.  Signal `org-w3ctr-error' when FMT is
-not a string or `format' rejects it."
-  (declare (ftype (function (t string string) string))
-           (important-return-value t))
-  (unless (stringp fmt)
-    (t-error "Invalid :html-home/up-format: %S" fmt))
-  (condition-case err
-      (format fmt up home)
-    (error (t-error "Invalid :html-home/up-format: %s"
-                    (error-message-string err)))))
-
-(defun t--format-legacy-navbar (info)
-  "Format the legacy Home/Up navigation bar from INFO.
-
-INFO is the export options plist.  Read `:html-link-up',
-`:html-link-home', and `:html-home/up-format'; when only one link is
-set, both slots use it.  Return the formatted bar ending in a
-newline, or nil when both links are missing or blank."
-  (declare (ftype (function (list) (or null string)))
-           (important-return-value t))
-  (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
-        (link-home (t--nw-trim (t--pget info :html-link-home))))
-    (when (or link-up link-home)
-      (let ((fmt (t--pget info :html-home/up-format)))
-        (prog1
-            (org-element-normalize-string
-             (t--format-home/up fmt (or link-up link-home)
-                                (or link-home link-up)))
-          (when (equal fmt t--default-home/up-format)
-            (t--register-id 'navbar "navbar" info)))))))
-
-(defun t--wrap-navbar (links)
-  "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
-
-Trim surrounding whitespace from LINKS while preserving internal
-newlines."
-  (declare (ftype (function (string) string))
-           (pure t) (important-return-value t))
-  (concat "<nav id=\"navbar\">" (t--prepend-newline (t--trim links))
-          "\n</nav>\n"))
-
-(defun t--format-navbar-vector (pairs)
-  "Build the navbar HTML from vector PAIRS of (URL . NAME) conses.
-
-Insert URL and NAME verbatim, without HTML escaping.  Return \"\"
-when PAIRS is empty.  Signal `org-w3ctr-error' when any entry is not
-a cons of two strings."
-  (declare (ftype (function (vector) string))
-           (important-return-value t))
-  (if (equal pairs []) ""
-    (let ((valid-p (lambda (x) (and (stringp (car-safe x))
-                                    (stringp (cdr-safe x))))))
-      (unless (seq-every-p valid-p pairs)
-        (t-error "Invalid navbar vector: %S" pairs))
-      (t--wrap-navbar
-       (mapconcat
-        (pcase-lambda (`(,link . ,name))
-          (format "<a href=\"%s\">%s</a>" link name))
-        pairs "\n")))))
-
-(defun t--format-navbar-list (elements info)
-  "Build the navbar HTML from Org ELEMENTS using INFO.
-
-Transcode each element with `org-export-data' and keep non-blank
-results.  Return the wrapped navbar, or \"\" when nothing remains."
-  (declare (ftype (function (list list) string))
-           (important-return-value t))
-  (if (null elements) ""
-    (let* ((rendered (mapcar (lambda (x) (org-export-data x info)) elements))
-           (kept (delq nil (mapcar #'t--nw-trim rendered))))
-      (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
-
-(defun t-navbar-default-format-function (info)
-  "Generate the navbar HTML from the export options INFO.
-
-INFO is the export options plist.  Render `:html-link-navbar' (a
-vector of (URL . NAME) string conses, or a list of Org elements from
-HTML_LINK_NAVBAR) wrapped in <nav id=\"navbar\">.  When it yields no
-links, fall back to `org-w3ctr--format-legacy-navbar', or return \"\"
-if that is empty too.  Signal `org-w3ctr-error' on invalid option
-types or malformed vector entries."
-  (declare (ftype (function (list) string))
-           (important-return-value t))
-  (let* ((links (t--pget info :html-link-navbar))
-         (nav (pcase links
-                ((pred vectorp) (t--format-navbar-vector links))
-                ((pred proper-list-p) (t--format-navbar-list links info))
-                (other (t-error "Invalid navbar type: %S" other)))))
-    ;; Empty result, whatever the reason: the legacy home/up bar.
-    (if (string-empty-p nav)
-        (or (t--format-legacy-navbar info) "")
-      (prog1 nav (t--register-id 'navbar "navbar" info)))))
-
 ;;;; JSON-RPC
 
 ;; A JSON-RPC 2.0 client built on `jsonrpc.el'.  `org-w3ctr--jrpc' is the
@@ -3866,7 +3758,7 @@ Body-only exports omit the template."
     (let ((navbar (t--pget info :html-link-navbar)))
       (append
        (and (eq (t--pget info :html-navbar-format-function)
-                #'t-navbar-default-format-function)
+                't-navbar-default-format-function)
             (consp navbar)
             (proper-list-p navbar)
             (list navbar))
@@ -8720,6 +8612,114 @@ block used the `client' engine), the user's `:html-head' and
    ;; the user's <head> contents precedes them.
    (org-element-normalize-string (t--special-block-head info))
    "</head>\n"))
+
+;;;; Navbar
+
+;; Options:
+;; - :html-link-navbar (`org-w3ctr-link-navbar')
+;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
+;; - :html-link-up (`org-w3ctr-link-up')
+;; - :html-link-home (`org-w3ctr-link-home')
+;; - :html-home/up-format (`org-w3ctr-home/up-format')
+
+;; The legacy home/up bar fills in when the navbar yields no links.
+
+(defun t--format-home/up (fmt up home)
+  "Apply the home/up format string FMT to link URLs UP and HOME.
+
+Insert UP and HOME verbatim (no HTML escaping) as the first and
+second arguments to `format'.  Signal `org-w3ctr-error' when FMT is
+not a string or `format' rejects it."
+  (declare (ftype (function (t string string) string))
+           (important-return-value t))
+  (unless (stringp fmt)
+    (t-error "Invalid :html-home/up-format: %S" fmt))
+  (condition-case err
+      (format fmt up home)
+    (error (t-error "Invalid :html-home/up-format: %s"
+                    (error-message-string err)))))
+
+(defun t--format-legacy-navbar (info)
+  "Format the legacy Home/Up navigation bar from INFO.
+
+INFO is the export options plist.  Read `:html-link-up',
+`:html-link-home', and `:html-home/up-format'; when only one link is
+set, both slots use it.  Return the formatted bar ending in a
+newline, or nil when both links are missing or blank."
+  (declare (ftype (function (list) (or null string)))
+           (important-return-value t))
+  (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
+        (link-home (t--nw-trim (t--pget info :html-link-home))))
+    (when (or link-up link-home)
+      (let ((fmt (t--pget info :html-home/up-format)))
+        (prog1
+            (org-element-normalize-string
+             (t--format-home/up fmt (or link-up link-home)
+                                (or link-home link-up)))
+          (when (equal fmt t--default-home/up-format)
+            (t--register-id 'navbar "navbar" info)))))))
+
+(defun t--wrap-navbar (links)
+  "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
+
+Trim surrounding whitespace from LINKS while preserving internal
+newlines."
+  (declare (ftype (function (string) string))
+           (pure t) (important-return-value t))
+  (concat "<nav id=\"navbar\">" (t--prepend-newline (t--trim links))
+          "\n</nav>\n"))
+
+(defun t--format-navbar-vector (pairs)
+  "Build the navbar HTML from vector PAIRS of (URL . NAME) conses.
+
+Insert URL and NAME verbatim, without HTML escaping.  Return \"\"
+when PAIRS is empty.  Signal `org-w3ctr-error' when any entry is not
+a cons of two strings."
+  (declare (ftype (function (vector) string))
+           (important-return-value t))
+  (if (equal pairs []) ""
+    (let ((valid-p (lambda (x) (and (stringp (car-safe x))
+                                    (stringp (cdr-safe x))))))
+      (unless (seq-every-p valid-p pairs)
+        (t-error "Invalid navbar vector: %S" pairs))
+      (t--wrap-navbar
+       (mapconcat
+        (pcase-lambda (`(,link . ,name))
+          (format "<a href=\"%s\">%s</a>" link name))
+        pairs "\n")))))
+
+(defun t--format-navbar-list (elements info)
+  "Build the navbar HTML from Org ELEMENTS using INFO.
+
+Transcode each element with `org-export-data' and keep non-blank
+results.  Return the wrapped navbar, or \"\" when nothing remains."
+  (declare (ftype (function (list list) string))
+           (important-return-value t))
+  (if (null elements) ""
+    (let* ((rendered (mapcar (lambda (x) (org-export-data x info)) elements))
+           (kept (delq nil (mapcar #'t--nw-trim rendered))))
+      (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
+
+(defun t-navbar-default-format-function (info)
+  "Generate the navbar HTML from the export options INFO.
+
+INFO is the export options plist.  Render `:html-link-navbar' (a
+vector of (URL . NAME) string conses, or a list of Org elements from
+HTML_LINK_NAVBAR) wrapped in <nav id=\"navbar\">.  When it yields no
+links, fall back to `org-w3ctr--format-legacy-navbar', or return \"\"
+if that is empty too.  Signal `org-w3ctr-error' on invalid option
+types or malformed vector entries."
+  (declare (ftype (function (list) string))
+           (important-return-value t))
+  (let* ((links (t--pget info :html-link-navbar))
+         (nav (pcase links
+                ((pred vectorp) (t--format-navbar-vector links))
+                ((pred proper-list-p) (t--format-navbar-list links info))
+                (other (t-error "Invalid navbar type: %S" other)))))
+    ;; Empty result, whatever the reason: the legacy home/up bar.
+    (if (string-empty-p nav)
+        (or (t--format-legacy-navbar info) "")
+      (prog1 nav (t--register-id 'navbar "navbar" info)))))
 
 ;;;; CC license badges
 
