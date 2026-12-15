@@ -16,7 +16,7 @@ emacs --batch -L . -l tools/doc/gen-info-contract.el -- --check # drift check
 ```
 
 <!-- BEGIN GENERATED -->
-## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 76 keys)
+## 1. `ox-w3ctr` Back-End Options (`:options-alist`, 77 keys)
 
 Dead options (0 readers): **0**.
 
@@ -93,6 +93,7 @@ Dead options (0 readers): **0**.
 | `:html-toc-title` | — | — | `org-w3ctr-toc-title` | — | — | `org-w3ctr--build-table-of-contents` |
 | `:html-toc-headline-format-function` | — | — | `org-w3ctr-toc-headline-format-function` | — | — | `org-w3ctr--build-toc` |
 | `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | `newline` | — | `org-w3ctr-logo-default-format-function` |
+| `:html-logo-objects` | `HTML_LOGO` | — | — | `parse` | — | `org-w3ctr-logo-default-format-function` |
 | `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
 | `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-options-filter`, `org-w3ctr-template-1` |
 | `:html-fixup-js` | `HTML_FIXUP_JS` | — | `org-w3ctr-fixup-js` | `newline` | — | `org-w3ctr-template-1` |

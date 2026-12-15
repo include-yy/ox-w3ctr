@@ -117,7 +117,7 @@ keep using the function keys to supply an INFO function or nil.
 <!-- BEGIN GENERATED -->
 ## Backend declarations
 
-W3CTR declares **76** keys and HTML declares **69**. **26** keys share a name, **50** occur only in W3CTR's list and **43** only in HTML's list.
+W3CTR declares **77** keys and HTML declares **69**. **26** keys share a name, **51** occur only in W3CTR's list and **43** only in HTML's list.
 
 Of the shared keys, **10** have different document inputs or parsing rules.
 
@@ -203,7 +203,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-link-org-files-as-html`](info-contract.md#L51) | — | `org-w3ctr-link-org-files-as-html` → `t` | caller | Rewrite the .org extension in file links. No document switch. |
 | [`:html-inline-images`](info-contract.md#L52) | `html-inline-images:` | `org-w3ctr-inline-images` → `t` | flag | On by default. Nil renders body images as links and suppresses figures. The header logo is independent. |
 | [`:html-inline-image-rules`](info-contract.md#L53) | — | `org-w3ctr-inline-image-rules` | checked | The options filter checks every link type and regexp pair before parsing, even when images are disabled. Different default extensions. Nil selects Org's default rule. |
-| [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | checked | File extension without a leading dot. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links. |
+| [`:html-extension`](info-contract.md#L54) | — | `org-w3ctr-extension` → `"html"` | checked | File extension without a leading dot; a leading dot signals an error. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links. |
 | [`:html-external-link-function`](info-contract.md#L55) | — | `org-w3ctr-external-link-function` → `org-w3ctr-external-link-default-function` | required hook | Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO. |
 | [`:html-todo-kwd-class-prefix`](info-contract.md#L56) | — | `org-w3ctr-todo-kwd-class-prefix` → `""` | caller | Class prefix for TODO keywords. No document switch. |
 | [`:html-todo-format-function`](info-contract.md#L57) | — | `org-w3ctr-todo-format-function` → `org-w3ctr-todo-default-format-function` | required hook | Format a TODO keyword separately from the rest of the headline. |
@@ -213,10 +213,10 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-headline-format-function`](info-contract.md#L61) | — | `org-w3ctr-headline-format-function` → `org-w3ctr-headline-default-format-function` | required hook | Format the bare title, including TODO, priority and tags. See the HTML formatter migration below. |
 | [`:html-toplevel-hlevel`](info-contract.md#L62) | — | `org-w3ctr-toplevel-hlevel` → `2` | checked | Integer from 2 through 6. Checked by headline and TOC builders. |
 | [`:html-honor-ox-headline-levels`](info-contract.md#L63) | — | `org-w3ctr-honor-ox-headline-levels` → `nil` | caller | Also apply Org's headline depth cutoff. Levels beyond h6 always become list items. |
-| [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Accept section, article, aside, nav, div or an ASCII custom element name. Nil selects div. A per-heading HTML_CONTAINER property overrides the option. |
+| [`:html-container`](info-contract.md#L64) | — | `org-w3ctr-container-element` → `"section"` | checked | Accept section, article, aside, nav, div, header, footer, blockquote, figure, details, dialog, form, fieldset or search, or an ASCII custom element name. Nil selects div; main remains reserved for the inner template. A per-heading HTML_CONTAINER property overrides the option. |
 | [`:html-self-link-headlines`](info-contract.md#L65) | `html-self-link-headlines:` | `org-w3ctr-self-link-headlines` → `t` | flag | On by default in W3CTR and off by default in HTML. Nil removes heading self-links while preserving IDs and TOC links. |
 | [`:html-heading-format-function`](info-contract.md#L66) | — | `org-w3ctr-heading-format-function` → `org-w3ctr-heading-default-format-function` | required hook | Build the outer heading from HEADLINE, TITLE, level, ID, class and INFO. |
-| [`:html-viewport`](info-contract.md#L67) | — | `org-w3ctr-viewport` | checked | Validate the list, entry shape, keys and values before building the viewport meta tag. |
+| [`:html-viewport`](info-contract.md#L67) | — | `org-w3ctr-viewport` | checked | Validate the list, entry shape, keys and values before building the viewport meta tag. Keyword and boolean keys are rejected. |
 | [`:html-meta-tags`](info-contract.md#L68) | — | `org-w3ctr-meta-tags` → `org-w3ctr-meta-tags-default` | checked | Accept a list or an INFO function producing meta entries. Check entries when building the head. |
 | [`:author`](info-contract.md#L69) | `#+AUTHOR:` `space` | `user-full-name` | checked | Overrides Org's parsed AUTHOR with space-joined text. Requires a string or nil when authors are enabled. |
 | [`:description`](info-contract.md#L70) | `#+DESCRIPTION:` `newline` | `nil` | raw | Description metadata. Repeated lines join with newlines. |
@@ -244,12 +244,13 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-toc-element`](info-contract.md#L92) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
 | [`:html-toc-title`](info-contract.md#L93) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | checked | Plain text for the automatic TOC heading. HTML markup is escaped. |
 | [`:html-toc-headline-format-function`](info-contract.md#L94) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
-| [`:html-logo`](info-contract.md#L95) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | A source string or an Org image link, including a linked image. The default renderer ignores the body image switch. |
-| [`:html-logo-format-function`](info-contract.md#L96) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the logo. |
-| [`:html-include-fixup-js`](info-contract.md#L97) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
-| [`:html-fixup-js`](info-contract.md#L98) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
-| [`:subtitle`](info-contract.md#L99) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
-| [`:html-indent`](info-contract.md#L100) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
+| [`:html-logo`](info-contract.md#L95) | `#+HTML_LOGO:` `newline` | `org-w3ctr-logo` → `nil` | checked | A source string or an Org image link, including a linked image. The HTML_LOGO keyword expands Org macros, and Windows drive paths become file URIs. The default renderer ignores the body image switch. |
+| [`:html-logo-objects`](info-contract.md#L96) | `#+HTML_LOGO:` `parse` | `nil` | internal | Org parses the same keyword here for macro expansion and export settings. Supply :html-logo from Lisp. |
+| [`:html-logo-format-function`](info-contract.md#L97) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the logo. |
+| [`:html-include-fixup-js`](info-contract.md#L98) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
+| [`:html-fixup-js`](info-contract.md#L99) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
+| [`:subtitle`](info-contract.md#L100) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
+| [`:html-indent`](info-contract.md#L101) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
 
 ## HTML-only declarations
 

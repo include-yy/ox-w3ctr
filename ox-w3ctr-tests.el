@@ -259,17 +259,34 @@ mismatch, and removes the advice in either case."
     ($s (widget-apply widget :match nil))
     (dolist (case-fold-search '(nil t))
       (dolist (tag '("section" "article" "aside" "nav" "div" "DIV" "Nav"
+                     "header" "footer" "blockquote" "figure"
+                     "details" "dialog" "form" "fieldset" "search"
+                     "Header"
                      "x-card" "a-b.c_d"))
         ($q (t--headline-container-tag-p tag) t)
         ($s (funcall safe tag))
         ($s (widget-apply widget :match tag)))
       (dolist (tag '("img" "BR" "main" "p" "span" "h3" "script" "table"
-                     "unknown" "font-face" "My-card" "" " div" "1bad" div 42))
+                     "body" "html" "unknown" "font-face" "My-card" ""
+                     " div" "1bad" div 42))
         ($n (t--headline-container-tag-p tag))
         ($n (funcall safe tag))
         ($n (widget-apply widget :match tag))))))
 
 ;;;; <meta>
+
+(ert-deftest t--viewport-key ()
+  "Tests for `org-w3ctr--viewport-key'."
+  ($l (t--viewport-key 'width) "width")
+  ($l (t--viewport-key " initial-scale ") "initial-scale")
+  ($n (t--viewport-key nil))
+  ($n (t--viewport-key :width))
+  ($n (t--viewport-key t))
+  ($n (t--viewport-key ""))
+  ($n (t--viewport-key "  "))
+  ($n (t--viewport-key "a,b"))
+  ($n (t--viewport-key "a=b"))
+  ($n (t--viewport-key "a b")))
 
 (ert-deftest t-viewport ()
   "Customize accepts viewport entries in any order, including the old default."
@@ -285,6 +302,7 @@ mismatch, and removes the advice in either case."
     (dolist (bad `(((width)) ((width . "1")) ((nil "1"))
                    ((,(intern "") "1")) (("" "1")) (("   " "1"))
                    (("a,b" "1")) (("a=b" "1")) (("a b" "1"))
+                   ((:width "1")) ((t "1"))
                    ((width "1" "2")) ((initial-scale 1))))
       (should-not (widget-apply widget :match bad)))))
 
@@ -468,6 +486,8 @@ seen here."
     (skip-unless (and source (file-readable-p source)))
     (with-temp-buffer
       (insert-file-contents source)
+      ;; Parse comments and strings with the Lisp syntax table.
+      (emacs-lisp-mode)
       (let ((offenders nil)
             (patterns
              '("[(]plist-get[ \t\n]+[^ \t\n()]+[ \t\n]+%s[ \t\n]*[)]"
@@ -1045,16 +1065,34 @@ decoding returns the input."
   ($l (t--check-attr-name "aria-label") "aria-label")
   ($l (t--check-attr-name "xml:lang") "xml:lang")
   ($l (t--check-attr-name "_x.1") "_x.1")
-  ;; Even when the case table maps the Kelvin sign to ASCII k, the
-  ;; original name must pass the ASCII check before case conversion.
+  ($l (t--check-attr-name "@click") "@click")
+  ($l (t--check-attr-name '@click) "@click")
+  ($l (t--check-attr-name ":class") ":class")
+  ($l (t--check-attr-name "1abc") "1abc")
+  ($l (t--check-attr-name "-x") "-x")
+  ($l (t--check-attr-name "a<b") "a<b")
+  ($l (t--check-attr-name "<") "<")
+  ($l (t--check-attr-name ":id") ":id")
+  ($l (t--check-attr-name :id) ":id")
+  ($l (t--check-attr-name :ID) ":id")
+  ($l (t--check-attr-name "data-é") "data-é")
+  ($l (t--check-attr-name "属性") "属性")
+  ($l (t--check-attr-name "ÉA") "Éa")
+  ($l (t--check-attr-name "a\u00a0b") "a\u00a0b")
+  ;; Only ASCII letters are lowercased; the case table must not fold
+  ;; other characters such as the Kelvin sign.
   (let ((table (copy-case-table (current-case-table))))
     (aset table ?\u212a ?k)
     (with-case-table table
       (dolist (case-fold-search '(nil t))
         ($l (t--check-attr-name "ARIA-Label") "aria-label")
-        ($e! (t--check-attr-name "data-\u212a") 'org-w3ctr-error))))
-  (dolist (bad '(nil "" "  " 123 "1abc" :id ":foo" "<x>" "a b" "a=b" [x] (a)
-                     "-x" "a/b" "a\"b" "a'b" "a\nb" "a\n" "\na"))
+        ($l (t--check-attr-name "data-\u212a") "data-\u212a"))))
+  (dolist (bad '(nil "" "  " 123 "<x>" "a b" "a=b" [x] (a)
+                     "a/b" "a\"b" "a'b" "a\nb" "a\n" "\na"))
+    ($e! (t--check-attr-name bad) 'org-w3ctr-error))
+  (dolist (bad (list (string #x7f) (string #x80) (string #x9f)
+                     (string #xfdd0) (string #xfdef) (string #xfffe)
+                     (string #xffff) (string #x1fffe) (string #x10ffff)))
     ($e! (t--check-attr-name bad) 'org-w3ctr-error)))
 
 (ert-deftest t--parse-attr-sexps ()
@@ -1071,6 +1109,12 @@ decoding returns the input."
   ($l (t--parse-attr-sexps '((id nil) (open nil) (foo "nil")))
       '(("id" . nil) ("open" . nil) ("foo" . "nil")))
   ($l (t--parse-attr-sexps '([1 2])) '(("class" . "1 2")))
+  ($l (t--parse-attr-sexps '((@click "open") (":class" "x") ("1abc" "y")
+                             ("x-bind:[class]" "red")))
+      '(("@click" . "open") (":class" . "x") ("1abc" . "y")
+        ("x-bind:[class]" . "red")))
+  ($l (t--parse-attr-sexps '((:id foo) (:open)))
+      '((":id" . "foo") (":open" . t)))
   ;; Invalid structure, names, values, and duplicates signal
   ;; `org-w3ctr-error'; the message is part of the contract.
   (dolist (c '((not-a-list "Invalid attribute list: not-a-list")
@@ -1078,9 +1122,7 @@ decoding returns the input."
                (((a . b)) "Invalid attribute entry: (a . b)")
                ((nil) "Invalid HTML attribute name: nil")
                ((123) "Invalid HTML attribute name: 123")
-               ((:open) "Invalid HTML attribute name: :open")
                (((nil 1)) "Invalid HTML attribute name: nil")
-               (((:id foo)) "Invalid HTML attribute name: :id")
                ((("<x>" v)) "Invalid HTML attribute name: \"<x>\"")
                (([a nil b]) "Invalid class token: nil")
                (([[]]) "Invalid class token: []")
@@ -1137,6 +1179,13 @@ decoding returns the input."
   ($l (t--parse-element-attrs
        (t-get-element "#+attr_html: :class a :id 1\np" 'paragraph))
       '(("class" . "a") ("id" . "1")))
+  ($l (t--parse-element-attrs
+       (t-get-element "#+attr_html: :1abc foo\np" 'paragraph))
+      '(("1abc" . "foo")))
+  ($l (t--parse-element-attrs
+       (t-get-element "#+attr__: (\"@click\" \"open\") (\":class\" \"x\")\np"
+                      'paragraph))
+      '(("@click" . "open") (":class" . "x")))
   ;; Malformed Lisp syntax signals with #+attr__: (no extra colon).
   ($e!l (t--parse-element-attrs
          (t-get-element "#+attr__: (unclosed\np" 'paragraph))
@@ -1151,10 +1200,10 @@ decoding returns the input."
   ($e!l (t--parse-element-attrs
          (t-get-element "#+attr__: [a] ; comment\np" 'paragraph))
         '(org-w3ctr-error "Invalid attribute #+attr__: [a] ; comment"))
-  ;; Keyword keys are rejected in #+attr__: (unlike plist #+attr_html:).
-  ($e!l (t--parse-element-attrs
-         (t-get-element "#+attr__: (:id foo)\np" 'paragraph))
-        '(org-w3ctr-error "Invalid HTML attribute name: :id")))
+  ;; A keyword key in #+attr__: keeps its leading colon.
+  ($l (t--parse-element-attrs
+       (t-get-element "#+attr__: (:id foo)\np" 'paragraph))
+      '((":id" . "foo"))))
 
 (ert-deftest t--format-attrs ()
   "Tests for `org-w3ctr--format-attrs'."
@@ -1195,24 +1244,14 @@ decoding returns the input."
       (delete-file empty))))
 
 (ert-deftest t--load-file-missing ()
-  "`org-w3ctr--load-file' rejects a missing/unreadable file or a directory.
-All cases signal `org-w3ctr-error'; the error value is pinned."
-  ($e!l (t--load-file "no-such-dir/no-such-file")
-        '(org-w3ctr-error "Invalid file: no-such-dir/no-such-file"))
-  ($e!l (t--load-file ".")
-        '(org-w3ctr-error "Invalid file: ."))
-  ;; An existing regular file is rejected only because it is unreadable.
-  (let ((file (make-temp-file "ox-w3ctr-unreadable-")))
-    (unwind-protect
-        (progn
-          ($s (stringp (t--load-file file)))
-          (cl-letf (((symbol-function 'file-readable-p) (lambda (_) nil)))
-            ($e!l (t--load-file file)
-                  `(org-w3ctr-error ,(format "Invalid file: %s" file)))))
-      (delete-file file))))
+  "Missing files and directories signal `org-w3ctr-error' with the name."
+  (dolist (file '("no-such-dir/no-such-file" "."))
+    (let ((msg (cadr ($e! (t--load-file file) 'org-w3ctr-error))))
+      ($s (string-search "Cannot read" msg))
+      ($s (string-search file msg)))))
 
 (ert-deftest t--load-file-read-error ()
-  "Report the file and cause when opening it fails after the checks."
+  "Report the file and cause when reading it fails."
   (let ((file (make-temp-file "ox-w3ctr-read-")))
     (unwind-protect
         (cl-letf (((symbol-function 'insert-file-contents)
@@ -2118,15 +2157,20 @@ must be classified here so the exclusion list cannot drift silently."
           ($l t-style-file orig)
           ($n t--style-cache)
           ;; Reject bad paths before changing the option or its cache.
-          (let ((cached (cons orig "<style>cached</style>")))
+          (let ((cached (cons orig "<style>cached</style>"))
+                (missing (expand-file-name "no-such-style.css" t--dir)))
             (setq t--style-cache cached)
-            (dolist (path (list "relative/style.css" t--dir))
-              ($e! (funcall setter 't-style-file path)))
-            (cl-letf (((symbol-function 'file-readable-p) #'ignore))
-              ($e! (funcall setter 't-style-file
-                            (file-name-concat t--dir "assets" "style.css"))))
+            ($e! (funcall setter 't-style-file "relative/style.css"))
+            ($e! (funcall setter 't-style-file 42))
             ($l t-style-file orig)
-            ($q t--style-cache cached)))
+            ($q t--style-cache cached)
+            ;; The file system is checked when exporting, not when setting.
+            (funcall setter 't-style-file missing)
+            ($l t-style-file missing)
+            ($n t--style-cache)
+            (funcall setter 't-style-file orig)
+            ($l t-style-file orig)
+            ($n t--style-cache)))
       (setq t-style-file orig
             t--style-cache orig-cache))))
 
@@ -10134,7 +10178,10 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--html-file-suffix nil) ".htm")
     ($l (t--html-file-suffix "") "")
     ($l (t--html-file-suffix "xhtml") ".xhtml")
-    ($e!l (t--html-file-suffix 42) '(org-w3ctr-error "Invalid :html-extension: 42"))))
+    ($e!l (t--html-file-suffix 42) '(org-w3ctr-error "Invalid :html-extension: 42"))
+    ($e!l (t--html-file-suffix ".xhtml")
+          '(org-w3ctr-error
+            "Invalid :html-extension (no leading dot): \".xhtml\""))))
 
 (ert-deftest t--link-org-files-as-html ()
   "Tests for `org-w3ctr--link-org-files-as-html'."
@@ -12713,10 +12760,12 @@ using `signal' for WINNER when the dispatcher signals an error."
 (ert-deftest t--logo-source-p ()
   "Tests for `org-w3ctr--logo-source-p'."
   (dolist (src '("LOGO.SVG" "assets/brand" "../a.png?v=1" "/img?id=2"
-                 "https://[::1]/logo" "data:image/png;base64,AA=="))
+                 "https://[::1]/logo" "data:image/png;base64,AA=="
+                 "C:/foo/logo.svg" "C:\\foo\\logo.svg"))
     ($s (t--logo-source-p src)))
   (dolist (src '("word" "some words" "[[./a.svg]]" "[[url][file:./a.svg]]"
-                 "file:./a.svg" "./a.svg ./b.svg" "$x/y$" "\\(x/y\\)"))
+                 "file:./a.svg" "./a.svg ./b.svg" "$x/y$" "\\(x/y\\)"
+                 "C:logo.svg"))
     ($n (t--logo-source-p src))))
 
 (ert-deftest t--render-logo-link ()
@@ -12779,6 +12828,18 @@ using `signal' for WINNER when the dispatcher signals an error."
           ($s (string-search img (org-export-string-as
                                   (concat "#+HTML_LOGO: " (car case) "\n\nBody.")
                                   'w3ctr nil opts))))))
+    ;; Org macros expand in the file keyword, for bare sources and links.
+    (dolist (macro '("./logo.svg" "[[./logo.svg]]"))
+      (let ((out (org-export-string-as
+                  ($c "#+MACRO: logo " macro
+                      "\n#+HTML_LOGO: {{{logo}}}\n\nBody.")
+                  'w3ctr nil opts)))
+        ($s (string-search "<img src=\"./logo.svg\" alt=\"\">" out))))
+    ;; Windows drive paths use a file URI.
+    ($s (string-search
+         "<img src=\"file:///C:/foo/logo.svg\" alt=\"\">"
+         (org-export-string-as "#+HTML_LOGO: C:/foo/logo.svg\n\nBody."
+                               'w3ctr nil opts)))
     ;; An explicitly empty file keyword overrides the configured logo.
     (let ((t-logo "./from-lisp.svg"))
       ($n (string-search "class=\"logo\""

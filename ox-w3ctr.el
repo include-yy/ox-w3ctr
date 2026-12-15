@@ -300,6 +300,9 @@
     (:html-toc-headline-format-function nil nil t-toc-headline-format-function)
     ;; Template
     (:html-logo "HTML_LOGO" nil t-logo newline)
+    ;; Org applies `parse' to Lisp defaults too; keep the parsed keyword
+    ;; objects separate so a Lisp logo value is not parsed.
+    (:html-logo-objects "HTML_LOGO" nil nil parse)
     (:html-logo-format-function nil nil t-logo-format-function)
     (:html-include-fixup-js nil "fixup-js" t-include-fixup-js)
     (:html-fixup-js "HTML_FIXUP_JS" nil t-fixup-js newline)
@@ -1142,27 +1145,33 @@ exported as list items."
   :type 'boolean
   :safe #'booleanp)
 
-;; Sectioning elements and the generic flow container can wrap both
-;; a heading and its body.  The inner template already supplies <main>.
+;; Sectioning elements and flow containers can wrap both a heading and
+;; its body.  The inner template already supplies <main>.
 (defun t--headline-container-tag-p (tag)
   "Return t if TAG can wrap a normal heading and its contents.
-Match built-in names case-insensitively.  Custom elements follow
-the same naming rules as special blocks."
+Match flow containers case-insensitively.  Custom elements follow the
+same naming rules as special blocks."
   (declare (ftype (function (t) boolean))
            (side-effect-free t) (important-return-value t))
   (and (stringp tag)
-       (or (member (downcase tag) '("section" "article" "aside" "nav" "div"))
+       (or (member (downcase tag)
+                   '("section" "article" "aside" "nav" "div"
+                     "header" "footer" "blockquote" "figure"
+                     "details" "dialog" "form" "fieldset" "search"))
            (t--custom-element-name-p tag))
        t))
 
 (defcustom t-container-element "section"
   "HTML element enclosing each normal heading and its contents.
 
-Use \"section\" (the default), \"article\", \"aside\", \"nav\" or \"div\" in
-any letter case.  A custom element such as \"x-card\" must follow the
-ASCII naming rules of `org-w3ctr--custom-element-name-p'.  Nil selects
-\"div\".  A headline's HTML_CONTAINER property overrides this option.
-An unsupported tag signals `org-w3ctr-error' on export."
+Use \"section\" (the default), \"article\", \"aside\", \"nav\", \"div\",
+\"header\", \"footer\", \"blockquote\", \"figure\", \"details\", \"dialog\",
+\"form\", \"fieldset\" or \"search\" in any letter case.  A custom element
+such as \"x-card\" must follow the ASCII naming rules of
+`org-w3ctr--custom-element-name-p'.  Nil selects \"div\".  \"main\" is not
+accepted because the inner template already supplies it.  A headline's
+HTML_CONTAINER property overrides this option.  An unsupported tag
+signals `org-w3ctr-error' on export."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Use div" nil)
                  (restricted-sexp
@@ -1202,11 +1211,13 @@ number and self-link from `org-w3ctr--headline-secno' and
 ;;;; <meta>
 (defun t--viewport-key (key)
   "Return the viewport name for KEY, or nil for an invalid key.
-Use a non-nil symbol's name or trim a string.  Reject empty names,
-whitespace, commas and equal signs."
+Use a non-keyword, non-boolean symbol's name or trim a string.  Reject
+empty names, whitespace, commas and equal signs."
   (declare (ftype (function (t) (or null string)))
            (pure t) (important-return-value t))
-  (let ((name (cond ((and key (symbolp key)) (symbol-name key))
+  (let ((name (cond ((and key (symbolp key)
+                          (not (keywordp key)) (not (booleanp key)))
+                     (symbol-name key))
                     ((stringp key) (string-trim key)))))
     (and name (string-match-p "\\`[^ \t\n\f\r,=]+\\'" name) name)))
 
@@ -1214,9 +1225,9 @@ whitespace, commas and equal signs."
                         (initial-scale "1"))
   "Options for the viewport meta tag, in output order.
 
-Each entry is a (KEY VALUE) pair.  KEY is a non-nil symbol or a
-non-blank string.  After trimming, keys must contain no whitespace,
-commas or equal signs.  VALUE is a string or nil.
+Each entry is a (KEY VALUE) pair.  KEY is a non-keyword, non-boolean
+symbol or a non-blank string.  After trimming, keys must contain no
+whitespace, commas or equal signs.  VALUE is a string or nil.
 
 Omit entries with nil or blank values.  If no entries remain, omit
 the viewport meta tag.
@@ -1345,9 +1356,7 @@ write \\3C /style> to produce the same text without closing the element."
   :set (lambda (symbol value)
          (unless (or (null value)
                      (and (stringp value)
-                          (file-name-absolute-p value)
-                          (file-regular-p value)
-                          (file-readable-p value)))
+                          (file-name-absolute-p value)))
            (error "Invalid style file: %S" value))
          (set-default symbol value)
          ;; Refresh the cached CSS.
@@ -1568,6 +1577,9 @@ image source such as `./logo.svg', an Org image link such as
 `[[./logo.svg]]', or a clickable image such as
 `[[https://example.com][file:./logo.svg]]'.  Lisp callers may also
 supply an already parsed list of Org objects.
+
+The HTML_LOGO keyword supports Org macros; Lisp values are used as
+supplied.
 
 The default `org-w3ctr-logo-format-function' renders the logo even
 when `org-w3ctr-inline-images' is nil.  Org links must still match
@@ -1959,28 +1971,52 @@ The result is safe to use inside an HTML attribute value."
 
 ;; Both `#+attr__:' and `#+attr_html:' parse into a shared attribute IR
 ;; (intermediate representation): an alist of (NAME . VALUE) pairs where
-;; NAME is a validated lowercase string and VALUE is a string, t (boolean),
-;; or nil (explicitly omitted).
+;; NAME is a validated string with ASCII letters lowercased and VALUE is a
+;; string, t (boolean), or nil (explicitly omitted).
 
-;; Use a stricter subset of HTML attribute names.  Allow internal
-;; colons as in `xml:lang', but reject a leading colon to catch
-;; accidental plist keywords such as `#+attr__: (:id foo)'.
+;; Attribute names must consist of one or more characters other than
+;; controls, U+0020 SPACE, U+0022 ("), U+0027 ('), U+003E (>), U+002F (/),
+;; U+003D (=), and noncharacters.  In the HTML syntax, attribute names,
+;; even those for foreign elements, may be written with any mix of ASCII
+;; lower and ASCII upper alphas.
+;;
+;; https://html.spec.whatwg.org/multipage/syntax.html#attributes-2
+;; https://infra.spec.whatwg.org/#control
+;; https://infra.spec.whatwg.org/#noncharacter
+;;
+;; Names are emitted verbatim in start tags.  A symbol contributes its
+;; name, so a keyword keeps its leading colon.  A name that cannot be
+;; written directly as a symbol can be a string, e.g. the form
+;; `("x;y" "red")' sets attribute `x;y' to `red'.
 (defun t--check-attr-name (name)
-  "Validate HTML attribute NAME and return it as a lowercase string.
+  "Validate HTML attribute NAME and lowercase its ASCII letters.
 
-NAME must be a non-nil symbol or a string.  The name must start with
-an ASCII letter or underscore.  Subsequent characters may also be
-ASCII digits, dots, colons or hyphens.  Signal `org-w3ctr-error' for
-an invalid name."
+NAME must be a non-nil symbol or string; a symbol contributes its name,
+so a keyword keeps its leading colon.  A string name must be nonempty
+and follow the HTML attribute-name syntax: no controls, U+0020 SPACE,
+double or single quotes, `>', `/' or `=', and no noncharacters.  Other
+characters, including non-ASCII and `<', are allowed.  Signal
+`org-w3ctr-error' for an invalid name."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let ((str (cond ((stringp name) name)
-                   ((and name (symbolp name)) (symbol-name name))))
-        (case-fold-search nil))
+                   ((and name (symbolp name)) (symbol-name name)))))
     (unless (and str
-                 (string-match-p "\\`[a-zA-Z_][a-zA-Z0-9_.:-]*\\'" str))
+                 (not (string-empty-p str))
+                 (not (seq-some
+                       (lambda (char)
+                         (or (<= char #x1f)
+                             (and (<= #x7f char) (<= char #x9f))
+                             (memq char '(#x20 #x22 #x27 #x3e #x2f #x3d))
+                             (and (<= #xfdd0 char) (<= char #xfdef))
+                             (memq (logand char #xffff) '(#xfffe #xffff))))
+                       str)))
       (t-error "Invalid HTML attribute name: %S" name))
-    (downcase str)))
+    (mapconcat (lambda (char)
+                 (char-to-string (if (and (<= ?A char) (<= char ?Z))
+                                     (+ char 32)
+                                   char)))
+               str "")))
 
 (defun t--parse-attr-sexps (forms)
   "Parse S-expression attribute list FORMS into an IR alist.
@@ -2109,8 +2145,6 @@ Return the entire contents as a string, including surrounding whitespace.
 Signal `org-w3ctr-error' if FILE is a directory or cannot be read."
   (declare (ftype (function (string) string))
            (important-return-value t))
-  (unless (and (file-readable-p file) (not (file-directory-p file)))
-    (t-error "Invalid file: %s" file))
   (with-temp-buffer
     (let ((coding-system-for-read 'utf-8))
       (condition-case err
@@ -5970,8 +6004,10 @@ language names.  RPC errors propagate."
         (unless (and (vectorp names) (> (length names) 0)
                      (seq-every-p #'stringp names))
           (t-error "Malformed highlightLanguages reply: %S" reply))
-        (setf (plist-get (t--jrpc--cache t--jstools) :shiki-languages)
-              (append names nil)))))
+        (let ((languages (append names nil)))
+          (setf (plist-get (t--jrpc--cache t--jstools) :shiki-languages)
+                languages)
+          languages))))
 
 (defun t--shiki-pairs (pairs info)
   "Return the helper's PAIRS as a list of (CLASS . TEXT) tokens.
@@ -7514,6 +7550,8 @@ resolved extension is not a string."
   (let ((ext (or extension t-extension "html")))
     (unless (stringp ext)
       (t-error "Invalid :html-extension: %S" ext))
+    (when (string-prefix-p "." ext)
+      (t-error "Invalid :html-extension (no leading dot): %S" ext))
     (if (string-empty-p ext) "" (concat "." ext))))
 
 (defun t--link-org-files-as-html (raw-path info)
@@ -9317,12 +9355,17 @@ Signal `org-w3ctr-error' for any other content."
 
 (defun t--logo-source-p (src)
   "Return non-nil if SRC is a bare image URL or file path.
-Recognize absolute URLs, image data URLs, paths with a directory, and
-image file names.  A path with spaces can use Org bracket link syntax."
+Recognize absolute URLs, image data URLs, Windows drive paths, paths
+with a directory, and image file names.  A path with spaces can use
+Org bracket link syntax."
   (declare (ftype (function (string) t)) (pure t) (important-return-value t))
-  (let ((case-fold-search t))
-    (and (not (string-match-p (rx (or space (any "<>\\") "[[")) src))
-         (or (string-match-p (rx string-start
+  (let ((case-fold-search t)
+        (drive (string-match-p (rx string-start alpha ":" (any "/\\")) src)))
+    (and (not (string-match-p (rx (or space (any "<>") "[[")) src))
+         (or drive
+             (not (string-match-p (rx (any "\\")) src)))
+         (or drive
+             (string-match-p (rx string-start
                                  (or (seq alpha (* (any alnum "+.-")) "://")
                                      "data:image/"))
                              src)
@@ -9349,20 +9392,28 @@ Use a fresh cache for the logo and restore both settings on exit."
 (defun t-logo-default-format-function (info)
   "Return the header logo HTML for export INFO, or \"\".
 
-Read `:html-logo' from INFO.  Render a bare image source directly.
-For Org syntax, export the single image link or clickable image.
-A nil or blank value omits the logo.
+Read `:html-logo' from INFO.  Use the parsed HTML_LOGO keyword in
+`:html-logo-objects' when present, so macros in the keyword expand.
+Render a bare image source directly.  For Org syntax, export the single
+image link or clickable image.  A nil or blank value omits the logo.
 
 Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
 `org-w3ctr-error' for invalid logo input."
   (declare (ftype (function (list) string))
            (important-return-value t))
   (let* ((value (t--pget info :html-logo))
-         (logo (if (stringp value) (t--nw-trim value) value))
+         (parsed (t--pget info :html-logo-objects))
+         (logo (if parsed
+                   (t--nw-trim (org-element-interpret-data parsed))
+                 (if (stringp value) (t--nw-trim value) value)))
          (body
           (cond
            ((null logo) "")
-           ((and (stringp logo) (t--logo-source-p logo)) (t--format-image logo))
+           ((and (stringp logo) (t--logo-source-p logo))
+            (t--format-image
+             (if (string-match-p (rx string-start alpha ":" (any "/\\")) logo)
+                 (concat "file:///" (string-replace "\\" "/" logo))
+               logo)))
            ((or (stringp logo) (proper-list-p logo))
             (let ((objects (if (stringp logo)
                                (org-element-parse-secondary-string

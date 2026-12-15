@@ -28,10 +28,19 @@ contracts it describes.
   internal links according to =:with-broken-links=.  Errors from user
   functions can propagate.
 - Attributes :: Where an entry accepts attributes, =#+ATTR__:= takes
-  precedence over =#+ATTR_HTML:=.  Normalize names to lower case, escape
-  attribute values and omit nil values.  Reject malformed attribute
-  specifications and duplicate names in the structured attribute list.
+  precedence over =#+ATTR_HTML:=.  Lowercase ASCII letters in names,
+  escape attribute values and omit nil values.  Reject malformed
+  attribute specifications and duplicate names in either attribute syntax.
   A supplied attribute list can replace default styling even when empty.
+  Names follow the HTML attribute-name syntax: one or more characters
+  other than controls, U+0020 SPACE, quotation marks, the greater-than
+  sign, slash, equal sign and noncharacters.  Other characters, including
+  =<= and non-ASCII letters, are allowed, and only ASCII letters are
+  case-insensitive.  See [[https://html.spec.whatwg.org/multipage/syntax.html#attributes-2][HTML attribute syntax]].
+  In =#+ATTR__:=, a symbol contributes its name and a keyword keeps its
+  leading colon: =#+ATTR__: (:id foo)= sets the attribute =:id=.  Write
+  names that cannot be written directly as Lisp symbols as strings, for
+  example =#+ATTR__: ("x;y" "red")= sets the attribute =x;y= to =red=.
   For names containing a colon or dot, use =#+ATTR__:=, for example
   =#+ATTR__: (xml:lang en)=.  Org's =#+ATTR_HTML:= parser may ignore
   such a name or include it in the preceding value.  For example,
@@ -736,8 +745,10 @@ A date without a clock is [2026-12-13 Sun].
 - Output :: Omit footnote section headings.  A normal heading goes
   inside the container selected by =HTML_CONTAINER= or =:html-container=
   (default =section=).  The property takes precedence.  A nil option
-  selects =div=.  Accept =section=, =article=, =aside=, =nav= and =div=
-  case-insensitively, plus the same ASCII custom element names as
+  selects =div=.  Accept =section=, =article=, =aside=, =nav=, =div=,
+  =header=, =footer=, =blockquote=, =figure=, =details=, =dialog=,
+  =form=, =fieldset= and =search= case-insensitively, plus the same ASCII
+  custom element names as
   [[#el-special-block][special blocks]] without a handler.  The inner template already supplies
   =main=.  The container owns the ID.  Put its heading
   before its contents.  =HTML_CONTAINER_CLASS= and =HTML_HEADLINE_CLASS=
@@ -797,10 +808,11 @@ A date without a clock is [2026-12-13 Sun].
   respects =date:= and =creator:=.  W3CTR uses functions for these
   regions.  The =ox-html= back-end also accepts string templates.
 - Logo :: The default formatter renders an explicit =#+HTML_LOGO:=
-  image even with =html-inline-images:nil=.  Org image links still
-  follow the configured image rules.  A clickable logo uses the same
-  path recognition as a [[#el-link][clickable image]] in the body.  A nil logo
-  formatter or a nil return value omits the logo.
+  image even with =html-inline-images:nil=.  The keyword expands Org
+  macros, and a bare Windows drive path becomes a file URI.  Org image
+  links still follow the configured image rules.  A clickable logo uses
+  the same path recognition as a [[#el-link][clickable image]] in the
+  body.  A nil logo formatter or a nil return value omits the logo.
 - Reject :: Invalid values or return types for the selected hooks,
   malformed logo input, invalid navigation settings, unsupported
   licenses and duplicate registered targets.  A disabled region does
