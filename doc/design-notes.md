@@ -38,6 +38,14 @@ then use the rules in INFO directly. A later options filter can replace
 the list, and is responsible for validating its replacement. This keeps
 image recognition free of repeated checks and per-export validation state.
 
+Org expands macros and parses `HTML_LINK_NAVBAR` and `HTML_LOGO` before
+options filters run. The back-end records the corresponding text in
+`:html-navbar-source` and `:html-logo-source` when parsed objects exist.
+The default formatters reuse those objects while the public option
+still matches its source. This avoids translating a link twice. A user
+filter can replace or clear `:html-link-navbar` or `:html-logo` without
+also editing the parsed objects.
+
 ID registration rejects duplicate owners immediately. URL fragment
 ambiguity depends on the final set of IDs. For both full and body-only
 exports, `org-w3ctr-final-function` walks the registered IDs once and

@@ -33,11 +33,11 @@ contracts it describes.
   attribute specifications and duplicate names in either attribute syntax.
   A supplied attribute list can replace default styling even when empty;
   an empty =#+ATTR__:= value or =#+ATTR__: ()= supplies an empty list.
-  Names follow the HTML attribute-name syntax: one or more characters
-  other than controls, U+0020 SPACE, quotation marks, the greater-than
-  sign, slash, equal sign and noncharacters.  Other characters, including
-  =<= and non-ASCII letters, are allowed, and only ASCII letters are
-  case-insensitive.  See [[https://html.spec.whatwg.org/multipage/syntax.html#attributes-2][HTML attribute syntax]].
+  Names must be nonempty and exclude controls, U+0020 SPACE, quotation
+  marks, angle brackets, slash, equal sign and noncharacters.  Only ASCII
+  letters are case-insensitive.  The [[https://html.spec.whatwg.org/multipage/syntax.html#attributes-2][HTML attribute syntax]] omits =<=
+  from its exclusion list, but the [[https://html.spec.whatwg.org/multipage/parsing.html#attribute-name-state][HTML tokenizer]] reports a parse error
+  for that character, so the exporter rejects it too.
   In =#+ATTR__:=, a symbol contributes its name and a keyword keeps its
   leading colon: =#+ATTR__: (:id foo)= sets the attribute =:id=.  Write
   names that cannot be written directly as Lisp symbols as strings, for
@@ -749,9 +749,8 @@ A date without a clock is [2026-12-13 Sun].
   inside the container selected by =HTML_CONTAINER= or =:html-container=
   (default =section=).  The property takes precedence.  A nil option
   selects =div=.  Accept =section=, =article=, =aside=, =nav=, =div=,
-  =header=, =footer=, =blockquote=, =figure=, =details=, =dialog=,
-  =form=, =fieldset= and =search= case-insensitively, plus the same ASCII
-  custom element names as
+  =blockquote=, =figure=, =fieldset= and =search= case-insensitively,
+  plus the same ASCII custom element names as
   [[#el-special-block][special blocks]] without a handler.  The inner template already supplies
   =main=.  The container owns the ID.  Put its heading
   before its contents.  =HTML_CONTAINER_CLASS= and =HTML_HEADLINE_CLASS=
@@ -812,10 +811,11 @@ A date without a clock is [2026-12-13 Sun].
   regions.  The =ox-html= back-end also accepts string templates.
 - Logo :: The default formatter renders an explicit =#+HTML_LOGO:=
   image even with =html-inline-images:nil=.  The keyword expands Org
-  macros, and a bare Windows drive path becomes a file URI.  Org image
-  links still follow the configured image rules.  A clickable logo uses
-  the same path recognition as a [[#el-link][clickable image]] in the
-  body.  A nil logo formatter or a nil return value omits the logo.
+  macros.  A bare Windows drive path becomes a file URI with literal
+  =#= and =%= encoded as =%23= and =%25=.  Org image links undergo link
+  translation once and follow the configured image rules.  A clickable
+  logo uses the same path recognition as a [[#el-link][clickable image]] in the body.
+  A nil logo formatter or a nil return value omits the logo.
 - Reject :: Invalid values or return types for the selected hooks,
   malformed logo input, invalid navigation settings, unsupported
   licenses and duplicate registered targets.  A disabled region does

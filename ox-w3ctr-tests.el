@@ -279,14 +279,13 @@ mismatch, and removes the advice in either case."
     ($s (widget-apply widget :match nil))
     (dolist (case-fold-search '(nil t))
       (dolist (tag '("section" "article" "aside" "nav" "div" "DIV" "Nav"
-                     "header" "footer" "blockquote" "figure"
-                     "details" "dialog" "form" "fieldset" "search"
-                     "Header"
+                     "blockquote" "figure" "fieldset" "search" "Figure"
                      "x-card" "a-b.c_d"))
         ($q (t--headline-container-tag-p tag) t)
         ($s (funcall safe tag))
         ($s (widget-apply widget :match tag)))
       (dolist (tag '("img" "BR" "main" "p" "span" "h3" "script" "table"
+                     "header" "footer" "details" "dialog" "form" "Header"
                      "body" "html" "unknown" "font-face" "My-card" ""
                      " div" "1bad" div 42))
         ($n (t--headline-container-tag-p tag))
@@ -1090,8 +1089,6 @@ decoding returns the input."
   ($l (t--check-attr-name ":class") ":class")
   ($l (t--check-attr-name "1abc") "1abc")
   ($l (t--check-attr-name "-x") "-x")
-  ($l (t--check-attr-name "a<b") "a<b")
-  ($l (t--check-attr-name "<") "<")
   ($l (t--check-attr-name ":id") ":id")
   ($l (t--check-attr-name :id) ":id")
   ($l (t--check-attr-name :ID) ":id")
@@ -1107,7 +1104,7 @@ decoding returns the input."
       (dolist (case-fold-search '(nil t))
         ($l (t--check-attr-name "ARIA-Label") "aria-label")
         ($l (t--check-attr-name "data-\u212a") "data-\u212a"))))
-  (dolist (bad '(nil "" "  " 123 "<x>" "a b" "a=b" [x] (a)
+  (dolist (bad '(nil "" "  " 123 "<" "a<b" "<x>" "a b" "a=b" [x] (a)
                      "a/b" "a\"b" "a'b" "a\nb" "a\n" "\na"))
     ($e! (t--check-attr-name bad) 'org-w3ctr-error))
   (dolist (bad (list (string #x7f) (string #x80) (string #x9f)
@@ -11339,12 +11336,14 @@ using `signal' for WINNER when the dispatcher signals an error."
                    ":END:\nBody.\n")
                'w3ctr t (list :with-toc nil :section-numbers nil
                               :html-container (if (eq via 'option) tag "section")))))
-    (dolist (tag '("section" "article" "aside" "nav" "div" "DIV" "x-card" "a-b.c_d"))
+    (dolist (tag '("section" "article" "aside" "nav" "div" "DIV"
+                   "blockquote" "figure" "fieldset" "search" "x-card" "a-b.c_d"))
       (let ((html (render tag 'option)))
         ($l html (render tag 'property))
         ($s (string-search (format "<%s id=\"h\">" tag) html))
         ($s (string-search (format "</%s>" tag) html))))
     (dolist (bad '("img" "BR" "p" "span" "h3" "main" "script" "table"
+                   "header" "footer" "details" "dialog" "form"
                    "unknown" "font-face" "My-card"))
       (dolist (via '(property option))
         (let ((err ($e! (render bad via) 'org-w3ctr-error)))
@@ -12944,11 +12943,6 @@ using `signal' for WINNER when the dispatcher signals an error."
                       "\n#+HTML_LOGO: {{{logo}}}\n\nBody.")
                   'w3ctr nil opts)))
         ($s (string-search "<img src=\"./logo.svg\" alt=\"\">" out))))
-    ;; Windows drive paths use a file URI.
-    ($s (string-search
-         "<img src=\"file:///C:/foo/logo.svg\" alt=\"\">"
-         (org-export-string-as "#+HTML_LOGO: C:/foo/logo.svg\n\nBody."
-                               'w3ctr nil opts)))
     ;; An explicitly empty file keyword overrides the configured logo.
     (let ((t-logo "./from-lisp.svg"))
       ($n (string-search "class=\"logo\""
@@ -12969,6 +12963,32 @@ using `signal' for WINNER when the dispatcher signals an error."
                 "#+title: T\n#+html_logo: [[./logo.svg]]\n\nbody"
                 'w3ctr nil (cons :html-logo-format-function (cons nil opts)))))
       ($n (string-match-p "class=\"logo\"" out)))))
+
+(ert-deftest t-logo-default-format-function-drive-paths ()
+  "Encode literal drive paths once and leave URL schemes alone."
+  (pcase-dolist (`(,input ,expected)
+                 '(("C:/foo/logo.svg" "file:///C:/foo/logo.svg")
+                   ("d:\\foo#1\\logo%20.svg" "file:///d:/foo%231/logo%2520.svg")
+                   ("C:/\u56fe/logo.svg" "file:///C:/%E5%9B%BE/logo.svg")
+                   ("x://example.org/logo.svg" "x://example.org/logo.svg")))
+    (let ((out (org-export-string-as
+                (concat "#+HTML_LOGO: " input "\n\nBody.") 'w3ctr nil
+                '(:html-head-include-style nil :html-include-fixup-js nil))))
+      ($s (string-search (format "<img src=\"%s\" alt=\"\">" expected) out)))))
+
+(ert-deftest t-logo-default-format-function-translation ()
+  "Translate an Org image link in a logo keyword exactly once."
+  (let* ((calls nil)
+         (org-link-translation-function
+          (lambda (type path)
+            (when (equal type "file")
+              (push path calls)
+              (cons type (concat "assets/" path)))))
+         (html (org-export-string-as
+                "#+MACRO: logo [[file:icon.png]]\n#+HTML_LOGO: {{{logo}}}\nBody."
+                'w3ctr nil '(:html-head-include-style nil :html-include-fixup-js nil))))
+    ($l calls '("icon.png"))
+    ($s (string-search "<img src=\"assets/icon.png\" alt=\"\">" html))))
 
 (ert-deftest t-logo-default-format-function-inline-images ()
   "The explicit logo remains an image when body images become links."
@@ -13254,6 +13274,30 @@ using `signal' for WINNER when the dispatcher signals an error."
   ($l (org-export-string-as
        "#+OPTIONS: html-style:nil cc-badges:t fixup-js:nil\nText" 'w3ctr t)
       (org-export-string-as "Text" 'w3ctr t)))
+
+(ert-deftest t-options-filter-replace-navbar-and-logo ()
+  "A user filter may replace or clear parsed navigation and logo keywords."
+  (let ((doc ($c "#+HTML_LINK_NAVBAR: [[https://old.org][Old]]\n"
+                 "#+HTML_LOGO: [[./old.svg]]\n\nBody."))
+        (t-head-include-style nil)
+        (t-include-fixup-js nil)
+        (t-link-home nil)
+        (t-link-up nil))
+    (dolist (replace '(nil t))
+      (let* ((org-export-filter-options-functions
+              (list (lambda (info _backend)
+                      (plist-put info :html-link-navbar
+                                 (and replace [("/new" . "New")]))
+                      (plist-put info :html-logo (and replace "[[./new.svg]]")))))
+             (html (org-export-string-as doc 'w3ctr)))
+        ($n (string-search "https://old.org" html))
+        ($n (string-search "./old.svg" html))
+        (if replace
+            (progn
+              ($s (string-search "<a href=\"/new\">New</a>" html))
+              ($s (string-search "<img src=\"./new.svg\"" html)))
+          ($n (string-search "id=\"navbar\"" html))
+          ($n (string-search "class=\"logo\"" html)))))))
 
 (ert-deftest t-options-filter-invalid-image-rules ()
   "Reject every invalid rule before user filters, even with images disabled."

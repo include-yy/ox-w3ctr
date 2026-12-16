@@ -77,8 +77,8 @@ Dead options (0 readers): **0**.
 | `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
-| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
-| `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
+| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function`, `org-w3ctr-options-filter` |
+| `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-options-filter` |
 | `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
 | `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | — | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-license` | — | `license` | `org-w3ctr-public-license` | — | — | `org-w3ctr-license-default-format-function` |
@@ -92,8 +92,8 @@ Dead options (0 readers): **0**.
 | `:html-toc-element` | — | — | `org-w3ctr-toc-element` | — | — | `org-w3ctr--get-info-toc-element` |
 | `:html-toc-title` | — | — | `org-w3ctr-toc-title` | — | — | `org-w3ctr--build-table-of-contents` |
 | `:html-toc-headline-format-function` | — | — | `org-w3ctr-toc-headline-format-function` | — | — | `org-w3ctr--build-toc` |
-| `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | — | — | `org-w3ctr-logo-default-format-function` |
-| `:html-logo-objects` | `HTML_LOGO` | — | — | `parse` | — | `org-w3ctr-logo-default-format-function` |
+| `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | — | — | `org-w3ctr-logo-default-format-function`, `org-w3ctr-options-filter` |
+| `:html-logo-objects` | `HTML_LOGO` | — | — | `parse` | — | `org-w3ctr-logo-default-format-function`, `org-w3ctr-options-filter` |
 | `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
 | `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-options-filter`, `org-w3ctr-template-1` |
 | `:html-fixup-js` | `HTML_FIXUP_JS` | — | `org-w3ctr-fixup-js` | `newline` | — | `org-w3ctr-template-1` |
@@ -150,7 +150,7 @@ Dead options (0 readers): **0**.
 | `:parse-tree` | — | `org-w3ctr--block-line-offset`, `org-w3ctr--document-body-roots`, `org-w3ctr--headline-id-tables`, `org-w3ctr--latex-server-output`, `org-w3ctr-example-block`, `org-w3ctr-src-block` | — |
 | `:translate-alist` | — | `org-w3ctr--render-toc-entries` | `org-w3ctr--render-toc-entries` |
 
-## 4. `ox-w3ctr` Private Runtime Slots (15 keys)
+## 4. `ox-w3ctr` Private Runtime Slots (17 keys)
 
 | Key | OINFO | Readers | Writers |
 |---|---|---|---|
@@ -162,8 +162,10 @@ Dead options (0 readers): **0**.
 | `:html-latex-cache` | — | `org-w3ctr--latex-document-cache` | `org-w3ctr--latex-document-cache` |
 | `:html-latex-targets` | — | `org-w3ctr--latex-finalize-body` | `org-w3ctr--latex-document-cache` |
 | `:html-link-description-errors` | yes | `org-w3ctr--check-link-description`, `org-w3ctr--record-link-problem` | `org-w3ctr--record-link-problem` |
+| `:html-logo-source` | — | `org-w3ctr-logo-default-format-function` | `org-w3ctr-options-filter` |
 | `:html-math-count` | — | `org-w3ctr--format-latex`, `org-w3ctr--has-math-p` | `org-w3ctr--format-latex` |
 | `:html-math-head` | — | `org-w3ctr-math-head-default-function` | `org-w3ctr--render-math-document` |
+| `:html-navbar-source` | — | `org-w3ctr--prepare-navbar` | `org-w3ctr-options-filter` |
 | `:html-reference-cache` | yes | `org-w3ctr--check-id-fragments`, `org-w3ctr--reference-cache` | `org-w3ctr--reference-cache` |
 | `:html-sexp-id-owners` | — | `org-w3ctr--register-sexp-ids` | `org-w3ctr--register-sexp-ids` |
 | `:html-special-block-registry-checked` | yes | `org-w3ctr--special-block-validate-registry` | `org-w3ctr--special-block-validate-registry` |

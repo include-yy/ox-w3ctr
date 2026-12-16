@@ -1177,8 +1177,9 @@ exported as list items."
   :type 'boolean
   :safe #'booleanp)
 
-;; Sectioning elements and flow containers can wrap both a heading and
-;; its body.  The inner template already supplies <main>.
+;; A global container must allow nested headings of the same kind.
+;; Forms cannot nest, nor can headers and footers.  Details requires
+;; a summary first, and a dialog hides its contents until opened.
 (defun t--headline-container-tag-p (tag)
   "Return t if TAG can wrap a normal heading and its contents.
 Match flow containers case-insensitively.  Custom elements follow the
@@ -1188,8 +1189,7 @@ same naming rules as special blocks."
   (and (stringp tag)
        (or (member (downcase tag)
                    '("section" "article" "aside" "nav" "div"
-                     "header" "footer" "blockquote" "figure"
-                     "details" "dialog" "form" "fieldset" "search"))
+                     "blockquote" "figure" "fieldset" "search"))
            (t--custom-element-name-p tag))
        t))
 
@@ -1197,9 +1197,8 @@ same naming rules as special blocks."
   "HTML element enclosing each normal heading and its contents.
 
 Use \"section\" (the default), \"article\", \"aside\", \"nav\", \"div\",
-\"header\", \"footer\", \"blockquote\", \"figure\", \"details\", \"dialog\",
-\"form\", \"fieldset\" or \"search\" in any letter case.  A custom element
-such as \"x-card\" must follow the ASCII naming rules of
+\"blockquote\", \"figure\", \"fieldset\" or \"search\" in any letter case.
+A custom element such as \"x-card\" must follow the ASCII naming rules of
 `org-w3ctr--custom-element-name-p'.  Nil selects \"div\".  \"main\" is not
 accepted because the inner template already supplies it.  A headline's
 HTML_CONTAINER property overrides this option.  An unsupported tag
@@ -2074,6 +2073,11 @@ The result is safe to use inside an HTML attribute value."
 ;; https://infra.spec.whatwg.org/#control
 ;; https://infra.spec.whatwg.org/#noncharacter
 ;;
+;; The syntax list above omits '<', but the HTML tokenizer reports
+;; unexpected-character-in-attribute-name for it.  Reject it here
+;; because attribute names are emitted verbatim.
+;; https://html.spec.whatwg.org/multipage/parsing.html#attribute-name-state
+;;
 ;; Names are emitted verbatim in start tags.  A symbol contributes its
 ;; name, so a keyword keeps its leading colon.  A name that cannot be
 ;; written directly as a symbol can be a string, e.g. the form
@@ -2083,10 +2087,9 @@ The result is safe to use inside an HTML attribute value."
 
 NAME must be a non-nil symbol or string; a symbol contributes its name,
 so a keyword keeps its leading colon.  A string name must be nonempty
-and follow the HTML attribute-name syntax: no controls, U+0020 SPACE,
-double or single quotes, `>', `/' or `=', and no noncharacters.  Other
-characters, including non-ASCII and `<', are allowed.  Signal
-`org-w3ctr-error' for an invalid name."
+and contain no controls, U+0020 SPACE, double or single quotes, angle
+brackets, `/', `=' or noncharacters.  Signal `org-w3ctr-error' for an
+invalid name."
   (declare (ftype (function (t) string))
            (important-return-value t))
   (let ((str (cond ((stringp name) name)
@@ -2097,7 +2100,7 @@ characters, including non-ASCII and `<', are allowed.  Signal
                        (lambda (char)
                          (or (<= char #x1f)
                              (and (<= #x7f char) (<= char #x9f))
-                             (memq char '(#x20 #x22 #x27 #x3e #x2f #x3d))
+                             (memq char '(#x20 #x22 #x27 #x2f #x3c #x3d #x3e))
                              (and (<= #xfdd0 char) (<= char #xfdef))
                              (memq (logand char #xffff) '(#xfffe #xffff))))
                        str)))
@@ -2234,8 +2237,8 @@ space, or \"\" when nothing is emitted."
 (defun t--load-file (file)
   "Read FILE as UTF-8 without BOM handling.
 
-Return the entire contents as a string, including surrounding whitespace
-and line endings.  A leading UTF-8 BOM is kept as U+FEFF; BOM-prefixed
+Return the contents as a string with Emacs's usual end-of-line
+conversion.  A leading UTF-8 BOM is kept as U+FEFF.  BOM-prefixed
 asset files are unsupported because the BOM would remain in the output.
 Signal `org-w3ctr-error' if FILE is a directory or cannot be read."
   (declare (ftype (function (string) string))
@@ -7626,7 +7629,7 @@ follows `src'.  Both `src' and attribute values are attribute-escaped."
   "Return the file name suffix for the HTML EXTENSION override.
 Nil uses `org-w3ctr-extension', defaulting to \"html\".  Add a leading
 dot only for a non-empty extension.  Signal `org-w3ctr-error' if the
-resolved extension is not a string."
+resolved extension is not a string or starts with a dot."
   (declare (ftype (function (t) string)) (important-return-value t))
   (let ((ext (or extension t-extension "html")))
     (unless (t--extension-p ext)
@@ -8754,6 +8757,7 @@ block used the `client' engine), the user's `:html-head' and
 
 ;; Options:
 ;; - :html-link-navbar (`org-w3ctr-link-navbar')
+;; - :html-navbar-objects, :html-navbar-source (internal)
 ;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
 ;; - :html-link-up (`org-w3ctr-link-up')
 ;; - :html-link-home (`org-w3ctr-link-home')
@@ -8868,7 +8872,7 @@ supplied as a list instead of a vector."
 
 (defun t--prepare-navbar (info)
   "Prepare the navigation bar in INFO for the default formatter.
-Use Org's parsed objects for the document keyword.  Apply the same
+Reuse Org's parsed objects while the keyword is unchanged.  Apply the same
 interpretation settings to Org text and objects supplied by Lisp.
 Skip body-only exports and disabled navbars.  Leave vectors and nil
 alone.  Custom navbar formatters receive the option unchanged.
@@ -8879,7 +8883,8 @@ Return nil."
     (cond
      ((or (null (t--pget info :html-navbar-format-function))
           (memq 'body-only (t--pget info :export-options))) nil)
-     (parsed (t--pput info :html-link-navbar parsed))
+     ((and parsed (equal value (t--pget info :html-navbar-source)))
+      (t--pput info :html-link-navbar parsed))
      ((or (stringp value) (consp value))
       ;; Org already processed parsed keywords before the formatter.
       ;; This pass mutates the nodes, so never give it the caller's list.
@@ -8888,8 +8893,6 @@ Return nil."
                           value (org-element-restriction 'keyword))
                        (t--copy-navbar-objects value))))
         (org-export--remove-uninterpreted-data objects info)
-        ;; Pruning and rendering must see the very same objects.
-        (t--pput info :html-navbar-objects objects)
         (t--pput info :html-link-navbar objects)))))
   nil)
 
@@ -9255,6 +9258,7 @@ headlines get no section number."
 ;; - :subtitle #+SUBTITLE:
 ;; - :html-navbar-format-function (`org-w3ctr-navbar-format-function')
 ;; - :html-logo (`org-w3ctr-logo')
+;; - :html-logo-objects, :html-logo-source (internal)
 ;; - :html-logo-format-function (`org-w3ctr-logo-format-function')
 ;; - :html-include-fixup-js (`org-w3ctr-include-fixup-js')
 ;; - :html-fixup-js (`org-w3ctr-fixup-js')
@@ -9446,6 +9450,11 @@ Signal `org-w3ctr-error' for any other content."
                    objects)))
     link))
 
+(defconst t--logo-drive-path-regexp
+  (rx string-start (any "A-Za-z") ":"
+      (or "\\" (seq "/" (or string-end (not (any "/"))))))
+  "Match a drive path prefix, excluding URLs such as x://host/logo.svg.")
+
 (defun t--logo-source-p (src)
   "Return non-nil if SRC is a bare image URL or file path.
 Recognize absolute URLs, image data URLs, Windows drive paths, paths
@@ -9453,7 +9462,7 @@ with a directory, and image file names.  A path with spaces can use
 Org bracket link syntax."
   (declare (ftype (function (string) t)) (pure t) (important-return-value t))
   (let ((case-fold-search t)
-        (drive (string-match-p (rx string-start alpha ":" (any "/\\")) src)))
+        (drive (string-match-p t--logo-drive-path-regexp src)))
     (and (not (string-match-p (rx (or space (any "<>") "[[")) src))
          (or drive
              (not (string-match-p (rx (any "\\")) src)))
@@ -9485,8 +9494,8 @@ Use a fresh cache for the logo and restore both settings on exit."
 (defun t-logo-default-format-function (info)
   "Return the header logo HTML for export INFO, or \"\".
 
-Read `:html-logo' from INFO.  Use the parsed HTML_LOGO keyword in
-`:html-logo-objects' when present, so macros in the keyword expand.
+Read `:html-logo' from INFO.  Reuse Org's parsed HTML_LOGO objects
+while the keyword is unchanged, so links are translated only once.
 Render a bare image source directly.  For Org syntax, export the single
 image link or clickable image.  A nil or blank value omits the logo.
 
@@ -9495,7 +9504,8 @@ Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
   (declare (ftype (function (list) string))
            (important-return-value t))
   (let* ((value (t--pget info :html-logo))
-         (parsed (t--pget info :html-logo-objects))
+         (parsed (and (equal value (t--pget info :html-logo-source))
+                      (t--pget info :html-logo-objects)))
          (logo (if parsed
                    (t--nw-trim (org-element-interpret-data parsed))
                  (if (stringp value) (t--nw-trim value) value)))
@@ -9504,14 +9514,17 @@ Wrap a non-blank result in `<div class=\"logo\">...</div>\\n'.  Signal
            ((null logo) "")
            ((and (stringp logo) (t--logo-source-p logo))
             (t--format-image
-             (if (string-match-p (rx string-start alpha ":" (any "/\\")) logo)
-                 (concat "file:///" (string-replace "\\" "/" logo))
+             (if (string-match-p t--logo-drive-path-regexp logo)
+                 (concat "file:///"
+                         (url-hexify-string (string-replace "\\" "/" logo)
+                                            t--file-url-path-chars))
                logo)))
            ((or (stringp logo) (proper-list-p logo))
-            (let ((objects (if (stringp logo)
-                               (org-element-parse-secondary-string
-                                logo (org-element-restriction 'keyword))
-                             logo)))
+            (let ((objects (or parsed
+                               (if (stringp logo)
+                                   (org-element-parse-secondary-string
+                                    logo (org-element-restriction 'keyword))
+                                 logo))))
               (t--render-logo-link (t--logo-image-link objects info) info)))
            (t (t-error "Invalid :html-logo value: %S" logo)))))
     (if (string-empty-p body) ""
@@ -9680,7 +9693,7 @@ Signal `org-w3ctr-error' on invalid input."
                 rule (error-message-string err))))))
 
 (defun t-options-filter (info _backend)
-  "Check document switches and image rules in INFO.
+  "Check switches and image rules and record parsed keyword sources in INFO.
 BACKEND is unused.  Return INFO.  Signal `org-w3ctr-error' for invalid
 switches or image rules even if the export omits the affected content.
 Clear cached reads before user filters can change INFO in place."
@@ -9702,6 +9715,14 @@ Clear cached reads before user filters can change INFO in place."
         (t--check-boolean-option "fixup-js"
                                  (t--pget info :html-include-fixup-js))
         (t--check-inline-image-rules (t--pget info :html-inline-image-rules))
+        ;; Org parses these keywords before running filters.  Remember
+        ;; which text the objects belong to before user filters run.
+        (when (t--pget info :html-navbar-objects)
+          (t--pput info :html-navbar-source
+                   (copy-sequence (t--pget info :html-link-navbar))))
+        (when (t--pget info :html-logo-objects)
+          (t--pput info :html-logo-source
+                   (copy-sequence (t--pget info :html-logo))))
         info)
     ;; Org runs backend filters first.  A user's `plist-put' preserves
     ;; INFO's identity, so the parse-tree filter could hit a stale value.
