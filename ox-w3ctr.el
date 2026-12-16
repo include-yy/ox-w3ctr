@@ -2869,25 +2869,30 @@ or restart the connection on demand."
 (defun t--jrpc-connect (name command)
   "Return a new `jsonrpc-process-connection' running COMMAND.
 
-NAME names the connection and its process.  `jsonrpc.el' creates a
-stderr buffer (`*NAME stderr*') during initialization and then calls the
-`:process' function, so the process is created there with that buffer
-wired as its stderr.  Passing an already-made process would leave the
-child's stderr merged into stdout and corrupt the protocol."
+NAME names the connection and its process.  The process factory wires
+stderr to the forwarding buffer created by `jsonrpc.el'.  If startup
+fails, release that buffer and its pipe and propagate the error."
   (declare (ftype (function (string list) t))
            (important-return-value t))
-  (make-instance
-   'jsonrpc-process-connection
-   :name name
-   :process (lambda (_conn)
-              (make-process
-               :name name
-               :command command
-               :connection-type 'pipe
-               :stderr (or (get-buffer (format "*%s stderr*" name))
-                           (t-error "Missing jsonrpc stderr buffer for %s"
-                                    name))
-               :noquery t :coding 'binary))))
+  ;; Predict the unique name before jsonrpc calls `generate-new-buffer'.
+  ;; `jsonrpc-stderr-buffer' is only usable after the factory returns.
+  (let ((stderr-name (generate-new-buffer-name (format "*%s stderr*" name))))
+    (make-instance
+     'jsonrpc-process-connection
+     :name name
+     :process
+     (lambda (_conn)
+       (let ((stderr (or (get-buffer stderr-name)
+                         (t-error "Missing jsonrpc stderr buffer for %s" name)))
+             proc)
+         (unwind-protect
+             (setq proc (make-process :name name :command command
+                                      :connection-type 'pipe :stderr stderr
+                                      :noquery t :coding 'binary))
+           (unless proc
+             ;; Do not forward the pipe's exit message to a new events buffer.
+             (let ((inhibit-modification-hooks t))
+               (kill-buffer stderr)))))))))
 
 (defun t--jrpc-live-connection (client)
   "Return CLIENT's connection if it is running, or nil without starting it."

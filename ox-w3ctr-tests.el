@@ -2369,6 +2369,36 @@ must be classified here so the exclusion list cannot drift silently."
                  "*ox-w3ctr-no-stderr events*"))
       (when (get-buffer b) (kill-buffer b)))))
 
+(ert-deftest t--jrpc-connect-start-failure ()
+  "A failed launch releases its stderr pipe and preserves existing buffers."
+  (dolist (collision '(nil t))
+    (let* ((name (make-temp-name "ox-w3ctr-test-launch-"))
+           (stderr-name (format "*%s stderr*" name))
+           (events-name (format "*%s events*" name))
+           (existing (and collision (generate-new-buffer stderr-name)))
+           (failure (list 'file-error "Cannot start server"))
+           stderr pipe)
+      (unwind-protect
+          (cl-letf (((symbol-function 'make-process)
+                     (lambda (&rest args)
+                       ;; Simulate failure after Emacs opens the stderr pipe.
+                       (setq stderr (plist-get args :stderr)
+                             pipe (make-pipe-process :name name :buffer stderr
+                                                     :noquery t))
+                       (signal failure))))
+            (dotimes (_ 2)
+              ($q ($e! (t--jrpc-connect name '("server")) 'file-error) failure)
+              ($s (processp pipe))
+              ($nq stderr existing)
+              ($n (process-live-p pipe))
+              ($n (buffer-live-p stderr))
+              ($q (get-buffer stderr-name) existing)
+              ($n (get-buffer events-name))))
+        (when (process-live-p pipe) (delete-process pipe))
+        (dolist (b (list stderr existing (get-buffer (concat stderr-name "<2>"))
+                         (get-buffer events-name)))
+          (when (buffer-live-p b) (kill-buffer b)))))))
+
 (ert-deftest t--jrpc-shutdown ()
   "Tests for `org-w3ctr--jrpc-shutdown'."
   ;; Even if the pipe closes before EOF, jsonrpc still owns cleanup.

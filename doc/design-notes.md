@@ -307,6 +307,11 @@ counts remain local to each export.
   to `make-process` as `:stderr` (the "bad coupling" jsonrpc.el itself
   flags with a FIXME).  Passing a ready process silently loses stderr
   separation and merges it into stdout, corrupting the stream.
+  Before constructing the connection, predict the unique buffer name
+  with `generate-new-buffer-name` so an existing buffer stays untouched.
+  If `make-process` fails, the factory kills the forwarding buffer and
+  its pipe. Suppressing modification hooks during cleanup prevents the
+  pipe's exit message from creating an orphaned events buffer.
 - **Reserve stdout for framed replies.** The helper sends console
   diagnostics to stderr. A MathJax loader failure rejects initialization
   with the original error so Emacs receives the missing component's name
