@@ -319,7 +319,7 @@ The contract:
 - It may signal an error; that counts as a failure.
 - =:available= is called with INFO and returns nil when the engine
   cannot run at all; an optional =:hint= string completes the
-  warning.
+  warning.  A blank =:hint= is ignored.
 
 An engine entry may use only =:fontify=, =:available= and =:hint=, with
 each key at most once.  Unknown or duplicate keys signal

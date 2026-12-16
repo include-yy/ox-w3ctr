@@ -7754,21 +7754,25 @@ COUNTER, a cons cell, has its car incremented on every call."
       ($s (stringp (plist-get shiki :hint))))
     ($n (t--fontify-engine 'no-such-engine))
     ($n (t--fontify-engine "font-lock")))
-  ;; `:hint' may be nil or a non-blank string.
+  ;; `:hint' may be nil or a string; a blank string is ignored.
   (let ((t-fontify-engines
          '((ok-nil :fontify ignore :available always :hint nil)
-           (ok-str :fontify ignore :available always :hint "needs x"))))
+           (ok-str :fontify ignore :available always :hint "needs x")
+           (ok-blank :fontify ignore :available always :hint "")
+           (ok-ws :fontify ignore :available always :hint "  \t "))))
     ($l (t--fontify-engine 'ok-nil)
         '(:fontify ignore :available always :hint nil))
     ($l (t--fontify-engine 'ok-str)
-        '(:fontify ignore :available always :hint "needs x")))
+        '(:fontify ignore :available always :hint "needs x"))
+    ($l (t--fontify-engine 'ok-blank)
+        '(:fontify ignore :available always :hint ""))
+    ($l (t--fontify-engine 'ok-ws)
+        '(:fontify ignore :available always :hint "  \t ")))
   ;; A malformed entry names the engine; only the entry asked for is
   ;; checked.
   (dolist (bad '((e) (e . bad) (e :available always) (e :fontify ignore)
                  (e :fontify 1 :available always)
                  (e :fontify ignore :available 1)
-                 (e :fontify ignore :available always :hint "")
-                 (e :fontify ignore :available always :hint "  \t ")
                  (e :fontify ignore :available always :hint x)
                  (e :fontify ignore :available always :avaliable always)
                  (e :fontify ignore :available always :fontify ignore)
@@ -7993,6 +7997,7 @@ COUNTER, a cons cell, has its car incremented on every call."
   (let ((t--fontify-last-state nil)
         (t-fontify-engines
          '((off :fontify ignore :available ignore :hint "needs x")
+           (blank :fontify ignore :available ignore :hint "  ")
            (bare :fontify ignore :available ignore)))
         (warnings nil))
     (cl-letf (((symbol-function 'display-warning)
@@ -8003,6 +8008,7 @@ COUNTER, a cons cell, has its car incremented on every call."
         ;; Twice: the warning comes once per engine and export.
         ($n (t--fontify-unavailable 'off info))
         ($n (t--fontify-unavailable 'off info))
+        ($n (t--fontify-unavailable 'blank info))
         ($n (t--fontify-unavailable 'bare info))
         ($l (t-test-fontify-count info 'unavailable 'off) 2)
         ($s (t-test-fontify-count info 'broken 'off)))
@@ -8012,6 +8018,7 @@ COUNTER, a cons cell, has its car incremented on every call."
         ($s (t-test-fontify-count info 'broken 'off))))
     ;; The hint is appended when the engine has one.
     ($l (nreverse warnings) '("Fontify engine off is unavailable: needs x"
+                              "Fontify engine blank is unavailable"
                               "Fontify engine bare is unavailable"))
     (let ((info (t-test-fontify-info :html-fontify-on-error 'error)))
       ($e!l (t--fontify-unavailable 'off info)

@@ -748,7 +748,8 @@ NAME is a non-boolean, non-keyword symbol used in
   engine is skipped without being called, and reported as
   `org-w3ctr-fontify-on-error' says.
 - `:hint', optionally, a string saying what the engine needs, added
-  to the message about an unavailable engine.
+  to the message about an unavailable engine; a blank string is
+  ignored.
 Each key may occur only once, and an unknown key signals
 `org-w3ctr-error' when the engine is selected.
 The `plain' engine is the last resort and must stay registered."
@@ -6115,7 +6116,7 @@ Return nil when no engine has that NAME.  Signal `org-w3ctr-error'
 unless `org-w3ctr-fontify-engines' is a list, or when NAME's entry
 is not a property list with distinct keys among `:fontify',
 `:available' and `:hint', the first two functions and `:hint' nil
-or a non-blank string."
+or a string (a blank string gives no hint)."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (unless (proper-list-p t-fontify-engines)
@@ -6126,8 +6127,7 @@ or a non-blank string."
       (unless (and (t--fontify-plist-p plist '(:fontify :available :hint))
                    (functionp (plist-get plist :fontify))
                    (functionp (plist-get plist :available))
-                   (let ((hint (plist-get plist :hint)))
-                     (or (null hint) (t--nw-p hint))))
+                   (string-or-null-p (plist-get plist :hint)))
         (t-error "Malformed fontify engine: %S" entry))
       plist)))
 
@@ -6294,7 +6294,7 @@ once per engine, or stay silent.  The message adds the engine's
   (let* ((state (t--fontify-state info))
          (policy (t--fontify-policy :html-fontify-on-error
                                     '(error warn silent) info))
-         (hint (plist-get (t--fontify-engine engine) :hint))
+         (hint (t--nw-p (plist-get (t--fontify-engine engine) :hint)))
          (msg (format "Fontify engine %s is unavailable%s"
                       engine (if hint (concat ": " hint) ""))))
     (t--fontify-note state 'unavailable engine)
