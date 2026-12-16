@@ -333,7 +333,9 @@ footnotes section."
           (and (consp v) (stringp (car v)) (stringp (cdr v)))))
 
 (defcustom t-footnote-separator ""
-  "Text inserted between footnote references adjacent in the Org source."
+  "Raw HTML inserted between adjacent footnote references.
+Whitespace between references in the Org source prevents insertion.
+The default empty string adds no separator."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -392,7 +394,7 @@ markup is described there."
       "-"
       (* (any "a-z0-9._-"))
       string-end)
-  "Regexp matching the ASCII subset of valid custom element names.
+  "Regexp for the ASCII name syntax used by this back-end.
 Match it with `org-w3ctr--custom-element-name-p', which turns off
 case folding and excludes `org-w3ctr--custom-element-reserved-regexp'.")
 
@@ -407,9 +409,10 @@ case folding and excludes `org-w3ctr--custom-element-reserved-regexp'.")
 Match with `case-fold-search' bound to nil.")
 
 (defun t--custom-element-name-p (name)
-  "Return t if string NAME is a valid custom element name.
-Follows the ASCII subset of the WHATWG valid custom element name
-rule and rejects the eight reserved SVG/MathML names."
+  "Return t if the back-end accepts NAME as a custom element name.
+NAME must start with a lowercase ASCII letter and contain a hyphen.
+Allow only lowercase ASCII letters, digits, dots, underscores and
+hyphens.  Exclude the eight reserved SVG and MathML names."
   (declare (ftype (function (string) boolean))
            (pure t) (important-return-value t))
   (let ((case-fold-search nil))
@@ -421,9 +424,11 @@ rule and rejects the eight reserved SVG/MathML names."
   "Alist of special block handlers and custom element definitions.
 
 Each entry is (NAME . PLIST) where NAME is a unique non-empty string
-matching the special block type.  Without `:handler', NAME must be a
-valid WHATWG custom element name and the block exports as
-<NAME>...</NAME> (an empty plist registers just the name).  Keys:
+matching the special block type.  Without `:handler', NAME must pass
+the ASCII naming rules of `org-w3ctr--custom-element-name-p'.  For
+example, (\"x-card\") alone exports the block as <x-card>...</x-card>.
+
+The following keys control rendering and resources.
 
 - `:handler'    function (ATTRS CONTENTS PARAMS INFO) returning the
                 complete HTML string; NAME needs no hyphen and may
@@ -528,11 +533,15 @@ an equation target."
   #'t-math-custom-default-format-function
   "Function formatting a LaTeX fragment or environment for `custom' mode.
 
-It is called with FRAG, the unescaped LaTeX string, and INFO, the
-info plist.  Return HTML, MathML or SVG to insert verbatim, or nil
-to emit nothing.  The default displays FRAG as HTML-escaped text.
-Bare \\ref{LABEL} and \\eqref{LABEL} bypass this function.  The exporter
-inserts them as HTML-escaped text.
+The function receives FRAG and the export plist INFO.  FRAG is
+unescaped LaTeX, including the original delimiters, as in \"$x$\".
+For environments the exporter removes common indentation.
+Return HTML, MathML or SVG to insert verbatim, or nil to emit nothing.
+The default displays FRAG as HTML-escaped text.
+
+The exporter emits blank formulas and undelimited fragments such as
+bare \\ref{LABEL} and \\eqref{LABEL} as HTML-escaped text without
+calling this function.
 
 Calls can occur out of document order, and the same fragment may be
 formatted again for a table of contents entry.  Keep the result
@@ -652,11 +661,10 @@ of the slugs live in the stylesheet (see `org-w3ctr-fontify-palette').
 FACE is a symbol other than nil, t or a keyword.  It need not be
 defined yet.  A SLUG starts with a lowercase ASCII letter followed
 by lowercase ASCII letters, digits or hyphens.  Several faces can
-share a slug.  A face without an entry is looked up through its
-`:inherit' chain (see `org-w3ctr-fontify-face-fallback'), so most
-derived faces need none.  `default' is deliberately absent: plain
-text gets no span.  Add your own pairs to
-`org-w3ctr-fontify-extra-faces' rather than here."
+share a slug.  For faces without an entry, see
+`org-w3ctr-fontify-face-fallback'.  The table omits `default' so
+plain text gets no span.  Add your own pairs to
+`org-w3ctr-fontify-extra-faces'."
   :group 'org-export-w3ctr
   :type t--fontify-faces-widget)
 
@@ -774,16 +782,18 @@ every code background of assets/style.css, in both themes."
 (defcustom t-fontify-face-fallback 'inherit
   "What to do with a face that has no slug of its own.
 
-- `inherit': follow the face's `:inherit' chain and use the first
-  ancestor with a slug; a face with none gets no span.
-- `inline': as `inherit', and a face still without a slug gets an
-  inline style built from its attributes.  Those depend on the
-  theme and display of the exporting Emacs, so the result is not
-  reproducible and ignores the page's light/dark switch.
-- `none': only faces listed in the tables count.
+All three settings follow `face-alias' after a direct lookup fails.
 
-Faces left without a slug are listed by
-`org-w3ctr-show-fontify-report'."
+- `none' stops there.
+- `inherit' also follows `:inherit' and uses the first ancestor
+  with a slug.
+- `inline' tries `inherit' first.  If no slug matches, it uses an
+  inline style when the face attributes yield CSS.  The style depends
+  on the exporting Emacs's theme and display and ignores the page's
+  light/dark switch.
+
+Text with neither a slug nor an inline style gets no span.
+See `org-w3ctr-show-fontify-report' for faces without a slug."
   :group 'org-export-w3ctr
   :type '(choice (const inherit) (const inline) (const none))
   :safe (lambda (v) (memq v '(inherit inline none))))
@@ -1213,11 +1223,10 @@ of the URL path, before any query or fragment.  For file links, the
 extension must end the file name.  Both ? and # are literal file
 name characters, and Org separates any ::search option beforehand.
 
-Data-URI images are supported explicitly, without automatic encoding:
-evaluate (org-link-set-parameters \"data\") once and add
-\(\"data\" . \".\") to this alist.  [[data:image/png;base64,...]]
-then exports as an <img> with an empty alt (the decorative-image
-marker)."
+To use data URIs, evaluate (org-link-set-parameters \"data\") once
+and add (\"data\" . \".\") to this alist.  Supply your own image data,
+as in [[data:image/png;base64,...]].  The exporter applies
+`url-encode-url' to the URI and uses an empty alt by default."
   :group 'org-export-w3ctr
   :type '(alist :key-type string :value-type regexp))
 
@@ -1238,17 +1247,22 @@ is non-nil."
 (defcustom t-external-link-function #'t-external-link-default-function
   "Function to resolve cross-file links with a target fragment.
 
-It is called with five arguments: TYPE, RAW-PATH, PATH, OPTION, and INFO.
+The function receives five arguments.
 - TYPE     `file' for a `file:' link with a search option, or `id' for
            a cross-file `id:' link.
-- RAW-PATH the target Org file path (string).
-- PATH     the target file URL with its path percent-encoded (string).
+- RAW-PATH the file path supplied by Org, before URL conversion.
+- PATH     the file URL after any conversion relative to
+           `:base-directory', extension rewriting and percent-encoding.
 - OPTION   the search option string (for `file', such as \"#custom-id\"
            or \"*Heading\") or the Org ID string (for `id').
 - INFO     the export info plist.
 
-It must return the resolved href string (for example
-\"other.html#custom-id\"), or signal `org-w3ctr-error'.  The default is
+For example, with default settings, [[file:./some page.org::#jump]]
+gives RAW-PATH \"./some page.org\", PATH \"./some%20page.html\" and
+OPTION \"#jump\".
+
+Return the resolved URL without HTML escaping, or signal
+`org-w3ctr-error'.  The default is
 `org-w3ctr-external-link-default-function', which accepts `#custom-id'
 fragments on `file:' links and signals `org-w3ctr-error' otherwise."
   :group 'org-export-w3ctr
@@ -1312,12 +1326,12 @@ name.  For example, the prefix \"tag-\" gives a@b the class \"tag-a_b\"."
   #'t-headline-default-format-function
   "Function to format headline text.
 
-This function will be called with six arguments:
-- TODO      the todo keyword (string or nil).
-- TODO-TYPE the type of todo (symbol: `todo', `done', nil).
+The function receives six arguments.
+- TODO      the TODO keyword as HTML, or nil.
+- TODO-TYPE the symbol `todo', `done' or nil.
 - PRIORITY  the priority of the headline (integer or nil).
-- TEXT      the main headline text (string).
-- TAGS      the tags (list of string).
+- TEXT      the main headline text as HTML, including inline markup.
+- TAGS      a list of raw tag strings.  Escape them for HTML output.
 - INFO      the export options (plist).
 
 The function should return the formatted HTML string for the headline.
@@ -1392,12 +1406,14 @@ Turning off self-links preserves section IDs and links from the TOC."
   #'t-heading-default-format-function
   "Function to format the heading block.
 
-The function is called with six arguments:
+The function receives six arguments.
 - HEADLINE the headline element.
-- TITLE    the headline title HTML (string).
+- TITLE    the HTML returned by `org-w3ctr-headline-format-function'.
 - H        the heading tag name (for example, \"h2\").
-- ID       the reference id (string).
-- CLASS    the `:HTML_HEADLINE_CLASS:' value (string or nil).
+- ID       the container's literal ID.  For a self-link, use
+           (concat \"#\" (url-hexify-string id)) as the URL.
+- CLASS    the validated HTML_HEADLINE_CLASS names joined by single
+           spaces, or nil when absent or blank.
 - INFO     the export options (plist).
 
 It returns the HTML for the heading element (for example,
@@ -1656,11 +1672,12 @@ entirely, set `org-w3ctr-navbar-format-function' to nil."
 
 Set this option to nil to disable the navbar.  Otherwise the function
 receives the export INFO plist and returns the complete navbar HTML
-as a string, or nil to omit the navbar for this export.  A custom
-function receives `:html-link-navbar' unchanged;
-`org-w3ctr-navbar-default-format-function' prepares and validates it.
+as a string, or nil to omit the navbar for this export.
 
-See `org-w3ctr-navbar-default-format-function' for an example."
+A custom function receives `:html-link-navbar' unchanged.  For repeated
+#+HTML_LINK_NAVBAR: keywords this option holds the first value.
+The default `org-w3ctr-navbar-default-format-function' uses Org's
+combined parse of all occurrences unless a filter changes the option."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "Disable" nil) function))
 
@@ -1863,13 +1880,12 @@ The HTML_LOGO keyword supplies its text in `:html-logo'.  See
   :type '(choice (const :tag "Disable" nil) function))
 
 (defcustom t-include-fixup-js t
-  "Whether to include the fixup JavaScript in the exported HTML.
+  "Non-nil means include the fixup JavaScript in the exported HTML.
 
 Set `fixup-js' to t or nil on the #+OPTIONS line.
-When t, the fixup script is embedded before the closing </body>
-tag: the document's own `:html-fixup-js' when set, otherwise the
-`assets/fixup.js' shipped with the package.  When nil, no script is
-emitted."
+When enabled, insert a non-blank `:html-fixup-js' before </body>,
+using the bundled `assets/fixup.js' when the option is nil or blank.
+Disabling fixup leaves other scripts, including MathJax, unaffected."
   :group 'org-export-w3ctr
   :type 'boolean
   :safe #'booleanp)
@@ -1915,12 +1931,13 @@ Warning: non-nil may break indentation of source code blocks."
 
 (eval-and-compile
   (defvar t-oinfo-enabled t
-    "Non-nil means enable the OINFO cache at compile/load time.
+    "Non-nil means enable OINFO when compiling or loading the source.
 
 When nil, `org-w3ctr--pget' and `org-w3ctr--pput' expand to plain
-`plist-get' and `plist-put' calls with no oclosures.  Changes take
-effect only after recompiling or reloading the file; check
-`org-w3ctr--oinfo-cache-p' for the value active in this build.
+`plist-get' and `plist-put' calls with no oclosures.  To change the
+setting, load the source directly or recompile and load the result.
+An existing .elc retains its compile-time choice.  Check
+`org-w3ctr--oinfo-cache-p' for the active setting.
 
 This is a build-time switch for benchmarking and verifying the
 cache against the plain path; releases ship with it enabled.")
@@ -3009,7 +3026,10 @@ clear the cache.  This forces the exporter to re-read the file."
   "Callable JSON-RPC client.
 
 NAME - the client and connection name.
-CONN - the live `jsonrpc-process-connection', or nil before first use.
+CONN - the last `jsonrpc-process-connection', or nil before first use
+       or after shutdown.  An idle exit leaves the connection available
+       for log inspection.  Use `org-w3ctr--jrpc-live-connection' to
+       check whether the process is running.
 CACHE - a plist of validated results reusable while CONN is live.
 TIMEOUT - the default per-request timeout, in seconds.
 COMMAND - the argv used to (re)start the server.
@@ -3129,10 +3149,10 @@ surfaces as `jsonrpc-error'."
   '(renderMathDocument highlight highlightLanguages)
   "The RPC methods ox-w3ctr exposes from the jstools helper.
 
-`renderMathDocument' renders one or more formulas in an isolated document;
-`highlight' and `highlightLanguages' fontify code (see
-`org-w3ctr--shiki-tokens').  The Node helper also answers the test
-methods `echo' and `add'; they stay unexposed.")
+`renderMathDocument' renders formulas in an isolated document.
+`highlight' returns tokens for a code block.  `highlightLanguages'
+lists the languages supported by Shiki.  The helper's test methods
+`echo' and `add' are unavailable through this client.")
 
 (defvar t--jstools
   (t--jrpc-make "ox-w3ctr-jstools"

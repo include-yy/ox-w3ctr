@@ -63,9 +63,11 @@ handler must be registered in `org-w3ctr-special-block-alist`, a
 - With `:handler`: arbitrary HTML output for any non-empty `NAME` (no
   hyphen required, may override built-in types); cannot be combined with
   a non-blank `:template` or `:transform`.
-- Without `:handler`: a W3C custom element (`NAME` must pass the WHATWG
-  custom element name check), supporting optional `:transform` and
-  `:template` (Declarative Shadow DOM) in `org-w3ctr--special-block-custom`.
+- Without `:handler`, `org-w3ctr--special-block-custom` emits a custom
+  element with optional `:transform` and `:template` (Declarative Shadow
+  DOM). The back-end requires a lowercase ASCII letter first, at least
+  one hyphen, and only lowercase ASCII letters, digits, dots, underscores
+  and hyphens. It also rejects the eight reserved SVG and MathML names.
 - Both kinds share on-demand `<head>` asset injection via
   `org-w3ctr-special-block-head-default-function` (`:css` and `:src`
   accept a URL string or list of URL strings; `:style` and `:script`

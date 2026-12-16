@@ -133,8 +133,8 @@ This paragraph comes from the saved contents of a dynamic block.
   number assigned by Org.
 - Output :: Link the key to =#fn-KEY=.  Wrap the link and the definition
   label with the literal pair in =:html-footnote-wrapper=.  Insert
-  =:html-footnote-separator= only between adjacent references with no
-  intervening whitespace.  See [[#el-inner-template][definition placement]].
+  =:html-footnote-separator= as raw HTML only between adjacent references
+  with no intervening whitespace.  See [[#el-inner-template][definition placement]].
 - Reject :: A wrapper other than a pair of strings.
 - ox-html :: Its default uses superscript references.  W3CTR puts
   square brackets around each link and its definition label.
@@ -193,7 +193,10 @@ A quote can contain a paragraph with *emphasis*.
 
 - Input :: Block type, opening parameters, attributes, named ID and
   =:html-special-block-alist=.  A registered handler receives the
-  attribute string, body, parameters and export properties.
+  attribute string, body, parameters and export properties.  A registered
+  type without a handler must start with a lowercase ASCII letter,
+  contain a hyphen and use only lowercase ASCII letters, digits, dots,
+  underscores and hyphens.  The eight reserved names are excluded.
 - Output :: A handler supplies the complete HTML.  A registered custom
   element uses its own tag, optional template, optional self-link and
   transformed or original body.  Otherwise a type in
@@ -371,10 +374,12 @@ First line
   In MathJax modes join repeated =#+HTML_LATEX:= values in source order.
 - Output :: Org handles omission and verbatim text.  Client MathJax
   receives escaped TeX with normalized delimiters.  Server modes emit
-  MathML or SVG and resolve forward references.  The custom mode calls
-  =:html-math-custom-format-function= on math and leaves bare references
-  as text.  Server-rendered math inside links loses its own navigation
-  links.  In index copies it also loses equation targets.
+  MathML or SVG and resolve forward references.  Custom mode passes
+  non-blank math with its delimiters to =:html-math-custom-format-function=.
+  Blank formulas and undelimited fragments, including bare references,
+  bypass the callback and appear as escaped text.  Server-rendered math
+  inside links loses its own navigation links.  In index copies it also
+  loses equation targets.
 - Metadata :: In server modes, each formula in the document title,
   subtitle and default navbar is independent.  It can use macros
   from =#+HTML_LATEX:=.  Reject equation targets and references to
@@ -821,6 +826,8 @@ A date without a clock is [2026-12-13 Sun].
   functions.  A nil function stays disabled.  The default preamble
   respects =date:= and =creator:=.  W3CTR uses functions for these
   regions.  The =ox-html= back-end also accepts string templates.
+  Setting =fixup-js:nil= omits the fixup script and leaves MathJax
+  and other scripts unaffected.
 - Logo :: The default formatter renders an explicit =#+HTML_LOGO:=
   image even with =html-inline-images:nil=.  The keyword expands Org
   macros.  A bare Windows drive path becomes a file URI with literal

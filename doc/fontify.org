@@ -154,21 +154,21 @@ before loading the mode.  A slug begins with a lowercase ASCII letter
 and continues with lowercase ASCII letters, digits or hyphens.  Several
 faces can share one slug.
 
-A face without an entry is looked up through its =:inherit= chain:
-=font-lock-function-call-face= inherits from
-=font-lock-function-name-face=, so it gets =f= without an entry of
-its own.  The option =org-w3ctr-fontify-face-fallback= (default =inherit=)
-selects the policy shown below.
+The engine first looks up the face itself, then follows =face-alias=.
+If neither yields a slug, the next step depends on
+=org-w3ctr-fontify-face-fallback= (default =inherit=).
 
-| Value     | A face without an entry ...                                 |
-|-----------+-------------------------------------------------------------|
-| =inherit= | uses its first ancestor with an entry, else gets no span    |
-| =inline=  | as =inherit=, else gets =style="..."= from its attributes  |
-| =none=    | gets no span                                                |
+| Value     | What happens after direct and alias lookup                |
+|-----------+-----------------------------------------------------------|
+| =inherit= | Follow =:inherit= and use the first ancestor with a slug. |
+| =inline=  | Try =inherit=, then use any CSS the face can supply.      |
+| =none=    | Stop without following =:inherit=.                        |
 
-=inline= copies colours from the exporting Emacs, so the output
-depends on its theme and ignores the page's light/dark switch; it is
-off by default.
+For example, =font-lock-function-call-face= inherits from
+=font-lock-function-name-face=, so the default policy gives it =f=.
+If no face in a run yields a slug or an inline style, the text gets no
+span.  Inline colours depend on the exporting Emacs's theme and display
+and ignore the page's light/dark switch.
 
 The shipped slugs:
 

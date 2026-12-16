@@ -316,9 +316,14 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   such as `[("../index.html" . "Home")]`, or nil. An empty
   `#+HTML_LINK_NAVBAR:` overrides those settings and selects the
   legacy Home/Up links. Setting `org-w3ctr-navbar-format-function` to
-  nil also disables legacy navigation. The home URL does not rewrite
-  file links. A custom file or cross-file ID resolver receives the
-  original path separately from the URL.
+  nil also disables legacy navigation. For repeated `#+HTML_LINK_NAVBAR:`
+  keywords, the default formatter uses all occurrences. A custom
+  formatter receives the first value in `:html-link-navbar`.
+  The home URL does not rewrite file links. A custom file or cross-file
+  ID resolver receives the path from Org separately from the encoded
+  URL. With the defaults, `[[file:./some page.org::#jump]]` supplies
+  `./some page.org` as RAW-PATH, `./some%20page.html` as PATH and
+  `#jump` as OPTION.
 - **Special blocks.** On the built-in path, explicit attributes replace
   the default type class. Include the desired class in the supplied
   attributes if you want to keep it.
@@ -328,9 +333,12 @@ These keys have no same-name W3CTR declaration. An alternative may cover only pa
   to keep both classes. A captioned source block gets the automatic
   `example` class only in the absence of explicit attributes.
 - **Headlines.** `:html-headline-format-function` receives TODO,
-  TODO-TYPE, PRIORITY, TEXT, TAGS and INFO. The separate heading
-  formatter controls the outer heading. `tags:not-in-toc` suppresses
-  tags in the TOC. The h6 ceiling always applies.
+  TODO-TYPE, PRIORITY, TEXT, TAGS and INFO. TODO and TEXT already
+  contain HTML. Escape the raw strings in TAGS when inserting them.
+  The outer heading formatter receives the resulting TITLE as HTML,
+  the container's literal ID and the normalized class names. Encode
+  ID once with `url-hexify-string` when building a self-link.
+  `tags:not-in-toc` suppresses tags in the TOC. The h6 ceiling always applies.
 - **Math.** Both MathJax paths read `#+HTML_LATEX:` lines in source order.
   Client mode inserts the definitions before the visible title. Server
   mode sends them with the body batch and with each independent formula
