@@ -53,9 +53,9 @@ contracts it describes.
   name, and Org links to the result reach its generated target.
   Entries that need a target without a name say so.
   Use explicit IDs for permanent references.
-- Unique IDs :: Reject an empty explicit ID or one containing NUL,
-  ASCII whitespace, a quote, an angle bracket or an ampersand.  Two
-  different owners cannot claim the same registered HTML ID.  A repeated
+- Unique IDs :: Reject an empty explicit ID or one containing NUL or
+  ASCII whitespace.  Two different owners cannot claim the same
+  registered HTML ID.  A repeated
   lookup of the same owner preserves its ID.  Keep the literal ID in
   the HTML and percent-encode it once in URL fragments.  For full and
   body-only exports, the final output filter rejects two distinct

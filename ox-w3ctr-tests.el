@@ -1528,10 +1528,10 @@ decoding returns the input."
   ($l (t--check-id "a\ufffdb" "id") "a\ufffdb")
   ($l (t--check-id "a\u00a0b" "id") "a\u00a0b")
   ($l (t--check-id "a=b#c%d?e" "id") "a=b#c%d?e")
+  ($l (t--check-id "a\"b'c<d>e&f" "id") "a\"b'c<d>e&f")
   ($e!l (t--check-id "a b" "CUSTOM_ID")
         '(org-w3ctr-error "Invalid CUSTOM_ID value: \"a b\""))
-  (dolist (bad '("" "a\0b" "a b" "a\tb" "a\nb" "a\fb" "a\rb"
-                 "a\"b" "a'b" "a<b" "a>b" "a&b" nil 123))
+  (dolist (bad '("" "a\0b" "a b" "a\tb" "a\nb" "a\fb" "a\rb" nil 123))
     ($e! (t--check-id bad "CUSTOM_ID") 'org-w3ctr-error)))
 
 (ert-deftest t--reference ()
@@ -1549,10 +1549,13 @@ decoding returns the input."
   (let ((para (t-get-element "#+name: a b\nhello" 'paragraph)))
     ($e!l (t--reference para (list :foo 1))
           '(org-w3ctr-error "Invalid NAME value: \"a b\"")))
-  (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a\"b\n:END:"
+  (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a b\n:END:"
                           'headline)))
     ($e!l (t--reference h (list :foo 1))
-          '(org-w3ctr-error "Invalid ID value: \"a\\\"b\"")))
+          '(org-w3ctr-error "Invalid ID value: \"a b\"")))
+  (let ((h (t-get-element "* H\n:PROPERTIES:\n:ID: a&b\n:END:"
+                          'headline)))
+    ($l (t--reference h (list :foo 1)) "ID-a&b"))
   ;; NAME wins over ID when both are present.
   ($l (t--reference '(paragraph (:name "my-name" :ID "my-uid")) (list :foo 1))
       "my-name")
@@ -1647,10 +1650,12 @@ decoding returns the input."
     ($l (t--explicit-id '("id" . "custom") el1 info) "custom")
     ($e!l (t--explicit-id '("id" . "custom") el2 info)
           '(org-w3ctr-error "Duplicate HTML id \"custom\""))
-    ;; Boolean, empty, whitespace, or special-character values signal.
-    (dolist (bad '(t "" "  " "a b" "a&b" "a\"b"))
+    ;; Boolean, empty, and whitespace values signal.
+    (dolist (bad '(t "" "  " "a b"))
       ($e!l (t--explicit-id (cons "id" bad) el2 info)
-            `(org-w3ctr-error ,(format "Invalid id value: %S" bad))))))
+            `(org-w3ctr-error ,(format "Invalid id value: %S" bad))))
+    ;; Other characters are valid IDs.
+    ($l (t--explicit-id '("id" . "a&b") el2 info) "a&b")))
 
 (ert-deftest t--element-id ()
   "Tests for `org-w3ctr--element-id'."
@@ -1805,11 +1810,14 @@ must be classified here so the exclusion list cannot drift silently."
     ($l (t--format-ir-attrs '(("id" . nil) ("class" . "a"))
                             named (list :dummy 1) t)
         " class=\"a\"")
-    ;; Invalid explicit ids (boolean, empty, whitespace, special chars) signal.
-    (dolist (bad '(t "" "  " "a b" "a&b"))
+    ;; Invalid explicit ids (boolean, empty, whitespace) signal.
+    (dolist (bad '(t "" "  " "a b"))
       ($e! (t--format-ir-attrs (list (cons "id" bad))
                                named (list :dummy 1) t)
            'org-w3ctr-error))
+    ;; Other characters are valid and attribute-escaped.
+    ($l (t--format-ir-attrs '(("id" . "a&b")) named (list :dummy 1) t)
+        " id=\"a&amp;b\"")
     ;; An unnamed element with NAMED-ONLY t gets no id; with nil it gets a hash.
     ($l (t--format-ir-attrs '(("class" . "a")) plain info t) " class=\"a\"")
     ($l (t--format-ir-attrs nil plain info t) "")
@@ -8735,7 +8743,9 @@ using `signal' for WINNER when the dispatcher signals an error."
              (render (concat "#+name: nm\n#+caption: *Bold*\n" attrs)))))
       ($s (string-search "<div>\n<span>C</span>\n<pre>"
                          (render "#+caption: C\n#+attr_html: :id\n")))
-      ($e! (render "#+caption: C\n#+attr__: (id \"a&b\")\n") 'org-w3ctr-error))))
+      ($s (string-search "<div id=\"a&amp;b\">\n<span>C</span>\n<pre>"
+                         (render "#+caption: C\n#+attr__: (id \"a&b\")\n")))
+      ($e! (render "#+caption: C\n#+attr__: (id \"a b\")\n") 'org-w3ctr-error))))
 
 (ert-deftest t-src-block-self-link ()
   "Link to the emitted wrapper id only when the source block requests it."
@@ -10337,11 +10347,13 @@ using `signal' for WINNER when the dispatcher signals an error."
          "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n[[#h][$x$]]"
          'w3ctr t '(:with-latex nil))
         '(org-w3ctr-error "Link to headline #h requires a description"))
-  ;; Invalid CUSTOM_ID is rejected by `org-w3ctr--check-id'.
-  ($e! (org-export-string-as
-        "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: a\"&b\n:END:\n\n[[#a\"&b][go]]"
-        'w3ctr t '(:section-numbers nil))
-       'org-w3ctr-error))
+  ;; Special characters in CUSTOM_ID are escaped in the output.
+  (let ((out (org-export-string-as
+              ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: a\"&b\n:END:\n\n"
+                  "[[#a\"&b][go]]")
+              'w3ctr t '(:section-numbers nil))))
+    ($s (string-search "<section id=\"a&quot;&amp;b\">" out))
+    ($s (string-search "<a href=\"#a%22%26b\">go</a>" out))))
 
 (ert-deftest t--link-target ()
   "Tests for `org-w3ctr--link-target'."
@@ -10504,12 +10516,13 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($s (string-search "<a href=\"#x%2541\">head</a>" out))
     ($s (string-search "<a href=\"#x%2542\">block</a>" out))
     ($s (string-search "<a href=\"#x%2542\" class=\"coderef\">sc</a>" out)))
-  ;; Invalid characters in the defining block's explicit id signal.
-  ($e! (org-export-string-as
-        ($c "#+attr__: (id \"a&b\")\n#+begin_example\nx (ref:sc)\n"
-            "#+end_example\n\nSee [[(sc)]].")
-        'w3ctr t)
-       'org-w3ctr-error)
+  ;; Special characters in the defining block's explicit id are escaped.
+  (let ((out (org-export-string-as
+              ($c "#+attr__: (id \"a&b\")\n#+begin_example\nx (ref:sc)\n"
+                  "#+end_example\n\nSee [[(sc)]].")
+              'w3ctr t)))
+    ($s (string-search "id=\"a&amp;b\"" out))
+    ($s (string-search "<a href=\"#a%26b\" class=\"coderef\">sc</a>" out)))
   ;; A dangling label signals with its name.
   ($e!l (t--link-coderef "nope" nil (list :parse-tree nil))
         '(org-w3ctr-error "No example or source block defines (ref:nope)"))

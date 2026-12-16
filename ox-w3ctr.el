@@ -2319,12 +2319,12 @@ ID is the candidate string and KIND is a label (such as \"CUSTOM_ID\",
 \"NAME\", \"ID\", or \"id\") for error messages.
 
 Signal `org-w3ctr-error' when ID is not a non-empty string, or when it
-contains NUL, ASCII whitespace, or any of the characters \", ', <, >, or &."
+contains NUL or ASCII whitespace."
   (declare (ftype (function (t string) string))
            (important-return-value t))
   (unless (and (stringp id)
                (not (string-empty-p id))
-               (not (string-match-p "[\0 \t\n\f\r\"'<>&]" id)))
+               (not (string-match-p "[\0 \t\n\f\r]" id)))
     (t-error "Invalid %s value: %S" kind id))
   id)
 
