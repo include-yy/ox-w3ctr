@@ -1277,7 +1277,18 @@ See https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/na
                          (and (proper-list-p entry) (length= entry 2)
                               (t--viewport-key (car entry))
                               (widget-group-match widget entry)))
-                (choice (symbol :value width) string)
+                ;; Customize calls :validate when applying edits.  The
+                ;; entry's :match only checks values supplied up front.
+                (choice :validate
+                        (lambda (widget)
+                          (or (widget-choice-validate widget)
+                              (let* ((field (car (widget-get widget :children)))
+                                     (key (widget-value field)))
+                                (unless (t--viewport-key key)
+                                  (widget-put field :error
+                                              (format "Invalid viewport key: %S" key))
+                                  field))))
+                        (symbol :value width) string)
                 (choice string (const :tag "Omit" nil)))))
 
 (defcustom t-meta-tags #'t-meta-tags-default
@@ -8522,8 +8533,8 @@ otherwise return nil."
   "Build the viewport <meta> tag from `:html-viewport'.
 
 INFO is the info plist.  Validate that `:html-viewport' is a proper
-list of (KEY VALUE) pairs, where KEY is a non-nil symbol or non-blank
-string and VALUE is a string or nil.  Keep entries whose VALUE is
+list of (KEY VALUE) pairs, where KEY passes `org-w3ctr--viewport-key'
+and VALUE is a string or nil.  Keep entries whose VALUE is
 non-whitespace, format them as key=value pairs separated by commas,
 and return nil when nothing remains.  Signal `org-w3ctr-error' for
 malformed options."
