@@ -408,8 +408,8 @@ valid WHATWG custom element name and the block exports as
                 complete HTML string; NAME needs no hyphen and may
                 override special block types such as note or section.
                 Org parses quote as a separate element type with its
-                own transcoder.  Incompatible with `:transform' and
-                `:template'.
+                own transcoder.  Incompatible with `:transform' and a
+                non-blank `:template'.
 - `:transform'  function (CONTENTS PARAMS INFO) returning preprocessed
                 inner HTML for a custom element.
 - `:template'   raw HTML string inserted before a custom element's
@@ -3299,7 +3299,7 @@ Signal `org-w3ctr-error' if its name, keys, or values are invalid."
     (when (and handler (not (functionp handler)))
       (t-error "Invalid :handler for %s: %S" name handler))
     (if handler
-        (when (or (plist-get val :template)
+        (when (or (t--nw-p (plist-get val :template))
                   (plist-get val :transform))
           (t-error
            ":handler cannot be combined with :template or :transform for %s"

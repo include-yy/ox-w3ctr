@@ -3265,6 +3265,14 @@ int a = 1;</code></p>\n</details>")
            :transform ,(lambda (c _p _i) c)))
         '(org-w3ctr-error
           ":handler cannot be combined with :template or :transform for callout"))
+  ;; A blank :template is absent for the handler conflict check.
+  (dolist (tpl '("" "  \n"))
+    ($l (t--special-block-validate-entry
+         `("callout" :handler ,(lambda (_a c _p _i) c) :template ,tpl))
+        "callout"))
+  ($e!l (t--special-block-validate-entry
+         `("callout" :handler ,(lambda (_a c _p _i) c) :template 42))
+        '(org-w3ctr-error "Invalid :template for callout: 42"))
   ;; Built-in asset/template keys reject non-strings (and bad lists).
   ($e!l (t--special-block-validate-entry '("a-b" :template 42))
         '(org-w3ctr-error "Invalid :template for a-b: 42"))
