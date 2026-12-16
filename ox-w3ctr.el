@@ -104,16 +104,19 @@
 (defconst t-version "0.3.3"
   "Version string of the ox-w3ctr package.")
 
-(defconst t--dir
-  (file-name-directory (or load-file-name buffer-file-name default-directory))
-  "The root directory of the ox-w3ctr package.")
-
 (define-error 't-error "ox-w3ctr-error")
 
 (defun t-error (string &rest args)
   "Signal an `org-w3ctr-error' error.  STRING is formatted with ARGS."
   (declare (ftype (function (string &rest t) nil)))
   (signal 't-error (list (apply #'format-message string args))))
+
+(defconst t--dir
+  (let ((source (or load-file-name buffer-file-name)))
+    (unless source
+      (t-error "Cannot determine the ox-w3ctr directory"))
+    (file-name-directory source))
+  "The root directory of the ox-w3ctr package.")
 
 ;; All transcoders share INFO.  `org-w3ctr--pput' ignores the return
 ;; value of `plist-put', so check that other transcoders can see both
@@ -280,7 +283,7 @@
     (:html-home/up-format "HTML_HOME/UP_FORMAT" nil t-home/up-format newline)
     ;; Org applies 'parse' to Lisp defaults too, including vectors.
     ;; Keep the winning value separate from Org's parsed keyword objects.
-    (:html-link-navbar "HTML_LINK_NAVBAR" nil t-link-navbar newline)
+    (:html-link-navbar "HTML_LINK_NAVBAR" nil t-link-navbar)
     (:html-navbar-objects "HTML_LINK_NAVBAR" nil nil parse)
     (:html-navbar-format-function nil nil t-navbar-format-function)
     ;; CC badges
@@ -299,7 +302,7 @@
     (:html-toc-title nil nil t-toc-title)
     (:html-toc-headline-format-function nil nil t-toc-headline-format-function)
     ;; Template
-    (:html-logo "HTML_LOGO" nil t-logo newline)
+    (:html-logo "HTML_LOGO" nil t-logo)
     ;; Org applies `parse' to Lisp defaults too; keep the parsed keyword
     ;; objects separate so a Lisp logo value is not parsed.
     (:html-logo-objects "HTML_LOGO" nil nil parse)
@@ -347,20 +350,38 @@ installation."
   :safe #'stringp)
 
 ;;;; Item and Plain Lists
+(defconst t-checkbox-types
+  '((unicode
+     (on . "&#x2611;")
+     (off . "&#x2610;")
+     (trans . "&#x2612;"))
+    (ascii
+     (on . "<code>[X]</code>")
+     (off . "<code>[&#xa0;]</code>")
+     (trans . "<code>[-]</code>"))
+    (html
+     (on . "<input type=\"checkbox\" checked>")
+     (off . "<input type=\"checkbox\">")
+     (trans . "<input type=\"checkbox\">")))
+  "Alist of checkbox types.
+The cdr of each entry is an alist of three checkbox states for
+HTML export: `on', `off' and `trans'.
+
+Choices are:
+  `unicode' Unicode characters (HTML entities)
+  `ascii'   ASCII characters
+  `html'    HTML checkboxes")
+
 (defcustom t-checkbox-type 'unicode
   "Specify the type of checkboxes for HTML export.
 
-Possible values are:
-- `unicode': Use Unicode symbols.
-- `ascii'  : Use ASCII characters.
-- `html'   : Use HTML <input> elements.  Both [-] and [ ] appear unchecked.
-
-See `org-w3ctr-checkbox-types' for details."
+Possible values are the keys of `org-w3ctr-checkbox-types', whose
+markup is described there."
   :group 'org-export-w3ctr
-  :type '(choice (const :tag "Unicode symbols" unicode)
-                 (const :tag "ASCII characters" ascii)
-                 (const :tag "HTML <input> elements" html))
-  :safe (lambda (v) (memq v '(unicode ascii html))))
+  :type (cons 'choice
+              (mapcar (lambda (entry) (list 'const (car entry)))
+                      t-checkbox-types))
+  :safe (lambda (v) (and (assq v t-checkbox-types) t)))
 
 ;;;; Special Block
 ;; See https://html.spec.whatwg.org/#valid-custom-element-name
@@ -971,6 +992,12 @@ extension."
   :type 'boolean
   :safe #'booleanp)
 
+(defun t--extension-p (value)
+  "Return non-nil if VALUE is a string without a leading dot."
+  (declare (ftype (function (t) boolean))
+           (pure t) (important-return-value t))
+  (and (stringp value) (not (string-prefix-p "." value))))
+
 (defcustom t-inline-images t
   "Whether to render matching image links as <img> elements.
 
@@ -1034,8 +1061,10 @@ Use the empty string for extensionless output.  A nil
 applies to Org file links when `org-w3ctr-link-org-files-as-html'
 is non-nil."
   :group 'org-export-w3ctr
-  :type 'string
-  :safe #'stringp)
+  :type '(restricted-sexp
+          :tag "Extension"
+          :match-alternatives (t--extension-p))
+  :safe #'t--extension-p)
 
 (defcustom t-external-link-function #'t-external-link-default-function
   "Function to resolve cross-file links with a target fragment.
@@ -1344,6 +1373,12 @@ and not whitespace-only, it takes precedence over
   :group 'org-export-w3ctr
   :type '(choice string (const nil)))
 
+(defun t--absolute-file-name-p (value)
+  "Return non-nil if VALUE is an absolute file name string."
+  (declare (ftype (function (t) boolean))
+           (pure t) (important-return-value t))
+  (and (stringp value) (file-name-absolute-p value)))
+
 (defcustom t-style-file (file-name-concat t--dir "assets" "style.css")
   "Absolute path to a readable regular CSS file, or nil.
 
@@ -1357,14 +1392,16 @@ write \\3C /style> to produce the same text without closing the element."
   :group 'org-export-w3ctr
   :initialize #'custom-initialize-default
   :set (lambda (symbol value)
-         (unless (or (null value)
-                     (and (stringp value)
-                          (file-name-absolute-p value)))
+         (unless (or (null value) (t--absolute-file-name-p value))
            (error "Invalid style file: %S" value))
          (set-default symbol value)
          ;; Refresh the cached CSS.
          (setq t--style-cache nil))
-  :type '(choice (const nil) file))
+  :type '(choice
+          (const :tag "None" nil)
+          (restricted-sexp
+           :tag "Absolute CSS file"
+           :match-alternatives (t--absolute-file-name-p))))
 
 ;;;; Navbar
 (defcustom t-link-home ""
@@ -1377,8 +1414,8 @@ this option is empty or blank, the `HOME' anchor falls back to
 non-string value signals `org-w3ctr-error' when the legacy bar is
 built."
   :group 'org-export-w3ctr
-  :type 'string
-  :safe #'stringp)
+  :type '(choice (const nil) string)
+  :safe #'string-or-null-p)
 
 (defcustom t-link-up ""
   "URL for the `UP' link in the legacy navigation bar.
@@ -1390,8 +1427,8 @@ this option is empty or blank, the `UP' anchor falls back to
 non-string value signals `org-w3ctr-error' when the legacy bar is
 built."
   :group 'org-export-w3ctr
-  :type 'string
-  :safe #'stringp)
+  :type '(choice (const nil) string)
+  :safe #'string-or-null-p)
 
 (defconst t--default-home/up-format
   "<nav id=\"navbar\">\n <a href=\"%s\"> UP </a>
@@ -1667,7 +1704,7 @@ exporter loads that file instead.  A non-nil, non-string value signals
 `org-w3ctr-error' when the script is emitted.  See
 `org-w3ctr--load-fixup-js'."
   :group 'org-export-w3ctr
-  :type 'string)
+  :type '(choice (const nil) string))
 
 ;;;; Misc
 (defcustom t-indent nil
@@ -2195,13 +2232,16 @@ space, or \"\" when nothing is emitted."
 ;;;; Files and source positions
 
 (defun t--load-file (file)
-  "Read FILE as UTF-8 with standard line-ending conversion.
+  "Read FILE as UTF-8 without BOM handling.
 
-Return the entire contents as a string, including surrounding whitespace.
+Return the entire contents as a string, including surrounding whitespace
+and line endings.  A leading UTF-8 BOM is kept as U+FEFF; BOM-prefixed
+asset files are unsupported because the BOM would remain in the output.
 Signal `org-w3ctr-error' if FILE is a directory or cannot be read."
   (declare (ftype (function (string) string))
            (important-return-value t))
   (with-temp-buffer
+    ;; Deliberately plain UTF-8: BOM-prefixed files are unsupported.
     (let ((coding-system-for-read 'utf-8))
       (condition-case err
           (insert-file-contents file)
@@ -2731,13 +2771,15 @@ Return a cons (IMG . FIGURE) of IR alists from
 
 Prefer nonblank `org-w3ctr-style'.  Otherwise cache the wrapped contents
 of `org-w3ctr-style-file' by absolute path in `org-w3ctr--style-cache'.
-Signal `org-w3ctr-error' if the file name is relative or reading fails."
+Signal `org-w3ctr-error' if `org-w3ctr-style' is neither nil nor a
+string, or if the file name is relative or reading fails."
   (declare (ftype (function (t) (or null string)))
            (important-return-value t))
+  (unless (string-or-null-p t-style)
+    (t-error "Invalid org-w3ctr-style: %S" t-style))
   (or (t--nw-p t-style)
       (when t-style-file
-        (unless (and (stringp t-style-file)
-                     (file-name-absolute-p t-style-file))
+        (unless (t--absolute-file-name-p t-style-file)
           (t-error "Expected an absolute CSS file name: %S" t-style-file))
         (if (and (consp t--style-cache)
                  (equal (car t--style-cache) t-style-file)
@@ -3124,27 +3166,6 @@ footnotes."
 ;; See (info "(org)Plain lists")
 ;; Options:
 ;; - :html-checkbox-type (`org-w3ctr-checkbox-type')
-(defconst t-checkbox-types
-  '((unicode
-     (on . "&#x2611;")
-     (off . "&#x2610;")
-     (trans . "&#x2612;"))
-    (ascii
-     (on . "<code>[X]</code>")
-     (off . "<code>[&#xa0;]</code>")
-     (trans . "<code>[-]</code>"))
-    (html
-     (on . "<input type=\"checkbox\" checked>")
-     (off . "<input type=\"checkbox\">")
-     (trans . "<input type=\"checkbox\">")))
-  "Alist of checkbox types.
-The cdr of each entry is an alist of three checkbox states for
-HTML export: `on', `off' and `trans'.
-
-Choices are:
-  `unicode' Unicode characters (HTML entities)
-  `ascii'   ASCII characters
-  `html'    HTML checkboxes")
 
 ;; See (info "(org)Checkboxes")
 (defun t--format-checkbox (checkbox info)
@@ -7608,10 +7629,10 @@ dot only for a non-empty extension.  Signal `org-w3ctr-error' if the
 resolved extension is not a string."
   (declare (ftype (function (t) string)) (important-return-value t))
   (let ((ext (or extension t-extension "html")))
-    (unless (stringp ext)
-      (t-error "Invalid :html-extension: %S" ext))
-    (when (string-prefix-p "." ext)
-      (t-error "Invalid :html-extension (no leading dot): %S" ext))
+    (unless (t--extension-p ext)
+      (if (stringp ext)
+          (t-error "Invalid :html-extension (no leading dot): %S" ext)
+        (t-error "Invalid :html-extension: %S" ext)))
     (if (string-empty-p ext) "" (concat "." ext))))
 
 (defun t--link-org-files-as-html (raw-path info)
@@ -9145,9 +9166,12 @@ enabled rows.  Always include the last modification time and license."
    (or (t--get-info-mtime info) "[Not Specified]")
    "</dd>\n"
    (when (t--pget info :with-creator)
-     (concat "<dt>Creation Tools:</dt> <dd>"
-             (or (t--nw-trim (t--pget info :creator)) "[Not Specified]")
-             "</dd>\n"))
+     (let ((creator (t--pget info :creator)))
+       (unless (string-or-null-p creator)
+         (t-error "Invalid :creator: %S" creator))
+       (concat "<dt>Creation Tools:</dt> <dd>"
+               (or (t--nw-trim creator) "[Not Specified]")
+               "</dd>\n")))
    ;; License.
    "<dt>Public License:</dt> <dd>"
    (t-format-public-license info)

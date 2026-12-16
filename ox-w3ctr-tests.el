@@ -135,6 +135,26 @@ mismatch, and removes the advice in either case."
 
 ;;; User Configuration Variables.
 
+;;;; Item and Plain Lists
+
+(ert-deftest t-checkbox-types ()
+  "Tests for `org-w3ctr-checkbox-types'."
+  ;; The registry has exactly the three documented types, each with
+  ;; exactly the three states and non-empty string markup.
+  ($l (mapcar #'car t-checkbox-types) '(unicode ascii html))
+  (require 'cus-edit)
+  (let ((widget (widget-convert (custom-variable-type 't-checkbox-type)))
+        (safe-fn (get 't-checkbox-type 'safe-local-variable)))
+    ($s (functionp safe-fn))
+    ($n (funcall safe-fn 'bogus))
+    (dolist (entry t-checkbox-types)
+      ($s (widget-apply widget :match (car entry)))
+      ($s (funcall safe-fn (car entry)))
+      ($l (mapcar #'car (cdr entry)) '(on off trans))
+      (dolist (state (cdr entry))
+        ($s (stringp (cdr state)))
+        ($s (> (length (cdr state)) 0))))))
+
 ;;;; Special Block
 
 (ert-deftest t--custom-element-name-p ()
@@ -2244,6 +2264,14 @@ must be classified here so the exclusion list cannot drift silently."
     (let ((t-style "<style>body { color: red }</style>"))
       ($l (t--load-css nil) t-style))))
 
+(ert-deftest t--load-css-non-string-style ()
+  "Reject a non-nil, non-string style before using the fallback file."
+  (let ((t-style 42)
+        (t-style-file (expand-file-name "assets/style.css" t--dir))
+        (t--style-cache nil))
+    ($e!l (t--load-css nil)
+          '(org-w3ctr-error "Invalid org-w3ctr-style: 42"))))
+
 (ert-deftest t-clear-css ()
   "Tests for `org-w3ctr-clear-css'."
   (let ((t--style-cache (cons "/a.css" "<style>x</style>")))
@@ -2897,21 +2925,6 @@ int a = 1;</code></p>\n</details>")
      nil '(:with-latex verbatim :html-footnote-section-title nil))))
 
 ;;;; Item
-
-(ert-deftest t-checkbox-types ()
-  "Tests for `org-w3ctr-checkbox-types'."
-  ;; The registry has exactly the three documented types, each with
-  ;; exactly the three states and non-empty string markup.
-  ($l (mapcar #'car t-checkbox-types) '(unicode ascii html))
-  (let ((safe-fn (get 't-checkbox-type 'safe-local-variable)))
-    ($s (functionp safe-fn))
-    ($n (funcall safe-fn 'bogus))
-    (dolist (entry t-checkbox-types)
-      ($s (funcall safe-fn (car entry)))
-      ($l (mapcar #'car (cdr entry)) '(on off trans))
-      (dolist (state (cdr entry))
-        ($s (stringp (cdr state)))
-        ($s (> (length (cdr state)) 0))))))
 
 (ert-deftest t--format-checkbox ()
   "Tests for `org-w3ctr--format-checkbox'."
@@ -12040,6 +12053,12 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(org-w3ctr-error "Invalid :html-link-up: 42"))
   ($e!l (t--format-legacy-navbar '(:html-link-home 42))
         '(org-w3ctr-error "Invalid :html-link-home: 42"))
+  ;; The safe predicates accept the nil fallback and strings.
+  (dolist (sym '(t-link-home t-link-up))
+    (let ((safe (get sym 'safe-local-variable)))
+      ($s (funcall safe nil))
+      ($s (funcall safe "https://example.com"))
+      ($n (funcall safe 42))))
   (t-check-element-values
    #'t--format-legacy-navbar
    `(("#+html_link_up: https://example.com"
@@ -12566,7 +12585,11 @@ using `signal' for WINNER when the dispatcher signals an error."
       ;; A blank creator is missing too.
       ($l (t-preamble-default-function
            '(:with-date t :with-creator t :creator "   "))
-          expected)))
+          expected)
+      ;; A non-nil, non-string creator signals.
+      ($e!l (t-preamble-default-function
+             '(:with-date t :with-creator t :creator 42))
+            '(org-w3ctr-error "Invalid :creator: 42"))))
   ;; The rows fill in when the values exist.
   (cl-letf (((symbol-function 't--get-info-date) (lambda (_i) "DATE"))
             ((symbol-function 't--get-info-mtime) (lambda (_i) "MTIME"))
@@ -14140,6 +14163,19 @@ Static check; see the comments for what it does not catch."
            (expected (seq-filter (lambda (d) (member d vars)) defs)))
       ($l expected vars))))
 
+(ert-deftest t-check-backend-option-keyword-pairs ()
+  "Paired public and parsed options use the same keyword."
+  (let ((opts (org-export-backend-options
+               (org-export-get-backend 'w3ctr))))
+    (dolist (pair '((:html-link-navbar . :html-navbar-objects)
+                    (:html-logo . :html-logo-objects)))
+      (let ((primary (assq (car pair) opts))
+            (parsed (assq (cdr pair) opts)))
+        ($s primary)
+        ($s parsed)
+        ($l (nth 1 primary) (nth 1 parsed))
+        ($q (nth 4 parsed) 'parse)))))
+
 (ert-deftest t-check-required-function-options ()
   "Every option declared as a function must reject nil when used."
   ;; Exercise all required callbacks in one document.  A new function
@@ -14207,7 +14243,21 @@ Static check; see the comments for what it does not catch."
       ($s (widget-apply widget :match license))
       ($s (funcall safe license)))
     ($n (widget-apply widget :match 'not-a-license))
-    ($n (funcall safe 'not-a-license))))
+    ($n (funcall safe 'not-a-license)))
+  ;; The extension widget and safe predicate reject a leading dot.
+  (let ((widget (widget-convert (custom-variable-type 't-extension)))
+        (safe (get 't-extension 'safe-local-variable)))
+    (dolist (value '("html" ""))
+      ($s (widget-apply widget :match value))
+      ($s (funcall safe value)))
+    ($n (widget-apply widget :match ".html"))
+    ($n (funcall safe ".html")))
+  ;; The style-file widget accepts nil or an absolute file name.
+  (let ((widget (widget-convert (custom-variable-type 't-style-file))))
+    ($s (widget-apply widget :match nil))
+    ($s (widget-apply widget :match (expand-file-name "assets/style.css" t--dir)))
+    ($n (widget-apply widget :match "assets/style.css"))
+    ($n (widget-apply widget :match 42))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("t-" . "org-w3ctr-") ("$" . "org-w3ctr:test-"))

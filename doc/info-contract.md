@@ -77,7 +77,7 @@ Dead options (0 readers): **0**.
 | `:html-link-home` | `HTML_LINK_HOME` | — | `org-w3ctr-link-home` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-link-up` | `HTML_LINK_UP` | — | `org-w3ctr-link-up` | — | — | `org-w3ctr--format-legacy-navbar` |
 | `:html-home/up-format` | `HTML_HOME/UP_FORMAT` | — | `org-w3ctr-home/up-format` | `newline` | — | `org-w3ctr--format-legacy-navbar` |
-| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | `newline` | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
+| `:html-link-navbar` | `HTML_LINK_NAVBAR` | — | `org-w3ctr-link-navbar` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-navbar-default-format-function` |
 | `:html-navbar-objects` | `HTML_LINK_NAVBAR` | — | — | `parse` | — | `org-w3ctr--prepare-navbar` |
 | `:html-navbar-format-function` | — | — | `org-w3ctr-navbar-format-function` | — | — | `org-w3ctr--prepare-navbar`, `org-w3ctr-template-1` |
 | `:html-use-cc-badges` | — | `cc-badges` | `org-w3ctr-use-cc-badges` | — | — | `org-w3ctr-license-default-format-function`, `org-w3ctr-options-filter` |
@@ -92,7 +92,7 @@ Dead options (0 readers): **0**.
 | `:html-toc-element` | — | — | `org-w3ctr-toc-element` | — | — | `org-w3ctr--get-info-toc-element` |
 | `:html-toc-title` | — | — | `org-w3ctr-toc-title` | — | — | `org-w3ctr--build-table-of-contents` |
 | `:html-toc-headline-format-function` | — | — | `org-w3ctr-toc-headline-format-function` | — | — | `org-w3ctr--build-toc` |
-| `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | `newline` | — | `org-w3ctr-logo-default-format-function` |
+| `:html-logo` | `HTML_LOGO` | — | `org-w3ctr-logo` | — | — | `org-w3ctr-logo-default-format-function` |
 | `:html-logo-objects` | `HTML_LOGO` | — | — | `parse` | — | `org-w3ctr-logo-default-format-function` |
 | `:html-logo-format-function` | — | — | `org-w3ctr-logo-format-function` | — | — | `org-w3ctr-template-1` |
 | `:html-include-fixup-js` | — | `fixup-js` | `org-w3ctr-include-fixup-js` | — | — | `org-w3ctr-options-filter`, `org-w3ctr-template-1` |
