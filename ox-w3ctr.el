@@ -1455,29 +1455,64 @@ the icons for a license come from `org-w3ctr--cc-icon-names'."
   :type 'boolean
   :safe #'booleanp)
 
+(defconst t-public-license-alist
+  '((nil "Not Specified")
+    ( cc0 "CC0 1.0 Universal"
+      "https://creativecommons.org/publicdomain/zero/1.0/")
+    ( public-domain-mark "Public Domain Mark 1.0"
+      "https://creativecommons.org/publicdomain/mark/1.0/")
+    (all-rights-reserved "All Rights Reserved")
+    (all-rights-reversed "All Rights Reversed")
+    ;; 4.0 (the whole suite: six licenses).
+    ( cc-by-4.0 "CC BY 4.0"
+      "https://creativecommons.org/licenses/by/4.0/")
+    ( cc-by-nc-4.0 "CC BY-NC 4.0"
+      "https://creativecommons.org/licenses/by-nc/4.0/")
+    ( cc-by-nc-nd-4.0 "CC BY-NC-ND 4.0"
+      "https://creativecommons.org/licenses/by-nc-nd/4.0/")
+    ( cc-by-nc-sa-4.0 "CC BY-NC-SA 4.0"
+      "https://creativecommons.org/licenses/by-nc-sa/4.0/")
+    ( cc-by-nd-4.0 "CC BY-ND 4.0"
+      "https://creativecommons.org/licenses/by-nd/4.0/")
+    ( cc-by-sa-4.0 "CC BY-SA 4.0"
+      "https://creativecommons.org/licenses/by-sa/4.0/")
+    ;; 3.0 Unported (the whole suite; not recommended by Creative
+    ;; Commons).  Jurisdiction ports (US, IGO, and friends), the
+    ;; retired Sampling / Sampling Plus / Developing Nations licenses,
+    ;; and the 2.x series are deliberately out of scope.
+    ( cc-by-3.0 "CC BY 3.0"
+      "https://creativecommons.org/licenses/by/3.0/")
+    ( cc-by-nc-3.0 "CC BY-NC 3.0"
+      "https://creativecommons.org/licenses/by-nc/3.0/")
+    ( cc-by-nc-nd-3.0 "CC BY-NC-ND 3.0"
+      "https://creativecommons.org/licenses/by-nc-nd/3.0/")
+    ( cc-by-nc-sa-3.0 "CC BY-NC-SA 3.0"
+      "https://creativecommons.org/licenses/by-nc-sa/3.0/")
+    ( cc-by-nd-3.0 "CC BY-ND 3.0"
+      "https://creativecommons.org/licenses/by-nd/3.0/")
+    ( cc-by-sa-3.0 "CC BY-SA 3.0"
+      "https://creativecommons.org/licenses/by-sa/3.0/"))
+  "Alist mapping license symbols to display names and deed URLs.
+
+Each element has the form (SYMBOL DISPLAY-NAME &optional URL);
+an entry without a URL renders as a plain name.  The catalogue is
+complete for the CC 3.0 and 4.0 suites and the public-domain
+tools: it lists what Creative Commons publishes and recommends
+none.  CC license symbols read `cc-<components>-<version>', from
+which `org-w3ctr--cc-icon-names' derives the icon names.  See
+`org-w3ctr-license-default-format-function' for how entries are
+rendered.")
+
 (defcustom t-public-license nil
   "Default license for exported content.
 
-Value should be one of the supported Creative Commons licenses
-or variants."
+Value should be one of the symbols in
+`org-w3ctr-public-license-alist'."
   :group 'org-export-w3ctr
-  :type '(choice
-          (const nil) (const cc0) (const public-domain-mark)
-          (const all-rights-reserved)
-          (const all-rights-reversed)
-          (const cc-by-4.0) (const cc-by-nc-4.0)
-          (const cc-by-nc-nd-4.0) (const cc-by-nc-sa-4.0)
-          (const cc-by-nd-4.0) (const cc-by-sa-4.0)
-          (const cc-by-3.0) (const cc-by-nc-3.0)
-          (const cc-by-nc-nd-3.0) (const cc-by-nc-sa-3.0)
-          (const cc-by-nd-3.0) (const cc-by-sa-3.0))
-  :safe (lambda (v)
-          (memq v '(nil cc0 public-domain-mark
-                        all-rights-reserved all-rights-reversed
-                        cc-by-4.0 cc-by-nc-4.0 cc-by-nc-nd-4.0
-                        cc-by-nc-sa-4.0 cc-by-nd-4.0 cc-by-sa-4.0
-                        cc-by-3.0 cc-by-nc-3.0 cc-by-nc-nd-3.0
-                        cc-by-nc-sa-3.0 cc-by-nd-3.0 cc-by-sa-3.0))))
+  :type (cons 'choice
+              (mapcar (lambda (entry) (list 'const (car entry)))
+                      t-public-license-alist))
+  :safe (lambda (v) (and (assq v t-public-license-alist) t)))
 
 (defcustom t-license-format-function #'t-license-default-format-function
   "Function used to format the license line.
@@ -1719,6 +1754,11 @@ byte-compiled code."
   ;; of INFO.  A missing key also costs a full scan on every lookup.
   ;; Most template options are read only once per export.  The title
   ;; is shared by the document head and body.
+  ;; `:html-math-count' and `:html-latex-cache' are intentionally not
+  ;; cached.  The counter is read-modify-written for every emitted math
+  ;; fragment, so caching would save only the read scan; the LaTeX cache
+  ;; is read repeatedly only in server-MathJax documents.  Their
+  ;; corpus-wide benefit is negligible compared to the keys below.
   (defconst t--oinfo-cache-props
     '(;; Item and Plain Lists
       :html-checkbox-type
@@ -8810,54 +8850,6 @@ types or malformed vector entries."
 ;; - :html-cc-badges-format-function (`org-w3ctr-cc-badges-format-function')
 ;; - :with-author (`org-export-with-author')
 ;; - :author #+AUTHOR: (`user-full-name')
-
-(defconst t-public-license-alist
-  '((nil "Not Specified")
-    (all-rights-reserved "All Rights Reserved")
-    (all-rights-reversed "All Rights Reversed")
-    ( cc0 "CC0 1.0 Universal"
-      "https://creativecommons.org/publicdomain/zero/1.0/")
-    ( public-domain-mark "Public Domain Mark 1.0"
-      "https://creativecommons.org/publicdomain/mark/1.0/")
-    ;; 4.0 (the whole suite: six licenses).
-    ( cc-by-4.0 "CC BY 4.0"
-      "https://creativecommons.org/licenses/by/4.0/")
-    ( cc-by-nc-4.0 "CC BY-NC 4.0"
-      "https://creativecommons.org/licenses/by-nc/4.0/")
-    ( cc-by-nc-nd-4.0 "CC BY-NC-ND 4.0"
-      "https://creativecommons.org/licenses/by-nc-nd/4.0/")
-    ( cc-by-nc-sa-4.0 "CC BY-NC-SA 4.0"
-      "https://creativecommons.org/licenses/by-nc-sa/4.0/")
-    ( cc-by-nd-4.0 "CC BY-ND 4.0"
-      "https://creativecommons.org/licenses/by-nd/4.0/")
-    ( cc-by-sa-4.0 "CC BY-SA 4.0"
-      "https://creativecommons.org/licenses/by-sa/4.0/")
-    ;; 3.0 Unported (the whole suite; not recommended by Creative
-    ;; Commons).  Jurisdiction ports (US, IGO, and friends), the
-    ;; retired Sampling / Sampling Plus / Developing Nations licenses,
-    ;; and the 2.x series are deliberately out of scope.
-    ( cc-by-3.0 "CC BY 3.0"
-      "https://creativecommons.org/licenses/by/3.0/")
-    ( cc-by-nc-3.0 "CC BY-NC 3.0"
-      "https://creativecommons.org/licenses/by-nc/3.0/")
-    ( cc-by-nc-nd-3.0 "CC BY-NC-ND 3.0"
-      "https://creativecommons.org/licenses/by-nc-nd/3.0/")
-    ( cc-by-nc-sa-3.0 "CC BY-NC-SA 3.0"
-      "https://creativecommons.org/licenses/by-nc-sa/3.0/")
-    ( cc-by-nd-3.0 "CC BY-ND 3.0"
-      "https://creativecommons.org/licenses/by-nd/3.0/")
-    ( cc-by-sa-3.0 "CC BY-SA 3.0"
-      "https://creativecommons.org/licenses/by-sa/3.0/"))
-  "Alist mapping license symbols to display names and deed URLs.
-
-Each element has the form (SYMBOL DISPLAY-NAME &optional URL);
-an entry without a URL renders as a plain name.  The catalogue is
-complete for the CC 3.0 and 4.0 suites and the public-domain
-tools: it lists what Creative Commons publishes and recommends
-none.  CC license symbols read `cc-<components>-<version>', from
-which `org-w3ctr--cc-icon-names' derives the icon names.  See
-`org-w3ctr-license-default-format-function' for how entries are
-rendered.")
 
 (defvar t--cc-svg-cache (make-hash-table :test 'equal)
   "Cache of base64-encoded SVG icons, keyed by icon name.

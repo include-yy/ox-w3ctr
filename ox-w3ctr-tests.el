@@ -14178,7 +14178,15 @@ Static check; see the comments for what it does not catch."
     (dolist (name '(nil t :x "x" my-engine))
       (let ((entry (list name :available 'always :fontify 'ignore)))
         ($q (and (widget-apply widget :match (list entry)) t)
-            (eq name 'my-engine))))))
+            (eq name 'my-engine)))))
+  ;; The license choices and safe predicate follow the license alist.
+  (let ((widget (widget-convert (custom-variable-type 't-public-license)))
+        (safe (get 't-public-license 'safe-local-variable)))
+    (dolist (license (mapcar #'car t-public-license-alist))
+      ($s (widget-apply widget :match license))
+      ($s (funcall safe license)))
+    ($n (widget-apply widget :match 'not-a-license))
+    ($n (funcall safe 'not-a-license))))
 
 ;; Local Variables:
 ;; read-symbol-shorthands: (("t-" . "org-w3ctr-") ("$" . "org-w3ctr:test-"))
