@@ -67,7 +67,7 @@
     (:html-link-home raw "Legacy navigation URL. Nil or a string; a non-nil non-string value signals an error when the bar is built. Does not rewrite file links.")
     (:html-link-up raw "Legacy navigation URL. Nil or a string; a non-nil non-string value signals an error when the bar is built. If only one URL is supplied, the legacy bar uses it twice.")
     (:html-home/up-format checked "Format string with UP then HOME. Format errors become package errors. Only used on the legacy path.")
-    (:html-link-navbar checked "Org text, parsed Org objects, a vector of URL/name string pairs or nil. Use a vector for pairs. Body-only exports and disabled navbars skip list preparation.")
+    (:html-link-navbar checked "Org text, parsed Org objects, a vector of URL/name string pairs or nil. Use a vector for pairs. The default formatter parses strings and copies lists; custom formatters receive the value unchanged; body-only exports and disabled navbars skip preparation.")
     (:html-navbar-objects internal "Org parses the same keyword here for macro expansion and export settings. Supply :html-link-navbar from Lisp.")
     (:html-navbar-format-function hook "An INFO function or nil. Nil as the option or the function result omits the entire navigation bar.")
     (:html-use-cc-badges flag "Whether the default license formatter includes badges for applicable licenses.")

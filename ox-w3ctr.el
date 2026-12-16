@@ -1422,6 +1422,8 @@ Use an Org string such as \"[[../index.html][Up]]\", a list of text
 strings and parsed Org objects, or nil for the legacy Home/Up bar.
 For (URL . NAME) pairs use a vector such as [(\"../index.html\" . \"Up\")].
 The default formatter inserts both strings verbatim without escaping.
+The default formatter parses strings and copies lists into Org
+objects; a custom navbar formatter receives the value unchanged.
 
 The export option `:html-link-navbar' accepts the same values.
 Set #+HTML_LINK_NAVBAR: to Org text to override them in a document.
@@ -1438,7 +1440,9 @@ entirely, set `org-w3ctr-navbar-format-function' to nil."
 
 Set this option to nil to disable the navbar.  Otherwise the function
 receives the export INFO plist and returns the complete navbar HTML
-as a string, or nil to omit the navbar for this export.
+as a string, or nil to omit the navbar for this export.  A custom
+function receives `:html-link-navbar' unchanged;
+`org-w3ctr-navbar-default-format-function' prepares and validates it.
 
 See `org-w3ctr-navbar-default-format-function' for an example."
   :group 'org-export-w3ctr
@@ -8820,17 +8824,67 @@ results.  Return the wrapped navbar, or \"\" when nothing remains."
            (kept (delq nil (mapcar #'t--nw-trim rendered))))
       (if (null kept) "" (t--wrap-navbar (string-join kept "\n"))))))
 
+(defun t--copy-navbar-objects (value)
+  "Copy the list of parsed navbar objects in VALUE for one export.
+Signal `org-w3ctr-error' for invalid input, including URL/name pairs
+supplied as a list instead of a vector."
+  (declare (ftype (function (cons) list)) (important-return-value t))
+  (unless (and (proper-list-p value)
+               (seq-every-p
+                (lambda (obj)
+                  (or (stringp obj)
+                      (and (org-element-type-p obj org-element-all-objects)
+                           (proper-list-p obj) (consp (cdr obj))
+                           (plistp (cadr obj)))))
+                value))
+    (t-error (concat "Invalid :html-link-navbar list: %S.  "
+                     "Use a vector for (URL . NAME) pairs")
+             value))
+  (condition-case err
+      (org-element-copy value t)
+    (error (t-error "Cannot copy :html-link-navbar %S: %s"
+                    value (error-message-string err)))))
+
+(defun t--prepare-navbar (info)
+  "Prepare the navigation bar in INFO for the default formatter.
+Use Org's parsed objects for the document keyword.  Apply the same
+interpretation settings to Org text and objects supplied by Lisp.
+Skip body-only exports and disabled navbars.  Leave vectors and nil
+alone.  Custom navbar formatters receive the option unchanged.
+Return nil."
+  (declare (ftype (function (list) null)))
+  (let ((value (t--pget info :html-link-navbar))
+        (parsed (t--pget info :html-navbar-objects)))
+    (cond
+     ((or (null (t--pget info :html-navbar-format-function))
+          (memq 'body-only (t--pget info :export-options))) nil)
+     (parsed (t--pput info :html-link-navbar parsed))
+     ((or (stringp value) (consp value))
+      ;; Org already processed parsed keywords before the formatter.
+      ;; This pass mutates the nodes, so never give it the caller's list.
+      (let ((objects (if (stringp value)
+                         (org-element-parse-secondary-string
+                          value (org-element-restriction 'keyword))
+                       (t--copy-navbar-objects value))))
+        (org-export--remove-uninterpreted-data objects info)
+        ;; Pruning and rendering must see the very same objects.
+        (t--pput info :html-navbar-objects objects)
+        (t--pput info :html-link-navbar objects)))))
+  nil)
+
 (defun t-navbar-default-format-function (info)
   "Generate the navbar HTML from the export options INFO.
 
-INFO is the export options plist.  Render `:html-link-navbar' (a
-vector of (URL . NAME) string conses, or a list of Org elements from
-HTML_LINK_NAVBAR) wrapped in <nav id=\"navbar\">.  When it yields no
-links, fall back to `org-w3ctr--format-legacy-navbar', or return \"\"
-if that is empty too.  Signal `org-w3ctr-error' on invalid option
-types or malformed vector entries."
+INFO is the export options plist.  Prepare `:html-link-navbar' first
+\(a string is parsed and a list is copied and cleaned), then render it
+as a vector of (URL . NAME) string conses or a list of Org elements
+from HTML_LINK_NAVBAR wrapped in <nav id=\"navbar\">.  When it yields
+no links, fall back to `org-w3ctr--format-legacy-navbar', or return
+\"\" if that is empty too.  Signal `org-w3ctr-error' on invalid option
+types or malformed list and vector entries."
   (declare (ftype (function (list) string))
            (important-return-value t))
+  (t--prepare-navbar info)
   (let* ((links (t--pget info :html-link-navbar))
          (nav (pcase links
                 ((pred vectorp) (t--format-navbar-vector links))
@@ -9601,55 +9655,8 @@ Signal `org-w3ctr-error' on invalid input."
        (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
                 rule (error-message-string err))))))
 
-(defun t--copy-navbar-objects (value)
-  "Copy the list of parsed navbar objects in VALUE for one export.
-Signal `org-w3ctr-error' for invalid input, including URL/name pairs
-supplied as a list instead of a vector."
-  (declare (ftype (function (cons) list)) (important-return-value t))
-  (unless (and (proper-list-p value)
-               (seq-every-p
-                (lambda (obj)
-                  (or (stringp obj)
-                      (and (org-element-type-p obj org-element-all-objects)
-                           (proper-list-p obj) (consp (cdr obj))
-                           (plistp (cadr obj)))))
-                value))
-    (t-error (concat "Invalid :html-link-navbar list: %S.  "
-                     "Use a vector for (URL . NAME) pairs")
-             value))
-  (condition-case err
-      (org-element-copy value t)
-    (error (t-error "Cannot copy :html-link-navbar %S: %s"
-                    value (error-message-string err)))))
-
-(defun t--prepare-navbar (info)
-  "Prepare the navigation bar in INFO during option filtering.
-Use Org's parsed objects for the document keyword.  Apply the same
-interpretation settings to Org text and objects supplied by Lisp.
-Skip body-only exports and disabled navbars.  Leave vectors and nil
-alone.  Return nil."
-  (declare (ftype (function (list) null)))
-  (let ((value (t--pget info :html-link-navbar))
-        (parsed (t--pget info :html-navbar-objects)))
-    (cond
-     ((or (null (t--pget info :html-navbar-format-function))
-          (memq 'body-only (t--pget info :export-options))) nil)
-     (parsed (t--pput info :html-link-navbar parsed))
-     ((or (stringp value) (consp value))
-      ;; Org already processed parsed keywords before the options filter.
-      ;; This pass mutates the nodes, so never give it the caller's list.
-      (let ((objects (if (stringp value)
-                         (org-element-parse-secondary-string
-                          value (org-element-restriction 'keyword))
-                       (t--copy-navbar-objects value))))
-        (org-export--remove-uninterpreted-data objects info)
-        ;; Pruning and rendering must see the very same objects.
-        (t--pput info :html-navbar-objects objects)
-        (t--pput info :html-link-navbar objects)))))
-  nil)
-
 (defun t-options-filter (info _backend)
-  "Check document switches and image rules, then prepare the navbar in INFO.
+  "Check document switches and image rules in INFO.
 BACKEND is unused.  Return INFO.  Signal `org-w3ctr-error' for invalid
 switches or image rules even if the export omits the affected content.
 Clear cached reads before user filters can change INFO in place."
@@ -9671,7 +9678,6 @@ Clear cached reads before user filters can change INFO in place."
         (t--check-boolean-option "fixup-js"
                                  (t--pget info :html-include-fixup-js))
         (t--check-inline-image-rules (t--pget info :html-inline-image-rules))
-        (t--prepare-navbar info)
         info)
     ;; Org runs backend filters first.  A user's `plist-put' preserves
     ;; INFO's identity, so the parse-tree filter could hit a stale value.

@@ -12116,6 +12116,44 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--format-navbar-list '("a" " " "\t" "\n" "e") nil) "a\ne")
     ($l (t--format-navbar-list '(" " "\t") nil) "")))
 
+(ert-deftest t--prepare-navbar ()
+  "Tests for `org-w3ctr--prepare-navbar'."
+  (let ((org-export-use-babel nil)
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (dolist (bad '((("url" . "label")) (42) (foo) ("text" nil) ((unknown nil))))
+      (let* ((t-link-navbar bad)
+             (err ($e! (org-export-string-as "Body." 'w3ctr) 'org-w3ctr-error)))
+        ($s (string-search ":html-link-navbar" (cadr err)))
+        ($s (string-search (format "%S" bad) (cadr err)))
+        ($s (string-search "Body." (org-export-string-as "Body." 'w3ctr t)))
+        ($s (string-search "Body." (org-export-string-as
+                                    "Body." 'w3ctr nil '(:html-navbar-format-function nil))))))
+    ;; A custom formatter receives the option before preparation.
+    (let* ((value "[[https://example.org][Example]]")
+           (seen nil)
+           (t-link-navbar value)
+           (t-navbar-format-function
+            (lambda (info)
+              (setq seen (plist-get info :html-link-navbar))
+              "<nav id=\"custom\">custom</nav>")))
+      ($s (string-search "<nav id=\"custom\">"
+                         (org-export-string-as "Body." 'w3ctr)))
+      ($l seen value))
+    (let* ((value '(("u" . "n")))
+           (seen nil)
+           (t-link-navbar value)
+           (t-navbar-format-function
+            (lambda (info)
+              (setq seen (plist-get info :html-link-navbar))
+              "<nav id=\"custom\">custom</nav>")))
+      ($s (string-search "<nav id=\"custom\">"
+                         (org-export-string-as "Body." 'w3ctr)))
+      ($l seen value))
+    ;; Errors raised by a custom renderer keep their own identity.
+    (let ((t-navbar-format-function (lambda (_info) (error "Handler failed"))))
+      ($e!l (org-export-string-as "Body." 'w3ctr) '(error "Handler failed")))))
+
 (ert-deftest t-navbar-default-format-function ()
   "Tests for `org-w3ctr-navbar-default-format-function'."
   ($it t-navbar-default-format-function
@@ -13164,23 +13202,6 @@ using `signal' for WINNER when the dispatcher signals an error."
                     (("file" ".")) (("file" . ".") . tail) (("file" . "["))))
     (let ((err ($e! (t--check-inline-image-rules bad) 'org-w3ctr-error)))
       ($s (string-search ":html-inline-image-rules" (cadr err))))))
-
-(ert-deftest t--prepare-navbar ()
-  "Tests for `org-w3ctr--prepare-navbar'."
-  (let ((org-export-use-babel nil)
-        (t-head-include-style nil)
-        (t-include-fixup-js nil))
-    (dolist (bad '((("url" . "label")) (42) (foo) ("text" nil) ((unknown nil))))
-      (let* ((t-link-navbar bad)
-             (err ($e! (org-export-string-as "Body." 'w3ctr) 'org-w3ctr-error)))
-        ($s (string-search ":html-link-navbar" (cadr err)))
-        ($s (string-search (format "%S" bad) (cadr err)))
-        ($s (string-search "Body." (org-export-string-as "Body." 'w3ctr t)))
-        ($s (string-search "Body." (org-export-string-as
-                                    "Body." 'w3ctr nil '(:html-navbar-format-function nil))))))
-    ;; Errors raised by a custom renderer keep their own identity.
-    (let ((t-navbar-format-function (lambda (_info) (error "Handler failed"))))
-      ($e!l (org-export-string-as "Body." 'w3ctr) '(error "Handler failed")))))
 
 (ert-deftest t-options-filter ()
   "Tests for `org-w3ctr-options-filter'."
