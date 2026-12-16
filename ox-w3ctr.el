@@ -1364,7 +1364,7 @@ no default style is emitted."
 (defvar t--style-cache nil
   "Cached CSS loaded from `org-w3ctr-style-file', as (FILE . CSS).
 
-`org-w3ctr--load-css' stores the file path and wrapped contents here so
+`org-w3ctr--load-css' stores the expanded path and wrapped contents so
 that repeated exports do not re-read the file; `org-w3ctr-clear-css'
 resets it.")
 
@@ -2789,7 +2789,7 @@ Return a cons (IMG . FIGURE) of IR alists from
   "Return the default style markup for HTML export, or nil.  Ignore INFO.
 
 Prefer nonblank `org-w3ctr-style'.  Otherwise cache the wrapped contents
-of `org-w3ctr-style-file' by absolute path in `org-w3ctr--style-cache'.
+of `org-w3ctr-style-file' by expanded path in `org-w3ctr--style-cache'.
 Signal `org-w3ctr-error' if `org-w3ctr-style' is neither nil nor a
 string, or if the file name is relative or reading fails."
   (declare (ftype (function (t) (or null string)))
@@ -2800,15 +2800,17 @@ string, or if the file name is relative or reading fails."
       (when t-style-file
         (unless (t--absolute-file-name-p t-style-file)
           (t-error "Expected an absolute CSS file name: %S" t-style-file))
-        (if (and (consp t--style-cache)
-                 (equal (car t--style-cache) t-style-file)
-                 (t--nw-p (cdr t--style-cache)))
-            (cdr t--style-cache)
-          (let* ((str (t--load-file t-style-file))
-                 (str* (org-element-normalize-string str))
-                 (css (format "<style>\n%s</style>\n" str*)))
-            (setq t--style-cache (cons t-style-file css))
-            css)))))
+        ;; On Windows an absolute path can inherit the current drive.
+        (let ((file (expand-file-name t-style-file)))
+          (if (and (consp t--style-cache)
+                   (equal (car t--style-cache) file)
+                   (t--nw-p (cdr t--style-cache)))
+              (cdr t--style-cache)
+            (let* ((str (t--load-file file))
+                   (str* (org-element-normalize-string str))
+                   (css (format "<style>\n%s</style>\n" str*)))
+              (setq t--style-cache (cons file css))
+              css))))))
 
 (defun t-clear-css ()
   "Clear the cached CSS loaded from `org-w3ctr-style-file'.

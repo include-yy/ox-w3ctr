@@ -2261,6 +2261,28 @@ must be classified here so the exclusion list cannot drift silently."
     (let ((t-style "<style>body { color: red }</style>"))
       ($l (t--load-css nil) t-style))))
 
+(ert-deftest t--load-css-expanded-path ()
+  "Cache equivalent paths together and distinguish Windows drive roots."
+  (let* ((windows (eq system-type 'windows-nt))
+         (default-directory (if windows "c:/" "/"))
+         (t-style nil)
+         (t-style-file "/assets/./style.css")
+         (t--style-cache nil)
+         (reads nil))
+    (cl-letf (((symbol-function 't--load-file)
+               (lambda (file) (push file reads) file)))
+      (let* ((file (if windows "c:/assets/style.css" "/assets/style.css"))
+             (css (format "<style>\n%s\n</style>\n" file)))
+        ($l (t--load-css nil) css)
+        (let ((t-style-file file))
+          ($l (t--load-css nil) css))
+        ($l reads (list file))
+        (when windows
+          ;; The same drive-less absolute path now denotes another file.
+          (let ((default-directory "d:/"))
+            ($l (t--load-css nil) "<style>\nd:/assets/style.css\n</style>\n")
+            ($l reads (list "d:/assets/style.css" file))))))))
+
 (ert-deftest t--load-css-non-string-style ()
   "Reject a non-nil, non-string style before using the fallback file."
   (let ((t-style 42)
