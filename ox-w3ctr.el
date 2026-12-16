@@ -2481,10 +2481,11 @@ VALUE is invalid or already claimed by another element in INFO."
     (t--register-id element (t--check-id val "id") info)))
 
 (defun t--element-id (element info &optional named-only)
-  "Return the HTML id emitted for ELEMENT, or nil if it has none.
+  "Return the HTML id for ELEMENT under the given naming policy.
 
-ELEMENT is an element or target/radio-target object, INFO is the
-info plist, and NAMED-ONLY is passed to `org-w3ctr--reference'.
+ELEMENT is an element or target/radio-target object.  INFO is the
+export plist.  Pass NAMED-ONLY as the transcoder does.  Callers must
+check that ELEMENT will be exported before requesting an id.
 
 Unlike `org-w3ctr--reference', this accounts for explicit id
 overrides in `:attr__' or `:attr_html' (sharing
@@ -3133,6 +3134,28 @@ as read-only.  Return nil when there are no referenced definitions."
     (car (or (t--pget info :html-footnote-definitions)
              (t--pput info :html-footnote-definitions
                       (list (org-export-collect-footnote-definitions info)))))))
+
+(defun t--link-destination-visible-p (node info)
+  "Return t if NODE is visible under the footnote rules for INFO.
+Skip footnote sections, including their subheadings.  A referenced
+note's body is exported separately, even inside such a section.
+The definition itself has no anchor of its own."
+  (declare (ftype (function (t list) boolean))
+           (important-return-value t))
+  ;; The nearest note takes precedence over the enclosing section.
+  (let ((boundary
+         (org-element-lineage-map node
+             (lambda (parent)
+               (and (or (not (org-element-type-p parent 'headline))
+                        (org-element-property :footnote-section-p parent))
+                    parent))
+           '(headline footnote-definition footnote-reference) t t)))
+    (or (not boundary)
+        (and (not (eq node boundary))
+             (not (org-element-type-p boundary 'headline))
+             (let ((body (org-element-contents boundary)))
+               (seq-some (lambda (entry) (eq body (caddr entry)))
+                         (t--footnote-definitions info)))))))
 
 (defun t--document-body-roots (info)
   "Return the parse tree and referenced footnote bodies in INFO, in order."
@@ -3803,6 +3826,14 @@ considering local scope."
               (org-export-resolve-link (org-strip-quotes (match-string 1 value)) info))
              ((string-match-p "\\<local\\>" value) keyword))))))
 
+(defun t--visible-index-entries (entries info)
+  "Keep only ENTRIES outside hidden footnote content in export INFO.
+Use the same entries for index rendering and index-only math."
+  (declare (ftype (function (list list) list))
+           (important-return-value t))
+  (seq-filter (lambda (node) (t--link-destination-visible-p node info))
+              entries))
+
 ;;;; LaTeX rendering
 
 ;; See (info "(org)LaTeX fragments")
@@ -3917,13 +3948,16 @@ Look in ROOTS for explicit TOCs and lists of tables or source blocks."
                   (push request requests))))))
         info nil '(footnote-definition footnote-reference)))
     (dolist (request requests)
-      (dolist (head (apply #'org-export-collect-headlines info request))
+      (dolist (head (t--visible-index-entries
+                     (apply #'org-export-collect-headlines info request) info))
         (when-let* ((alt (org-element-property :ALT_TITLE head)))
           (push alt contents))))
     (dolist (type (delete-dups types))
-      (dolist (node (if (eq type 'table)
-                        (org-export-collect-tables info)
-                      (org-export-collect-listings info)))
+      (dolist (node (t--visible-index-entries
+                     (if (eq type 'table)
+                         (org-export-collect-tables info)
+                       (org-export-collect-listings info))
+                     info))
         (when-let* ((caption (or (org-export-get-caption node t)
                                  (org-export-get-caption node))))
           (push caption contents))))
@@ -4446,7 +4480,8 @@ three slots are restored on the way out, error or not."
   (declare (ftype (function ((or null integer) list &optional t)
                             (or null string)))
            (important-return-value t))
-  (when-let* ((hs (org-export-collect-headlines info depth scope)))
+  (when-let* ((hs (t--visible-index-entries
+                   (org-export-collect-headlines info depth scope) info)))
     (let ((fmt (t--pget info :html-toc-headline-format-function)))
       (unless (functionp fmt)
         (t-error "Invalid :html-toc-headline-format-function: %S" fmt))
@@ -4501,11 +4536,11 @@ guarantee.  INFO is the export options plist.
 Each list item displays the element's caption -- the short one
 when it has one, else the full one -- and links to the element
 when `org-w3ctr--element-id' returns an id (named-only).  Elements
-without an id are rendered as plain text.  Return nil when
-COLLECT-FN returns no elements."
+without an id are rendered as plain text.  Return nil when no
+visible elements remain."
   (declare (ftype (function (function list) (or null string)))
            (important-return-value t))
-  (when-let* ((entries (funcall collect-fn info)))
+  (when-let* ((entries (t--visible-index-entries (funcall collect-fn info) info)))
     (t--render-toc-entries
      info
      (lambda ()
@@ -6613,7 +6648,8 @@ Signal `org-w3ctr-error' when two blocks define the same label."
         (dolist (root (t--document-body-roots info))
           (org-element-map root '(example-block src-block)
             (lambda (block)
-              (dolist (label (t--coderef-labels block))
+              (dolist (label (and (t--link-destination-visible-p block info)
+                                  (t--coderef-labels block)))
                 (when-let* ((first (gethash label table)))
                   (let ((where (t--coderef-where first label)))
                     (t-error "Duplicate code reference label: %s%s%s"
@@ -7768,38 +7804,30 @@ when nil) if the target was not exported."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
   (let ((destination (org-export-resolve-radio-link link info)))
-    (if (not destination) (or desc "")
+    (if (not (and destination (t--link-destination-visible-p destination info)))
+        (or desc "")
       (t--check-link-description link info)
       (format "<a href=\"#%s\">%s</a>"
               (t--encode-fragment (t--reference destination info))
               (or desc "")))))
 
-(defun t--link-to-headline (destination desc info)
-  "Transcode a link to headline DESTINATION.
-
-DESC is the link description; signal `org-w3ctr-error' when it is nil
-or blank.  INFO is the info plist."
-  (declare (ftype (function (t (or null string) list) string))
-           (important-return-value t))
-  (let ((id (t--reference destination info)))
-    (unless (t--nw-p desc)
-      (t-error "Link to headline #%s requires a description" id))
-    (format "<a href=\"#%s\">%s</a>"
-            (t--encode-fragment id)
-            desc)))
-
 (defun t--link-target (destination desc info)
-  "Transcode a fuzzy link whose DESTINATION is a target or element.
+  "Transcode a link to a local DESTINATION with HTML description DESC.
 
-DESC is the link description.  Signal `org-w3ctr-error' when DESC is
-nil or blank, or when DESTINATION emits no id.  INFO is the info plist."
+INFO is the export plist.  Signal `org-w3ctr-error' when DESC is nil
+or blank, or when DESTINATION is hidden or emits no id."
   (declare (ftype (function (t (or null string) list) string))
            (important-return-value t))
-  (let ((id (t--element-id destination info)))
+  ;; Org can resolve names on nodes that never reach a transcoder.
+  ;; Check before allocating an ID in the reference registry.
+  (let* ((visible (and (org-export-transcoder destination info)
+                       (t--link-destination-visible-p destination info)))
+         (id (and visible (t--element-id destination info t))))
     (unless id
       (let ((line (t--node-line-number
                    destination (org-element-property :begin destination))))
-        (t-error "Link target %s%s has no id"
+        (t-error (if visible "Link target %s%s has no id"
+                   "Cannot link to unexported %s%s")
                  (org-element-type destination)
                  (if line (format " at line %d" line) ""))))
     (unless (t--nw-p desc)
@@ -7870,7 +7898,6 @@ DESC is the link description, or nil.  INFO is the info plist."
          (format "<a href=\"%s\">%s</a>"
                  (t--encode-plain-text* href)
                  (or desc (t--encode-plain-text destination)))))
-      (`headline (t--link-to-headline destination desc info))
       (_ (t--link-target destination desc info)))))
 
 (defun t--link-coderef (label desc info &optional link)

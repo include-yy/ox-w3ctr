@@ -333,8 +333,10 @@ A structured snippet can mark a @@d:(mark nil "changed term")@@.
   body keywords and empty collections.
 - Index links :: Use the short caption when supplied, otherwise the full
   caption.  Link a table or listing only if it has a named or explicit
-  target for the index.  Apply the same link constraints as in the
-  automatic [[#el-inner-template][table of contents]].
+  target for the index.  Skip entries in hidden footnote sections and
+  unused notes.  Include tables and listings in referenced notes, even
+  inside a footnote section.  Apply the same link constraints as in
+  the automatic [[#el-inner-template][table of contents]].
 - Reject :: Apply the [[#el-export-block][Lisp rules]] and the selected index's checks.
 
 The following lists link to live examples in this document.
@@ -688,6 +690,10 @@ A date without a clock is [2026-12-13 Sun].
   path.  Resolve =CUSTOM_ID= separately from Org ID.  An unexported
   radio target leaves only the description.  Code references display
   their description or label and address the defining block.
+- Visibility :: A local link needs a destination that appears in the
+  export.  A name on a footnote definition or an unexpanded Babel call
+  supplies no anchor.  A target inside a note is available only when
+  the note is referenced, including through another note.
 - Files :: =:html-link-org-files-as-html= selects extension rewriting.
   The default cross-file resolver accepts file searches by custom ID.
   Other file searches and cross-file ID links need a custom
@@ -780,7 +786,9 @@ A date without a clock is [2026-12-13 Sun].
 - Output :: In reading order, emit the introduction, optional TOC,
   =main= and optional references section.  This order also holds for
   body-only export.  The default TOC links to the heading ID using
-  =ALT_TITLE= when supplied.  Link descriptions become text, ordinary
+  =ALT_TITLE= when supplied.  Both automatic and explicit TOCs omit
+  footnote section headings and their subheadings.
+  Link descriptions become text, ordinary
   targets and note markers disappear, and radio targets retain their
   text.  Omit IDs on copies of structured data.  Use a short caption
   or alternate title when the original would create invalid link content.

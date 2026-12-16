@@ -2859,6 +2859,21 @@ int a = 1;</code></p>\n</details>")
         ($n (string-search "href=\"note.css\"" html))
         ($l calls 2)))))
 
+(ert-deftest t--link-destination-visible-p ()
+  "Tests for `org-w3ctr--link-destination-visible-p'."
+  (with-temp-buffer
+    (let ((org-footnote-section "Footnotes"))
+      (insert "See[fn:b].\n\n* Footnotes\n[fn:a] Same.\n[fn:b] Same.\n")
+      (org-mode)
+      (let* ((tree (org-element-parse-buffer))
+             (info (list :parse-tree tree))
+             (notes (org-element-map tree 'footnote-definition #'identity)))
+        ;; Identical text in another note does not make a body visible.
+        ($l (length notes) 2)
+        ($n (t--link-destination-visible-p (car (org-element-contents (car notes))) info))
+        ($s (t--link-destination-visible-p (car (org-element-contents (cadr notes))) info))
+        ($n (t--link-destination-visible-p (cadr notes) info))))))
+
 (ert-deftest t--footnote-section ()
   "Tests for `org-w3ctr--footnote-section'."
   (t-check-element-values
@@ -3917,6 +3932,19 @@ int a = 1;</code></p>\n</details>")
       ($l (t--toc-headline-request 'kw "headlines local :target \"Section 3\"" info)
           '(nil target)))))
 
+(ert-deftest t--visible-index-entries ()
+  "Tests for `org-w3ctr--visible-index-entries'."
+  (with-temp-buffer
+    (let ((org-footnote-section "Notes"))
+      (insert "* A\n* Notes\n** Hidden\n* B\n")
+      (org-mode)
+      (let* ((tree (org-element-parse-buffer))
+             (entries (org-element-map tree 'headline #'identity))
+             (kept (t--visible-index-entries entries (list :parse-tree tree))))
+        ($l (length kept) 2)
+        ($q (car kept) (car entries))
+        ($q (cadr kept) (nth 3 entries))))))
+
 ;;;; LaTeX rendering
 
 (ert-deftest t-math-custom-default-format-function ()
@@ -4361,6 +4389,22 @@ int a = 1;</code></p>\n</details>")
                 ($s (string-search "Equation target in index-only math"
                                    (cadr err)))
                 ($s (string-search tex (cadr err)))))))))))
+
+(ert-deftest t--latex-document-cache-hidden-index-math ()
+  "Skip index-only math in hidden headings and unused footnotes."
+  (let ((org-footnote-section "Footnotes")
+        (doc ($c "#+TOC: tables\n#+TOC: listings\n\nBody \\(z\\).\n"
+                 "* Footnotes\n[fn:n] Text.\n\n"
+                 "#+caption[\\(t\\)]: Table\n| a |\n\n"
+                 "#+caption[\\(s\\)]: Code\n#+begin_src text\nx\n#+end_src\n"
+                 "** Hidden\n:PROPERTIES:\n:ALT_TITLE: \\(h\\)\n:END:\n"))
+        seen)
+    (cl-letf (((symbol-function 't--render-math-document)
+               (lambda (entries _mode _info)
+                 (mapc (lambda (entry) (push (plist-get entry :tex) seen)) entries)
+                 (make-vector (length entries) "<math></math>"))))
+      (org-export-string-as doc 'w3ctr t '(:with-latex mathml-by-mathjax :with-toc t))
+      ($l seen '("z")))))
 
 (ert-deftest t--latex-document-cache-alt-title-visibility ()
   "Use ALT_TITLE only for headings in an automatic or explicit TOC."
@@ -4824,6 +4868,15 @@ that changes them fails here instead of corrupting a TOC silently."
                                (lambda (_h _i) 42)))
          'org-w3ctr-error)))
 
+(ert-deftest t--build-toc-footnote-section ()
+  "Omit descendants of a suppressed footnote heading from both TOCs."
+  (let* ((org-footnote-section "Footnotes")
+         (doc ($c "#+TOC: headlines\n* Footnotes\n** Hidden\n"
+                  ":PROPERTIES:\n:CUSTOM_ID: hidden\n:END:\nBody."))
+         (html (org-export-string-as doc 'w3ctr t '(:with-toc t))))
+    ($n (string-search "class=\"toc\"" html))
+    ($n (string-search "#hidden" html))))
+
 (ert-deftest t--build-toc-restores-channel-slots ()
   "`org-w3ctr--build-toc' restores the swapped channel slots."
   (with-temp-buffer
@@ -4993,6 +5046,25 @@ plist, so the cache hits and the oclosure's pid does not flip."
                       "<li><a href=\"#s%2541%C3%A9\">Listing</a></li>"
                       "<li>Anonymous</li>"))
       ($s (string-search markup out)))))
+
+(ert-deftest t--list-of-elements-footnotes ()
+  "Index tables and listings only in footnote bodies that appear."
+  (let ((org-footnote-section "Footnotes")
+        (org-export-use-babel nil)
+        (opts '(:html-fontify-method nil :with-toc nil)))
+    (dolist (entry '("| a |" "#+begin_src text\nx\n#+end_src"))
+      (dolist (used '(nil t))
+        (let* ((doc ($c "#+TOC: tables\n#+TOC: listings\n\n"
+                        (and used "See[fn:n].\n\n")
+                        "* Footnotes\n[fn:n] Note.\n\n"
+                        "#+name: sample\n#+caption: Sample\n" entry))
+               (html (org-export-string-as doc 'w3ctr t opts)))
+          (if used
+              (progn
+                ($s (string-search "<a href=\"#sample\">Sample</a>" html))
+                ($s (string-search "id=\"sample\"" html)))
+            ($n (string-search "class=\"index\"" html))
+            ($n (string-search "Sample" html))))))))
 
 (ert-deftest t--list-of-elements-math ()
   "Index links flatten reference text and leave equation ids in the caption."
@@ -8466,6 +8538,9 @@ using `signal' for WINNER when the dispatcher signals an error."
         (main "#+name: main\n#+begin_example\nx (ref:line)\n#+end_example\n\n")
         (note "\n[fn:n] Details.\n\n#+name: sample\n#+begin_example\ny (ref:line)\n#+end_example")
         (org-coderef-label-format "(ref:%s)"))
+    (let ((org-footnote-section "Footnotes"))
+      ($e!l (org-export-string-as (concat link "* Footnotes\n" main) 'w3ctr t)
+            '(org-w3ctr-error "No example or source block defines (ref:line) at line 1")))
     ($e!l (org-export-string-as (concat link note) 'w3ctr t)
           '(org-w3ctr-error "No example or source block defines (ref:line) at line 1"))
     (let ((html (org-export-string-as (concat main link note) 'w3ctr t)))
@@ -10365,8 +10440,13 @@ using `signal' for WINNER when the dispatcher signals an error."
               'w3ctr t)))
     ($s (string-match-p "<p>See r here\\.</p>" out))))
 
-(ert-deftest t--link-to-headline ()
-  "Tests for `org-w3ctr--link-to-headline'."
+(ert-deftest t--link-radio-footnotes ()
+  "A radio target in an unused note leaves the link text alone."
+  (let ((out (org-export-string-as "See radar here.\n\n[fn:n] <<<radar>>>" 'w3ctr t)))
+    ($s (string-search "<p>See radar here.</p>" out))))
+
+(ert-deftest t--link-target-headline ()
+  "Headline links require descriptions and encode the ID once."
   ;; Headline links emit the explicit description, never the title.
   (let ((out (org-export-string-as
               ($c "* *Head*\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n\n"
@@ -10420,17 +10500,48 @@ using `signal' for WINNER when the dispatcher signals an error."
          'w3ctr t '(:with-latex mathjax))
         '(org-w3ctr-error "Link target latex-environment at line 1 has no id"))
   ;; Links to targets or named elements require an explicit description.
-  ($e!l (t--link-target (t-get-element "<<foo>>" 'target) " \t" (list :parse-tree nil))
+  ($e!l (t--link-target (t-get-element "<<foo>>" 'target) " \t"
+                        (list :translate-alist (org-export-get-all-transcoders 'w3ctr)))
         '(org-w3ctr-error "Link to target #foo requires a description"))
   ;; A destination parsed in another buffer has no usable source line.
   ($e!l (t--link-target (t-get-element "#+begin_export html\nx\n#+end_export"
                                        'export-block)
-                        "go" nil)
+                        "go" (list :translate-alist (org-export-get-all-transcoders 'w3ctr)))
         '(org-w3ctr-error "Link target export-block has no id"))
   ($e!l (org-export-string-as "A <<foo>> target. See [[foo]]." 'w3ctr t)
         '(org-w3ctr-error "Link to target #foo requires a description"))
   ($e!l (org-export-string-as "#+name: tab\n| a |\n\nSee [[tab]]." 'w3ctr t)
         '(org-w3ctr-error "Link to table #tab requires a description")))
+
+(ert-deftest t--link-target-hidden ()
+  "Reject resolved destinations that do not appear in the HTML."
+  (let ((org-footnote-section "Footnotes")
+        (org-export-use-babel nil))
+    (pcase-dolist (`(,source ,type ,line)
+                   '(("[[x][go]]\n\n#+name: x\n#+call: foo()" babel-call 3)
+                     ("[[x][go]] [fn:n]\n\n#+name: x\n[fn:n] Text." footnote-definition 3)
+                     ("[[x][go]]\n\n[fn:n] <<x>>" target 3)
+                     ("[[x][go]]\n\n[fn:n] Text.\n\n#+name: x\nMore." paragraph 5)
+                     ("[[*Footnotes][go]]\n\n* Footnotes\n[fn:n] Note." headline 3)
+                     ("[[#x][go]]\n\n* Footnotes\n:PROPERTIES:\n:CUSTOM_ID: x\n:END:"
+                      headline 3)
+                     ("[[x][go]]\n\n* Footnotes\n** Hidden\n<<x>>" target 5)))
+      (ert-info (source)
+        ($e!l (org-export-string-as source 'w3ctr t)
+              (list 'org-w3ctr-error
+                    (format "Cannot link to unexported %s at line %d" type line)))))))
+
+(ert-deftest t--link-target-referenced-notes ()
+  "Referenced note bodies take precedence over a hidden footnote section."
+  (let ((org-footnote-section "Footnotes"))
+    (dolist (body '("[fn::Inline <<x>>]"
+                    "[fn:n]\n\n[fn:n] Note <<x>>"
+                    "[fn:n]\n\n* Footnotes\n[fn:n] Note <<x>>"
+                    "[fn:n]\n\n* Footnotes\n[fn:n] See[fn:k].\n[fn:k] Nested <<x>>"
+                    "[fn:n]\n\n* Footnotes\n[fn:n] Text.\n\n#+name: x\nMore."))
+      (let ((html (org-export-string-as (concat "[[x][go]] " body) 'w3ctr t)))
+        ($s (string-search "<a href=\"#x\">go</a>" html))
+        ($s (string-search "id=\"x\"" html))))))
 
 (ert-deftest t--headline-id-tables ()
   "Tests for `org-w3ctr--headline-id-tables'."
