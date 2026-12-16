@@ -749,6 +749,8 @@ NAME is a non-boolean, non-keyword symbol used in
   `org-w3ctr-fontify-on-error' says.
 - `:hint', optionally, a string saying what the engine needs, added
   to the message about an unavailable engine.
+Each key may occur only once, and an unknown key signals
+`org-w3ctr-error' when the engine is selected.
 The `plain' engine is the last resort and must stay registered."
   :group 'org-export-w3ctr
   :type '(alist :key-type (restricted-sexp

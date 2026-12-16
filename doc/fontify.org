@@ -321,6 +321,10 @@ The contract:
   cannot run at all; an optional =:hint= string completes the
   warning.
 
+An engine entry may use only =:fontify=, =:available= and =:hint=, with
+each key at most once.  Unknown or duplicate keys signal
+=org-w3ctr-error= when the engine is selected.
+
 The tokens are checked before use: a list that misses or adds a
 character, or names an unknown slug, is a failure of the engine.
 
