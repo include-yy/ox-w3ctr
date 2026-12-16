@@ -31,7 +31,8 @@ contracts it describes.
   precedence over =#+ATTR_HTML:=.  Lowercase ASCII letters in names,
   escape attribute values and omit nil values.  Reject malformed
   attribute specifications and duplicate names in either attribute syntax.
-  A supplied attribute list can replace default styling even when empty.
+  A supplied attribute list can replace default styling even when empty;
+  an empty =#+ATTR__:= value or =#+ATTR__: ()= supplies an empty list.
   Names follow the HTML attribute-name syntax: one or more characters
   other than controls, U+0020 SPACE, quotation marks, the greater-than
   sign, slash, equal sign and noncharacters.  Other characters, including

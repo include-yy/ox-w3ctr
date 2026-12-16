@@ -1098,6 +1098,7 @@ decoding returns the input."
 (ert-deftest t--parse-attr-sexps ()
   "Tests for `org-w3ctr--parse-attr-sexps'."
   ($n (t--parse-attr-sexps nil))
+  ($n (t--parse-attr-sexps '(nil)))
   ($n (t--parse-attr-sexps '([] [])))
   ($l (t--parse-attr-sexps '([nim zig] (id yy 123) open))
       '(("class" . "nim zig") ("id" . "yy123") ("open" . t)))
@@ -1120,7 +1121,6 @@ decoding returns the input."
   (dolist (c '((not-a-list "Invalid attribute list: not-a-list")
                ((a . b) "Invalid attribute list: (a . b)")
                (((a . b)) "Invalid attribute entry: (a . b)")
-               ((nil) "Invalid HTML attribute name: nil")
                ((123) "Invalid HTML attribute name: 123")
                (((nil 1)) "Invalid HTML attribute name: nil")
                ((("<x>" v)) "Invalid HTML attribute name: \"<x>\"")
@@ -1175,6 +1175,10 @@ decoding returns the input."
        (t-get-element "#+attr__:\n#+attr_html: :class a\np" 'paragraph)))
   ($n (t--parse-element-attrs
        (t-get-element "#+attr__:   \n#+attr_html: :class a\np" 'paragraph)))
+  ($n (t--parse-element-attrs
+       (t-get-element "#+attr__: ()\n#+attr_html: :class a\np" 'paragraph)))
+  ($n (t--parse-element-attrs
+       (t-get-element "#+attr__: nil\n#+attr_html: :class a\np" 'paragraph)))
   ;; Without #+attr__:, falls back to #+attr_html:.
   ($l (t--parse-element-attrs
        (t-get-element "#+attr_html: :class a :id 1\np" 'paragraph))
@@ -12030,6 +12034,12 @@ using `signal' for WINNER when the dispatcher signals an error."
         '(:html-link-up "u" :html-home/up-format "100%"))
        'org-w3ctr-error)
   ($n (t--format-legacy-navbar '(:html-home/up-format nil)))
+  ;; Link values must be strings or nil.
+  ($n (t--format-legacy-navbar '(:html-link-up nil :html-link-home nil)))
+  ($e!l (t--format-legacy-navbar '(:html-link-up 42))
+        '(org-w3ctr-error "Invalid :html-link-up: 42"))
+  ($e!l (t--format-legacy-navbar '(:html-link-home 42))
+        '(org-w3ctr-error "Invalid :html-link-home: 42"))
   (t-check-element-values
    #'t--format-legacy-navbar
    `(("#+html_link_up: https://example.com"
@@ -12997,6 +13007,10 @@ using `signal' for WINNER when the dispatcher signals an error."
         ($c "<!DOCTYPE html>\n<html lang=\"en\">\nHEAD<body>\n"
             "<div class=\"head\">\nTITLEPREAMBLE</div>\nBODY"
             "POSTAMBLE</body>\n</html>"))
+    ;; A non-nil, non-string fixup script signals.
+    ($e!l (t-template-1 "BODY" '(:language "en" :html-include-fixup-js t
+                                           :html-fixup-js 42))
+          '(org-w3ctr-error "Invalid :html-fixup-js: 42"))
     ;; A nil title keeps the #title anchor with an invisible mark, and
     ;; whitespace-only :html-fixup-js falls back to the shipped default.
     (cl-letf (((symbol-function 't--build-title) (lambda (_i) nil)))

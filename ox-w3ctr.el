@@ -1373,7 +1373,9 @@ write \\3C /style> to produce the same text without closing the element."
 The legacy bar appears only when `org-w3ctr-link-navbar' yields
 no links; see `org-w3ctr-home/up-format' for its format.  When
 this option is empty or blank, the `HOME' anchor falls back to
-`org-w3ctr-link-up', and the reverse also holds."
+`org-w3ctr-link-up', and the reverse also holds.  A non-nil,
+non-string value signals `org-w3ctr-error' when the legacy bar is
+built."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -1384,7 +1386,9 @@ this option is empty or blank, the `HOME' anchor falls back to
 The legacy bar appears only when `org-w3ctr-link-navbar' yields
 no links; see `org-w3ctr-home/up-format' for its format.  When
 this option is empty or blank, the `UP' anchor falls back to
-`org-w3ctr-link-home', and the reverse also holds."
+`org-w3ctr-link-home', and the reverse also holds.  A non-nil,
+non-string value signals `org-w3ctr-error' when the legacy bar is
+built."
   :group 'org-export-w3ctr
   :type 'string
   :safe #'stringp)
@@ -1620,7 +1624,9 @@ emitted."
 Write complete elements such as <script>...</script>; the string is
 inserted verbatim without wrapping.  When non-blank, it overrides
 `assets/fixup.js' shipped with the package; when empty or blank, the
-exporter loads that file instead.  See `org-w3ctr--load-fixup-js'."
+exporter loads that file instead.  A non-nil, non-string value signals
+`org-w3ctr-error' when the script is emitted.  See
+`org-w3ctr--load-fixup-js'."
   :group 'org-export-w3ctr
   :type 'string)
 
@@ -2027,6 +2033,7 @@ characters, including non-ASCII and `<', are allowed.  Signal
 FORMS is a proper list of attribute specs:
 - A vector [c1 c2 ...] becomes (\"class\" . \"c1 c2 ...\"); [] is
   skipped.
+- A `nil` item, including the empty list from `()`, is skipped.
 - A symbol or string atom becomes a boolean attribute (NAME . t).
 - A proper list (NAME) becomes (NAME . t).
 - A proper list (NAME nil) becomes (NAME . nil), explicitly omitting
@@ -2050,6 +2057,7 @@ on invalid syntax, invalid names or values, or duplicate attributes."
          (parse (lambda (item)
                   (pcase item
                     ('[] nil)
+                    ((pred null) nil)
                     ((pred vectorp)
                      (cons "class" (funcall join item " " "class token")))
                     ((or (and (pred atom) k) `(,k))
@@ -2106,10 +2114,11 @@ non-string values, or duplicate attributes."
   "Return the HTML attributes of ELEMENT as an alist of (NAME . VALUE).
 
 Read `:attr__' as Lisp forms.  Even an empty `:attr__' takes precedence
-over `:attr_html'.  Use `#+attr__: (xml:lang en)' for names containing
-a colon or dot.  In `:attr_html', `org-export-read-attribute' may skip
-such names or include them in the preceding value.  Signal
-`org-w3ctr-error' for malformed entries or duplicate names."
+over `:attr_html'; so does `()'.  Use `#+attr__: (xml:lang en)' for
+names containing a colon or dot.  In `:attr_html',
+`org-export-read-attribute' may skip such names or include them in the
+preceding value.  Signal `org-w3ctr-error' for malformed entries or
+duplicate names."
   (declare (ftype (function (t) list))
            (important-return-value t))
   (if-let* ((raw (org-element-property :attr__ element)))
@@ -8708,19 +8717,26 @@ not a string or `format' rejects it."
 INFO is the export options plist.  Read `:html-link-up',
 `:html-link-home', and `:html-home/up-format'; when only one link is
 set, both slots use it.  Return the formatted bar ending in a
-newline, or nil when both links are missing or blank."
+newline, or nil when both links are missing or blank.  Signal
+`org-w3ctr-error' for a non-nil, non-string link value."
   (declare (ftype (function (list) (or null string)))
            (important-return-value t))
-  (let ((link-up (t--nw-trim (t--pget info :html-link-up)))
-        (link-home (t--nw-trim (t--pget info :html-link-home))))
-    (when (or link-up link-home)
-      (let ((fmt (t--pget info :html-home/up-format)))
-        (prog1
-            (org-element-normalize-string
-             (t--format-home/up fmt (or link-up link-home)
-                                (or link-home link-up)))
-          (when (equal fmt t--default-home/up-format)
-            (t--register-id 'navbar "navbar" info)))))))
+  (let ((raw-up (t--pget info :html-link-up))
+        (raw-home (t--pget info :html-link-home)))
+    (unless (string-or-null-p raw-up)
+      (t-error "Invalid :html-link-up: %S" raw-up))
+    (unless (string-or-null-p raw-home)
+      (t-error "Invalid :html-link-home: %S" raw-home))
+    (let ((link-up (t--nw-trim raw-up))
+          (link-home (t--nw-trim raw-home)))
+      (when (or link-up link-home)
+        (let ((fmt (t--pget info :html-home/up-format)))
+          (prog1
+              (org-element-normalize-string
+               (t--format-home/up fmt (or link-up link-home)
+                                  (or link-home link-up)))
+            (when (equal fmt t--default-home/up-format)
+              (t--register-id 'navbar "navbar" info))))))))
 
 (defun t--wrap-navbar (links)
   "Wrap LINKS in a <nav id=\"navbar\"> element ending in a newline.
@@ -9539,9 +9555,12 @@ the visible title or subtitle increments `:html-math-count' before
           ;; The fixup script, unless switched off: the document's own, else
           ;; the shipped default.
           (when (t--pget info :html-include-fixup-js)
-            (org-element-normalize-string
-             (or (t--nw-p (t--pget info :html-fixup-js))
-                 (t--load-fixup-js))))
+            (let ((fixup (t--pget info :html-fixup-js)))
+              (unless (string-or-null-p fixup)
+                (t-error "Invalid :html-fixup-js: %S" fixup))
+              (org-element-normalize-string
+               (or (t--nw-p fixup)
+                   (t--load-fixup-js)))))
           ;; Closing document.
           "</body>\n</html>")))
     (concat

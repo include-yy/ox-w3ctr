@@ -226,8 +226,8 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-head`](info-contract.md#L74) | `#+HTML_HEAD:` `newline` | `org-w3ctr-head` → `""` | checked | Raw head content or an INFO function. Checks the input type and result. |
 | [`:html-head-extra`](info-contract.md#L75) | `#+HTML_HEAD_EXTRA:` `newline` | `org-w3ctr-head-extra` → `""` | checked | Same contract as HTML_HEAD. Both precede special-block scripts. |
 | [`:html-head-include-style`](info-contract.md#L76) | `html-style:` | `org-w3ctr-head-include-style` → `t` | flag | Same `html-style` switch, different plist key and stylesheet. |
-| [`:html-link-home`](info-contract.md#L77) | `#+HTML_LINK_HOME:` | `org-w3ctr-link-home` → `""` | raw | Legacy navigation URL. Does not rewrite file links. |
-| [`:html-link-up`](info-contract.md#L78) | `#+HTML_LINK_UP:` | `org-w3ctr-link-up` → `""` | raw | Legacy navigation URL. If only one URL is supplied, the legacy bar uses it twice. |
+| [`:html-link-home`](info-contract.md#L77) | `#+HTML_LINK_HOME:` | `org-w3ctr-link-home` → `""` | raw | Legacy navigation URL. Nil or a string; a non-nil non-string value signals an error when the bar is built. Does not rewrite file links. |
+| [`:html-link-up`](info-contract.md#L78) | `#+HTML_LINK_UP:` | `org-w3ctr-link-up` → `""` | raw | Legacy navigation URL. Nil or a string; a non-nil non-string value signals an error when the bar is built. If only one URL is supplied, the legacy bar uses it twice. |
 | [`:html-home/up-format`](info-contract.md#L79) | `#+HTML_HOME/UP_FORMAT:` `newline` | `org-w3ctr-home/up-format` | checked | Format string with UP then HOME. Format errors become package errors. Only used on the legacy path. |
 | [`:html-link-navbar`](info-contract.md#L80) | `#+HTML_LINK_NAVBAR:` `newline` | `org-w3ctr-link-navbar` → `nil` | checked | Org text, parsed Org objects, a vector of URL/name string pairs or nil. Use a vector for pairs. Body-only exports and disabled navbars skip list preparation. |
 | [`:html-navbar-objects`](info-contract.md#L81) | `#+HTML_LINK_NAVBAR:` `parse` | `nil` | internal | Org parses the same keyword here for macro expansion and export settings. Supply :html-link-navbar from Lisp. |
@@ -248,7 +248,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-logo-objects`](info-contract.md#L96) | `#+HTML_LOGO:` `parse` | `nil` | internal | Org parses the same keyword here for macro expansion and export settings. Supply :html-logo from Lisp. |
 | [`:html-logo-format-function`](info-contract.md#L97) | — | `org-w3ctr-logo-format-function` → `org-w3ctr-logo-default-format-function` | optional hook | An INFO function or nil. Nil as the option or the function result omits the logo. |
 | [`:html-include-fixup-js`](info-contract.md#L98) | `fixup-js:` | `org-w3ctr-include-fixup-js` → `t` | flag | Include the W3C fixup script at the end of the body. |
-| [`:html-fixup-js`](info-contract.md#L99) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Blank selects the bundled script when enabled. |
+| [`:html-fixup-js`](info-contract.md#L99) | `#+HTML_FIXUP_JS:` `newline` | `org-w3ctr-fixup-js` → `""` | raw | Raw script fragment. Nil or a string; blank selects the bundled script when enabled, and a non-nil non-string value signals an error when emitted. |
 | [`:subtitle`](info-contract.md#L100) | `#+SUBTITLE:` `parse` | `nil` | delegated | Secondary Org string parsed by Org and exported with the title. |
 | [`:html-indent`](info-contract.md#L101) | — | `org-w3ctr-indent` → `nil` | caller | Run HTML mode indentation on the final output. No document switch. |
 
