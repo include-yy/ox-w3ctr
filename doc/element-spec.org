@@ -591,8 +591,9 @@ The phrase <<<sample destination>>> defines a radio target.
   configured pair of literal HTML strings as prefix and suffix.
   Percent signs are literal.  A missing or nil entry leaves the content
   unwrapped.  This replaces the format strings used by =ox-html=.
-- Reject :: A malformed list or a selected non-nil wrapper other than
-  a pair of strings.  This applies to all six markup types.
+- Reject :: The options filter rejects malformed lists, unknown types
+  and duplicate keys.  Each of the six transcoders rejects a selected
+  non-nil wrapper other than a pair of strings.
 
 ** italic
 :PROPERTIES:

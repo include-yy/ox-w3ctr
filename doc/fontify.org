@@ -238,7 +238,8 @@ set to =error=.
 Setup: =node= on =exec-path=, then =npm ci= in =jstools/=.  Without
 them the engine is /unavailable/: it is skipped, with one warning per
 export (see below).  =org-w3ctr-fontify-shiki-timeout= (default =10=)
-sets the timeout in seconds for each request.
+sets the timeout in seconds for each request.  Use a finite positive
+number or =nil= for the RPC client's default.
 
 * When something goes wrong
 

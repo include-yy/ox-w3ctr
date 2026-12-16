@@ -189,13 +189,13 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-fontify-face-fallback`](info-contract.md#L37) | — | `org-w3ctr-fontify-face-fallback` → `inherit` | checked | One of `inherit`, `inline` or `none`. |
 | [`:html-fontify-run-mode-hooks`](info-contract.md#L38) | — | `org-w3ctr-fontify-run-mode-hooks` → `nil` | caller | Boolean for major-mode initialization. |
 | [`:html-fontify-reuse-buffer`](info-contract.md#L39) | — | `org-w3ctr-fontify-reuse-buffer` → `nil` | caller | Boolean for reuse of highlighting buffers. |
-| [`:html-fontify-shiki-timeout`](info-contract.md#L40) | — | `org-w3ctr-fontify-shiki-timeout` → `10` | checked | Positive number of seconds or `nil` for the RPC default. |
+| [`:html-fontify-shiki-timeout`](info-contract.md#L40) | — | `org-w3ctr-fontify-shiki-timeout` → `10` | checked | Finite positive number of seconds or `nil` for the RPC default. |
 | [`:html-fontify-method`](info-contract.md#L41) | `fontify:` | `org-w3ctr-fontify-method` → `font-lock` | checked | Registered engine, ordered list of distinct engines or `nil`. Engine names exclude booleans and keywords. The block parameter `:fontify` overrides the file setting. |
 | [`:html-fontify-on-error`](info-contract.md#L42) | — | `org-w3ctr-fontify-on-error` → `warn` | checked | On engine failure choose `error`, `warn` or `silent`. |
 | [`:html-fontify-unknown-language`](info-contract.md#L43) | — | `org-w3ctr-fontify-unknown-language` → `warn` | checked | For unknown languages choose `error`, `warn` or `plain`. |
 | [`:html-fontify-client-config`](info-contract.md#L44) | — | `org-w3ctr-fontify-client-config` → `""` | checked | String or `nil`. Blank selects the bundled client fragment. Nil suppresses it. |
 | [`:html-fontify-client-head-function`](info-contract.md#L45) | — | `org-w3ctr-fontify-client-head-function` → `org-w3ctr-fontify-client-head-default-function` | required hook | Client highlighter setup. Called only for client-side languages. |
-| [`:html-text-markup-alist`](info-contract.md#L46) | — | `org-w3ctr-text-markup-alist` | checked | Use literal [prefix and suffix pairs](#inline-markup). A missing or nil wrapper leaves text unwrapped. Defaults use `<s>` and `<u>` instead of HTML's `<del>` and underline span. |
+| [`:html-text-markup-alist`](info-contract.md#L46) | — | `org-w3ctr-text-markup-alist` | checked | Use literal [prefix and suffix pairs](#inline-markup). The options filter rejects unknown and repeated keys. A missing or nil wrapper leaves text unwrapped. Defaults use `<s>` and `<u>`. |
 | [`:html-timezone`](info-contract.md#L47) | `#+HTML_TIMEZONE:` | `org-w3ctr-timezone` → `"local"` | checked | Source timezone for timestamps. Validate the designator when resolving the offset. |
 | [`:html-export-timezone`](info-contract.md#L48) | `#+HTML_EXPORT_TIMEZONE:` | `org-w3ctr-export-timezone` → `nil` | checked | Target timezone for exported dates. Nil uses the source setting. |
 | [`:html-timestamp-formats`](info-contract.md#L49) | — | `org-w3ctr-timestamp-formats` → `raw` | checked | Raw Org text, nil, or a pair of date and date-time formats. |
@@ -240,7 +240,7 @@ Keys link to their readers in the INFO contract. The table follows backend regis
 | [`:html-preamble`](info-contract.md#L88) | — | `org-w3ctr-preamble` → `org-w3ctr-preamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_PREAMBLE keyword or language template. |
 | [`:html-include-postamble`](info-contract.md#L89) | `html-postamble:` | `t` | flag | Allow the configured postamble function to run. Nil suppresses the postamble. |
 | [`:html-postamble`](info-contract.md#L90) | — | `org-w3ctr-postamble` → `org-w3ctr-postamble-default-function` | optional hook | INFO function or nil, set in Lisp. No HTML_POSTAMBLE keyword, auto mode or language template. |
-| [`:creator`](info-contract.md#L91) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | The default preamble inserts the creator string as HTML when `creator:t` is in effect. |
+| [`:creator`](info-contract.md#L91) | `#+CREATOR:` | `org-w3ctr-creator-string` | raw | With `creator:t`, the default preamble inserts the creator string as HTML. Nil and blank strings display `[Not Specified]`. |
 | [`:html-toc-element`](info-contract.md#L92) | — | `org-w3ctr-toc-element` → `ul` | checked | Only `ul` or `ol` for the TOC list. |
 | [`:html-toc-title`](info-contract.md#L93) | — | `org-w3ctr-toc-title` → `"Table of Contents"` | checked | Plain text for the automatic TOC heading. HTML markup is escaped. |
 | [`:html-toc-headline-format-function`](info-contract.md#L94) | — | `org-w3ctr-toc-headline-format-function` → `org-w3ctr-toc-headline-default-format-function` | required hook | Render a TOC entry using the temporary TOC backend. |
@@ -347,15 +347,19 @@ underline wrapper while keeping all other defaults.
 
 ```elisp
 (require 'ox-w3ctr)
-(let ((org-w3ctr-text-markup-alist
-       (append '((bold . ("<strong>" . "</strong>"))
-                 (underline . nil))
-               org-w3ctr-text-markup-alist)))
+(let ((org-w3ctr-text-markup-alist (copy-tree org-w3ctr-text-markup-alist)))
+  (setf (alist-get 'bold org-w3ctr-text-markup-alist) '("<strong>" . "</strong>")
+        (alist-get 'underline org-w3ctr-text-markup-alist) nil)
   (org-export-string-as "*bold* _plain_ /italic/" 'w3ctr t))
 ```
 
-The first matching entry wins. A missing entry or a nil value leaves
-the content unwrapped. Code and verbatim text undergo HTML escaping once.
+Each of `bold`, `code`, `italic`, `strike-through`, `underline` and
+`verbatim` may appear at most once. The options filter rejects unknown
+and repeated keys even in documents that use no markup. If you previously
+prepended overrides to the defaults, update a copy as shown above.
+
+A missing entry or a nil value leaves the content unwrapped.
+Code and verbatim text undergo HTML escaping once.
 Bold, italic, underline and strike-through preserve the HTML already
 produced by their nested objects.
 

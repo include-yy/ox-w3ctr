@@ -691,10 +691,15 @@ highlighting setup."
   :safe #'booleanp)
 
 ;;;; Fontify Shiki engine
+(defun t--shiki-timeout-p (value)
+  "Return t if VALUE is a finite positive number of seconds."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (and (numberp value) (< 0 value 1.0e+INF)))
+
 (defcustom t-fontify-shiki-timeout 10
   "Seconds the `shiki' engine waits for the helper's answer.
 
-Use a positive number, or nil for the RPC client's default
+Use a finite positive number, or nil for the RPC client's default
 per-request timeout.
 A request that takes longer counts as a failure of the engine (see
 `org-w3ctr-fontify-on-error'), which is then not used again in that
@@ -702,11 +707,10 @@ export.  The first request of a session also starts the helper
 process and loads Shiki."
   :group 'org-export-w3ctr
   :type '(choice (const :tag "RPC client default" nil)
-                 (restricted-sexp
-                  :tag "Positive number"
-                  :match-alternatives
-                  ((lambda (v) (and (numberp v) (> v 0))))))
-  :safe (lambda (v) (or (null v) (and (numberp v) (> v 0)))))
+                 (restricted-sexp :tag "Seconds" :value 10
+                                  :type-error "Expected a finite positive number"
+                                  :match-alternatives (t--shiki-timeout-p)))
+  :safe (lambda (v) (or (null v) (t--shiki-timeout-p v))))
 
 ;;;; Fontify dispatcher
 (defun t--fontify-engine-name-p (name)
@@ -833,6 +837,10 @@ is `org-w3ctr-fontify-client-head-default-function'."
   :type 'function)
 
 ;;;; Markup texts
+(defconst t--text-markup-types
+  '(bold code italic strike-through underline verbatim)
+  "Org markup types with configurable HTML wrappers.")
+
 (defcustom t-text-markup-alist
   '((bold . ("<b>" . "</b>"))
     (code . ("<code>" . "</code>"))
@@ -843,17 +851,20 @@ is `org-w3ctr-fontify-client-head-default-function'."
   "Association list mapping Org markup types to HTML wrappers.
 
 Each entry is (TYPE . WRAPPER).  TYPE is one of `bold', `code',
-`italic', `strike-through', `underline' or `verbatim'.
+`italic', `strike-through', `underline' or `verbatim'.  Each type
+may occur at most once.
 
 WRAPPER is a (PREFIX . SUFFIX) pair of raw HTML strings.  Insert
 them verbatim around the exported text.  A nil wrapper or a missing
 entry leaves the text unwrapped."
   :group 'org-export-w3ctr
-  :type '(alist :key-type (symbol :tag "Markup type")
-                :value-type (choice (const :tag "No wrapper" nil)
-                                    (cons (string :tag "Prefix")
-                                          (string :tag "Suffix"))))
-  :options '(bold code italic strike-through underline verbatim))
+  :type (cons 'set
+              (mapcar (lambda (key)
+                        `(cons :format "%v" (const ,key)
+                               (choice (const :tag "No wrapper" nil)
+                                       (cons (string :tag "Prefix")
+                                             (string :tag "Suffix")))))
+                      t--text-markup-types)))
 
 ;;;; Timestamp
 (defconst t-timezone-regex
@@ -885,6 +896,15 @@ case-insensitive against `org-w3ctr-timezone-regex'."
          (string-match-p t-timezone-regex (string-trim value)))
        t))
 
+(defconst t--timezone-widget
+  '(string :value "local"
+           :match (lambda (_widget value) (t--timezone-string-p value))
+           :validate (lambda (widget)
+                       (unless (t--timezone-string-p (widget-value widget))
+                         widget))
+           :error "Invalid time zone.  Use local, UTC, UTC+8 or +0545, for example.")
+  "Customize field for source and export time zone strings.")
+
 (defcustom t-timezone "local"
   "Specify the source time zone for Org timestamps.
 
@@ -905,7 +925,7 @@ Set this per document with, for example, #+HTML_TIMEZONE: +0545."
          (unless (t--timezone-string-p value)
            (error "Invalid time zone designator: %s" value))
          (set-default symbol value))
-  :type 'string
+  :type t--timezone-widget
   :safe #'t--timezone-string-p)
 
 (defcustom t-export-timezone nil
@@ -926,7 +946,7 @@ Set this per document with, for example, #+HTML_EXPORT_TIMEZONE: UTC."
          (when (and value (not (t--timezone-string-p value)))
            (error "Invalid time zone designator: %s" value))
          (set-default symbol value))
-  :type '(choice (const nil) string)
+  :type (list 'choice '(const :tag "Keep source time zone" nil) t--timezone-widget)
   :safe (lambda (v) (or (null v) (t--timezone-string-p v))))
 
 (defun t--timestamp-formats-p (value)
@@ -1624,13 +1644,14 @@ Emacs</a> %s (<a href=\"https://orgmode.org\">Org</a> mode %s) \
           (if (fboundp 'org-version) (org-version)
             "unknown version")
           t-version)
-  "Information about the creator of the HTML document.
+  "Raw HTML describing the tools that created the document.
 
 The CREATOR keyword sets this string for one document.  Use
 #+OPTIONS: creator:t to show it in the default preamble.
+Nil and blank strings display \"[Not Specified]\".
 See also `org-html-creator-string'."
   :group 'org-export-w3ctr
-  :type 'string)
+  :type '(choice (const :tag "Not specified" nil) string))
 
 ;;;; Table of Contents
 (defcustom t-toc-element 'ul
@@ -6387,14 +6408,14 @@ value is not in CHOICES."
   "Check the fontify options of INFO, the info plist; return nil.
 
 The policies, the face fallback, `:html-fontify-shiki-timeout' (nil or
-a positive number), the face tables (`org-w3ctr--fontify-face-table')
+a finite positive number), the face tables (`org-w3ctr--fontify-face-table')
 and the language alist (`org-w3ctr--fontify-lang-entry') must be
 well-formed; signal `org-w3ctr-error' otherwise.  The engines read
 these options too, but an error inside an engine counts as its
 failure, which the default policy only warns about."
   (declare (ftype (function (list) null)))
   (let ((timeout (t--pget info :html-fontify-shiki-timeout)))
-    (unless (or (null timeout) (and (numberp timeout) (> timeout 0)))
+    (unless (or (null timeout) (t--shiki-timeout-p timeout))
       (t-error "Invalid value for :html-fontify-shiki-timeout: %S" timeout)))
   (ignore (t--fontify-policy :html-fontify-on-error
                              '(error warn silent) info)
@@ -9758,10 +9779,25 @@ Signal `org-w3ctr-error' on invalid input."
        (t-error "Invalid :html-inline-image-rules regexp in %S (%s)"
                 rule (error-message-string err))))))
 
+(defun t--check-text-markup-keys (alist)
+  "Check the markup types in ALIST once per export.
+Signal `org-w3ctr-error' for a malformed list or an unknown or
+repeated type.  `org-w3ctr--wrap-markup' checks each selected wrapper."
+  (declare (ftype (function (t) null)))
+  (unless (proper-list-p alist)
+    (t-error "Invalid :html-text-markup-alist (expected a list): %S" alist))
+  (let (seen)
+    (dolist (entry alist)
+      (unless (memq (car-safe entry) t--text-markup-types)
+        (t-error "Invalid :html-text-markup-alist entry: %S" entry))
+      (when (memq (car entry) seen)
+        (t-error "Duplicate :html-text-markup-alist key: %S" (car entry)))
+      (push (car entry) seen))))
+
 (defun t-options-filter (info _backend)
-  "Check switches and image rules and record parsed keyword sources in INFO.
+  "Check export options and record parsed keyword sources in INFO.
 BACKEND is unused.  Return INFO.  Signal `org-w3ctr-error' for invalid
-switches or image rules even if the export omits the affected content.
+switches, image rules or markup keys even when unused.
 Clear cached reads before user filters can change INFO in place."
   (declare (ftype (function (list symbol) list)))
   (unwind-protect
@@ -9781,6 +9817,7 @@ Clear cached reads before user filters can change INFO in place."
         (t--check-boolean-option "fixup-js"
                                  (t--pget info :html-include-fixup-js))
         (t--check-inline-image-rules (t--pget info :html-inline-image-rules))
+        (t--check-text-markup-keys (t--pget info :html-text-markup-alist))
         ;; Org parses these keywords before running filters.  Remember
         ;; which text the objects belong to before user filters run.
         (when (t--pget info :html-navbar-objects)

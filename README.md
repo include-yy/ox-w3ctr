@@ -70,8 +70,8 @@ and `org-w3ctr-postamble`.
 `org-w3ctr-text-markup-alist` now uses literal HTML prefix and suffix
 pairs, like `org-w3ctr-footnote-wrapper`. Change `(bold . "<strong>%s</strong>")`
 to `(bold . ("<strong>" . "</strong>"))`. Write a literal percent sign
-as `%`. See [inline markup](doc/option-compatibility.md#inline-markup)
-for an example that preserves the other defaults.
+as `%`. Each markup type may appear only once. See [inline markup](doc/option-compatibility.md#inline-markup)
+for how to override individual entries while preserving the other defaults.
 
 In the default preamble, `date:` (default `t`) controls the publication
 date and `creator:` (default `nil`) controls the creation tools row.

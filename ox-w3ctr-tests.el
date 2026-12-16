@@ -266,6 +266,102 @@ mismatch, and removes the advice in either case."
                               '(:html-special-block-alist (42)))
         '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
+;;;; Fontify Shiki engine
+
+(ert-deftest t-fontify-shiki-timeout ()
+  "Customize and file-local settings accept nil or finite positive seconds."
+  (require 'cus-edit)
+  (let* ((type (custom-variable-type 't-fontify-shiki-timeout))
+         (widget (widget-convert type))
+         (safe (get 't-fontify-shiki-timeout 'safe-local-variable)))
+    (dolist (value '(nil 0.5 10))
+      ($s (widget-apply widget :match value))
+      ($s (funcall safe value)))
+    (dolist (value '(0 -1 "10" 1.0e+INF -1.0e+INF 0.0e+NaN))
+      ($n (widget-apply widget :match value))
+      ($n (funcall safe value)))
+    (with-temp-buffer
+      (let* ((root (widget-create type :value 10))
+             (field (car (widget-get root :children))))
+        (widget-setup)
+        (widget-apply field :value-set "1.0e+INF")
+        ($q (widget-apply root :validate) field)
+        (widget-apply field :value-set "0.5")
+        ($n (widget-apply root :validate))
+        ($l (widget-value root) 0.5)))))
+
+;;;; Markup texts
+
+(ert-deftest t-text-markup-alist ()
+  "Offer each markup type once, with an optional pair of literal strings."
+  (require 'cus-edit)
+  (let* ((type (custom-variable-type 't-text-markup-alist))
+         (widget (widget-convert type)))
+    (dolist (value (list nil t-text-markup-alist '((bold . ("[" . "]")) (italic))))
+      (with-temp-buffer
+        (let ((root (widget-create type :value value)))
+          (widget-setup)
+          ($s (widget-apply widget :match value))
+          ($n (widget-apply root :validate))
+          ($l (widget-value root) value))))
+    ($s (widget-apply widget :match '((verbatim) (bold))))
+    (dolist (bad '(((blod)) ((bold) (bold . ("[" . "]")))
+                   ((bold . "<b>%s</b>")) ((bold . ("[" "]")))))
+      ($n (widget-apply widget :match bad)))))
+
+;;;; Timestamp
+
+(ert-deftest t-timezone-edit ()
+  "Validate edits in both time zone fields while preserving their text."
+  (require 'cus-edit)
+  (dolist (option '(t-timezone t-export-timezone))
+    (let* ((type (custom-variable-type option))
+           (widget (widget-convert type))
+           (safe (get option 'safe-local-variable)))
+      ($q (and (widget-apply widget :match nil) t) (eq option 't-export-timezone))
+      (with-temp-buffer
+        (let* ((root (widget-create type :value "local"))
+               (field (if (eq option 't-timezone) root
+                        (car (widget-get root :children)))))
+          (widget-setup)
+          (dolist (bad '("UTC+20" "+1401" ""))
+            ($n (widget-apply widget :match bad))
+            ($n (funcall safe bad))
+            (widget-value-set field bad)
+            ($q (widget-apply root :validate) field))
+          (dolist (good '("  utc+8 " "-0330" "local"))
+            ($s (widget-apply widget :match good))
+            ($s (funcall safe good))
+            (widget-value-set field good)
+            ($n (widget-apply root :validate))
+            ($l (widget-value root) good)))))))
+
+(ert-deftest t-timezone-custom-set ()
+  "Custom `:set' for `org-w3ctr-timezone' and `org-w3ctr-export-timezone'."
+  (let ((orig-tz (default-value 't-timezone))
+        (orig-extz (default-value 't-export-timezone))
+        (set-tz (get 't-timezone 'custom-set))
+        (set-extz (get 't-export-timezone 'custom-set)))
+    (unwind-protect
+        (with-temp-buffer
+          ;; Even with a buffer-local binding active, `:set' updates the
+          ;; default value.
+          (setq-local t-timezone "local" t-export-timezone nil)
+          (funcall set-tz 't-timezone "UTC+8")
+          ($l (default-value 't-timezone) "UTC+8")
+          (funcall set-tz 't-timezone "  UTC+8  ")
+          ($l (default-value 't-timezone) "  UTC+8  ")
+          (funcall set-extz 't-export-timezone " -0500 ")
+          ($l (default-value 't-export-timezone) " -0500 ")
+          (funcall set-extz 't-export-timezone nil)
+          ($n (default-value 't-export-timezone))
+          (dolist (bad '(nil local 42 "WTF"))
+            ($e! (funcall set-tz 't-timezone bad)))
+          (dolist (bad '(local 42 "WTF"))
+            ($e! (funcall set-extz 't-export-timezone bad))))
+      (set-default 't-timezone orig-tz)
+      (set-default 't-export-timezone orig-extz))))
+
 ;;;; Headline
 
 (ert-deftest t--headline-container-tag-p ()
@@ -365,6 +461,19 @@ mismatch, and removes the advice in either case."
       ($s (widget-apply widget :match '(("name" "example"))))
       ($s (widget-apply widget :match #'t-meta-tags-default))
       ($n (widget-apply widget :match '(("name" 42)))))))
+
+;;;; Pre/Postamble
+
+(ert-deftest t-creator-string ()
+  "Allow nil for the default preamble's missing creator placeholder."
+  (require 'cus-edit)
+  (let ((widget (widget-convert (custom-variable-type 't-creator-string)))
+        (t-creator-string nil))
+    ($s (widget-apply widget :match nil))
+    ($s (widget-apply widget :match "<i>Emacs</i>"))
+    ($n (widget-apply widget :match 42))
+    ($s (string-search "<dt>Creation Tools:</dt> <dd>[Not Specified]</dd>"
+                       (org-export-string-as "#+OPTIONS: creator:t\nBody." 'w3ctr)))))
 
 ;;; Basic utilities
 
@@ -8086,6 +8195,9 @@ COUNTER, a cons cell, has its car incremented on every call."
                             :html-fontify-shiki-timeout nil)))
   ($n (t--fontify-check-options
        (t-test-fontify-info :html-fontify-shiki-timeout 0.5)))
+  (dolist (bad '(1.0e+INF -1.0e+INF 0.0e+NaN))
+    ($e! (t--fontify-check-options (t-test-fontify-info :html-fontify-shiki-timeout bad))
+         'org-w3ctr-error))
   ;; `:safe' predicates on fontify user options admit only their valid values.
   (pcase-dolist (`(,var ,good ,bad)
                  '((t-fontify-method
@@ -9655,32 +9767,6 @@ using `signal' for WINNER when the dispatcher signals an error."
       :language "en")))
 
 ;;;; Timestamp
-
-(ert-deftest t-timezone-custom-set ()
-  "Custom `:set' for `org-w3ctr-timezone' and `org-w3ctr-export-timezone'."
-  (let ((orig-tz (default-value 't-timezone))
-        (orig-extz (default-value 't-export-timezone))
-        (set-tz (get 't-timezone 'custom-set))
-        (set-extz (get 't-export-timezone 'custom-set)))
-    (unwind-protect
-        (with-temp-buffer
-          ;; Even with a buffer-local binding active, `:set' updates the
-          ;; default value.
-          (setq-local t-timezone "local" t-export-timezone nil)
-          (funcall set-tz 't-timezone "UTC+8")
-          ($l (default-value 't-timezone) "UTC+8")
-          (funcall set-tz 't-timezone "  UTC+8  ")
-          ($l (default-value 't-timezone) "  UTC+8  ")
-          (funcall set-extz 't-export-timezone " -0500 ")
-          ($l (default-value 't-export-timezone) " -0500 ")
-          (funcall set-extz 't-export-timezone nil)
-          ($n (default-value 't-export-timezone))
-          (dolist (bad '(nil local 42 "WTF"))
-            ($e! (funcall set-tz 't-timezone bad)))
-          (dolist (bad '(local 42 "WTF"))
-            ($e! (funcall set-extz 't-export-timezone bad))))
-      (set-default 't-timezone orig-tz)
-      (set-default 't-export-timezone orig-extz))))
 
 (ert-deftest t--timezone-to-offset ()
   "Tests for `org-w3ctr--timezone-to-offset'."
@@ -13478,6 +13564,19 @@ using `signal' for WINNER when the dispatcher signals an error."
        "#+OPTIONS: html-style:nil cc-badges:t fixup-js:nil\nText" 'w3ctr t)
       (org-export-string-as "Text" 'w3ctr t)))
 
+(ert-deftest t-options-filter-markup-keys ()
+  "Reject unknown and duplicate markup keys even in plain documents."
+  (dolist (alist '(((blod . ("<b>" . "</b>"))) ((bold) (bold . ("[" . "]")))
+                   (bold) ((code) . tail)))
+    (let ((err ($e! (org-export-string-as "Text" 'w3ctr t
+                                          (list :html-text-markup-alist alist))
+                    'org-w3ctr-error)))
+      ($s (string-search ":html-text-markup-alist" (cadr err)))))
+  (let ((out (org-export-string-as
+              "*B* /I/ ~C~" 'w3ctr t
+              '(:html-text-markup-alist ((italic) (bold . ("[" . "]")))))))
+    ($s (string-search "<p>[B] I C</p>" out))))
+
 (ert-deftest t-options-filter-replace-navbar-and-logo ()
   "A user filter may replace or clear parsed navigation and logo keywords."
   (let ((doc ($c "#+HTML_LINK_NAVBAR: [[https://old.org][Old]]\n"
@@ -14509,10 +14608,6 @@ Static check; see the comments for what it does not catch."
     (let ((w (widget-convert (custom-variable-type 't-with-latex))))
       (unless (widget-apply w :match t) (push 't-with-latex-alias bad)))
     ($n bad))
-  (let ((widget (widget-convert (custom-variable-type 't-text-markup-alist))))
-    ($s (widget-apply widget :match '((bold . ("[" . "]")) (italic . nil))))
-    ($n (widget-apply widget :match '((bold . "<b>%s</b>"))))
-    ($n (widget-apply widget :match '((bold . ("[" "]"))))))
   (let ((widget (widget-convert (custom-variable-type 't-fontify-method))))
     (dolist (value '(nil plain my-engine (shiki my-engine plain)))
       ($s (widget-apply widget :match value)))
