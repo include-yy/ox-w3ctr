@@ -11,7 +11,7 @@
 (require 'ox-w3ctr)
 
 (defconst ox-w3ctr-doc--upstream-ox-options
-  '(:select-tags :exclude-tags :expand-links
+  '(:select-tags :exclude-tags
     :with-archived-trees :with-clocks :with-drawers
     :with-emphasize :with-entities :with-fixed-width
     :with-footnotes :with-inlinetasks :with-planning

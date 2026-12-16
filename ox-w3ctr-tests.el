@@ -11808,6 +11808,10 @@ using `signal' for WINNER when the dispatcher signals an error."
       "<meta a=\"b\">\n")
   ($l (t--build-meta-tags '(:html-meta-tags (("a" "b"))))
       "<meta a=\"b\">\n")
+  ($l (t--build-meta-tags '(:html-meta-tags (("CONTENT" "a") ("content" "b" nil)
+                                             ("property" "og:title" "A&B"))))
+      ($c "<meta content=\"a\">\n<meta content=\"b\">\n"
+          "<meta property=\"og:title\" content=\"A&amp;B\">\n"))
   ($l (t--build-meta-tags '(:html-meta-tags (("a" "b" "c") nil ("d" "e" "f"))))
       ($c "<meta a=\"b\" content=\"c\">\n"
           "<meta d=\"e\" content=\"f\">\n"))
@@ -11822,6 +11826,11 @@ using `signal' for WINNER when the dispatcher signals an error."
                '(:html-meta-tags (("name" "custom" "ok"))))))
     ($s (string-search "<meta name=\"custom\" content=\"ok\">" html))
     ($n (string-search "<meta name=\"generator\"" html)))
+  ;; Lists and callbacks share the same checks after ASCII case folding.
+  (dolist (entries '((("id" "custom")) (("ID" "title" "text"))
+                     (("content" "a" "b")) (("CoNtEnT" "a" ""))))
+    (dolist (spec (list entries (lambda (_info) entries)))
+      ($e! (t--build-meta-tags (list :html-meta-tags spec)) 'org-w3ctr-error)))
   ;; Invalid option, return value, entry shape, or attribute name signals error.
   (dolist (bad '("bad"
                  (("a" . "b"))
@@ -13517,6 +13526,41 @@ using `signal' for WINNER when the dispatcher signals an error."
             ($l (org-element-contents (car links)) '("file:a.png")))
         ($l (length links) 2)
         ($l (org-element-property :path (cadr links)) "a.png")))))
+
+(ert-deftest t-image-link-filter-expand-links ()
+  "Expand file paths once, before checking the image extension."
+  (let ((process-environment (append '("W3IMGDIR=assets" "W3IMG=assets/icon.png")
+                                     process-environment)))
+    (pcase-dolist (`(,expand ,path ,expected)
+                   '((t "$W3IMGDIR/logo.png" "assets/logo.png")
+                     (nil "$W3IMGDIR/logo.png" "$W3IMGDIR/logo.png")
+                     (t "$W3IMG" "assets/icon.png")
+                     (t "$$W3IMGDIR/logo.png" "$W3IMGDIR/logo.png")
+                     (nil "$$W3IMGDIR/logo.png" "$$W3IMGDIR/logo.png")))
+      (let* ((doc (format ($c "#+OPTIONS: expand-links:%s\n[[file:%s]]\n\n"
+                              "[[https://example.org][file:%s]]")
+                          expand path path))
+             (html (org-export-string-as doc 'w3ctr t))
+             (img (format "<img src=\"%s\" alt=\"\">" expected)))
+        ($s (string-search ($c "<figure>\n" img "\n</figure>") html))
+        ($s (string-search ($c "<a href=\"https://example.org\">" img "</a>") html))))
+    (let ((html (org-export-string-as
+                 "#+OPTIONS: expand-links:nil\n[[https://example.org][file:$W3IMG]]"
+                 'w3ctr t)))
+      ($s (string-search "<a href=\"https://example.org\">file:$W3IMG</a>" html)))))
+
+(ert-deftest t-image-link-filter-expand-links-scope ()
+  "Leave URL paths and both forms of the logo untouched."
+  (let ((process-environment (cons "W3IMGDIR=assets" process-environment))
+        (t-head-include-style nil)
+        (t-include-fixup-js nil))
+    (dolist (logo '("[[file:$W3IMGDIR/logo.png]]"
+                    "[[https://example.org][file:$W3IMGDIR/logo.png]]"))
+      (let* ((doc ($c "#+OPTIONS: expand-links:t\n#+HTML_LOGO: " logo "\n\n"
+                      "[[https://example.org][https://img.org/$W3IMGDIR/icon.png]]"))
+             (html (org-export-string-as doc 'w3ctr)))
+        ($s (string-search "<img src=\"$W3IMGDIR/logo.png\"" html))
+        ($s (string-search "<img src=\"https://img.org/$W3IMGDIR/icon.png\"" html))))))
 
 (ert-deftest t-image-link-filter-metadata ()
   "Expand image descriptions only in the body and explicit logo."

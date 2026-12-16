@@ -711,7 +711,10 @@ A date without a clock is [2026-12-13 Sun].
   the path, as in the file name =brand_v2.svg=.  Leave descriptions
   containing other markup, even inside a subscript or superscript,
   to normal rendering.  Expand clickable image descriptions in the
-  body parse tree and in the explicit logo.  The document title,
+  body parse tree and in the explicit logo.  With =expand-links:t=,
+  expand environment variables once in the file paths of both ordinary
+  and clickable body images before testing the image rules.  This
+  setting leaves logo paths and HTTP(S) URLs unchanged.  The document title,
   subtitle and default navbar accept ordinary images but render link
   descriptions as ordinary Org text and markup.
   Default alternative text is empty.  With the switch off, image links

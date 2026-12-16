@@ -1275,17 +1275,17 @@ See https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/na
                 (choice string (const :tag "Omit" nil)))))
 
 (defcustom t-meta-tags #'t-meta-tags-default
-  "Additional <meta> tags for the HTML head.
+  "Metadata for the HTML head.
 
-Supply a list of entries or a function that takes the export INFO
-plist and returns such a list.  Each non-nil entry has the form
-\(LABEL IDENTITY &optional CONTENT).  Use strings for all three fields.
-For example, (\"name\" \"author\" \"Alice\") produces
-<meta name=\"author\" content=\"Alice\">.
+The default function `org-w3ctr-meta-tags-default' supplies author,
+description, keywords and generator tags.  To replace them, supply a
+list of entries or a function that takes the export INFO plist and
+returns such a list.
 
-Omitting CONTENT or setting it to nil omits the content attribute.
-A nil entry skips the entire tag.  The default function
-`org-w3ctr-meta-tags-default' uses nil entries for missing metadata."
+Each entry is nil (skip) or (LABEL IDENTITY &optional CONTENT) with
+string fields, as in (\"name\" \"author\" \"Alice\").  Omitting CONTENT or
+using nil omits the content attribute.  LABEL cannot be \"id\".
+If LABEL is \"content\", omit CONTENT or set it to nil."
   :group 'org-export-w3ctr
   :type '(choice
           (repeat
@@ -2571,6 +2571,7 @@ Parse ELEMENT's attributes and format them via
 ;; Options:
 ;; - :html-inline-images      (`org-w3ctr-inline-images')
 ;; - :html-inline-image-rules (`org-w3ctr-inline-image-rules')
+;; - :expand-links            (`org-export-expand-links', body only)
 
 ;; Math collection and paragraph rendering must agree with the link
 ;; transcoder on which paragraphs contain just one image.
@@ -2623,13 +2624,15 @@ so the temporary buffer parses the same path as a direct link."
              (link (org-element-link-parser)))
         (and link (= (org-element-property :end link) (point-max)) link)))))
 
-(defun t--expand-image-links (data info)
+(defun t--expand-image-links (data info &optional expand-links)
   "Expand image descriptions in DATA using the inline image rules in INFO.
 
+When EXPAND-LINKS is non-nil, expand environment variables in newly
+parsed file paths before testing the image rules.
 Replace each matching description with its parsed link.  Leave other
 markup intact for the usual transcoders.
 Modify DATA in place and return it."
-  (declare (ftype (function (t list) t)))
+  (declare (ftype (function (t list &optional t) t)))
   (let ((link-re (format "\\`\\(?:%s\\|%s\\)\\'"
                          org-link-plain-re org-link-angle-re))
         (rules (t--pget info :html-inline-image-rules))
@@ -2641,9 +2644,15 @@ Modify DATA in place and return it."
                     (_ (seq-every-p #'t--image-path-part-p desc))
                     (text (org-element-interpret-data desc))
                     (_ (string-match-p link-re text))
-                    (inner (t--parse-image-link text))
-                    (_ (org-export-inline-image-p inner rules)))
-          (org-element-adopt (org-element-set-contents outer) inner)))
+                    (inner (t--parse-image-link text)))
+          ;; Org expanded the original file links before parse-tree filters.
+          (when (and expand-links
+                     (equal (org-element-property :type inner) "file"))
+            (org-element-put-property
+             inner :path
+             (substitute-env-in-file-name (org-element-property :path inner))))
+          (when (org-export-inline-image-p inner rules)
+            (org-element-adopt (org-element-set-contents outer) inner))))
       info nil 'link t))
   data)
 
@@ -8596,8 +8605,12 @@ INFO when it is a function), validate each non-nil (LABEL IDENTITY
          (unless (and (stringp label) (stringp identity)
                       (string-or-null-p content))
            (t-error "Invalid :html-meta-tags entry: %S" entry))
-         (t--build-meta-entry
-          (t--check-attr-name label) identity content)))
+         (let ((name (t--check-attr-name label)))
+           (when (equal name "id")
+             (t-error "Unsupported meta attribute id in %S" entry))
+           (when (and (equal name "content") content)
+             (t-error "Duplicate meta content attribute in %S" entry))
+           (t--build-meta-entry name identity content))))
      (remq nil entries))))
 
 (defun t--build-meta-info (info)
@@ -9761,12 +9774,13 @@ BACKEND is unused.  INFO is the info plist.
 
 This is the backend's `:filter-parse-tree' filter.  When
 `:html-inline-images' is enabled, expand descriptions matching
-`:html-inline-image-rules' after parsing the candidate link.
+`:html-inline-image-rules' after parsing the candidate link and
+applying `:expand-links' to its file path.
 Return DATA."
   (declare (ftype (function (t t list) t))
            (important-return-value t))
   (if (t--pget info :html-inline-images)
-      (t--expand-image-links data info)
+      (t--expand-image-links data info (t--pget info :expand-links))
     data))
 
 (defun t-strip-zero-width-space (text _backend _info)

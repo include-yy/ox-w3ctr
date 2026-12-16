@@ -102,13 +102,14 @@ Dead options (0 readers): **0**.
 
 ## 2. `ox.el` Global Options (`org-export-options-alist`, 45 keys)
 
-### 2.1 Read directly by `ox-w3ctr` (18 keys)
+### 2.1 Read directly by `ox-w3ctr` (19 keys)
 
 | Key | Keyword | `#+OPTIONS` | Overridden | OINFO | Readers |
 |---|---|---|---|---|---|
 | `:author` | `AUTHOR` | — | yes | — | `org-w3ctr--get-info-author` |
 | `:creator` | `CREATOR` | — | yes | — | `org-w3ctr-preamble-default-function` |
 | `:date` | `DATE` | — | no | — | `org-w3ctr--get-info-date` |
+| `:expand-links` | — | `expand-links` | no | — | `org-w3ctr-image-link-filter` |
 | `:language` | `LANGUAGE` | — | no | — | `org-w3ctr-template-1` |
 | `:preserve-breaks` | — | `\n` | no | yes | `org-w3ctr-plain-text` |
 | `:time-stamp-file` | — | `timestamp` | no | — | `org-w3ctr--get-info-file-timestamp` |
@@ -125,9 +126,9 @@ Dead options (0 readers): **0**.
 | `:with-toc` | — | `toc` | no | — | `org-w3ctr--build-table-of-contents`, `org-w3ctr--latex-index-contents` |
 | `:with-todo-keywords` | — | `todo` | no | yes | `org-w3ctr--build-bare-headline` |
 
-### 2.2 Handled upstream by `ox.el` / `oc.el` (24 keys)
+### 2.2 Handled upstream by `ox.el` / `oc.el` (23 keys)
 
-`:cite-export`, `:exclude-tags`, `:expand-links`, `:headline-levels`, `:section-numbers`, `:select-tags`, `:with-archived-trees`, `:with-broken-links`, `:with-cite-processors`, `:with-clocks`, `:with-drawers`, `:with-emphasize`, `:with-entities`, `:with-fixed-width`, `:with-footnotes`, `:with-inlinetasks`, `:with-planning`, `:with-properties`, `:with-special-rows`, `:with-statistics-cookies`, `:with-sub-superscript`, `:with-tables`, `:with-tasks`, `:with-timestamps`
+`:cite-export`, `:exclude-tags`, `:headline-levels`, `:section-numbers`, `:select-tags`, `:with-archived-trees`, `:with-broken-links`, `:with-cite-processors`, `:with-clocks`, `:with-drawers`, `:with-emphasize`, `:with-entities`, `:with-fixed-width`, `:with-footnotes`, `:with-inlinetasks`, `:with-planning`, `:with-properties`, `:with-special-rows`, `:with-statistics-cookies`, `:with-sub-superscript`, `:with-tables`, `:with-tasks`, `:with-timestamps`
 
 ### 2.3 Unread / ignored by `ox-w3ctr` (3 keys)
 
