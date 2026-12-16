@@ -266,6 +266,103 @@ mismatch, and removes the advice in either case."
                               '(:html-special-block-alist (42)))
         '(org-w3ctr-error "Malformed special block registry entry: 42")))
 
+;;;; Fontify token IR
+
+(ert-deftest t--fontify-plist-p ()
+  "Tests for `org-w3ctr--fontify-plist-p'."
+  ($q (t--fontify-plist-p nil) t)
+  ($q (t--fontify-plist-p '(:a 1 :b nil)) t)
+  ($q (t--fontify-plist-p '(:a 1) '(:a :b)) t)
+  (dolist (bad '((:a) (:a 1 :b) (a 1) ("a" 1) (:a 1 :a 2) (:a . 1) x 1))
+    ($n (t--fontify-plist-p bad)))
+  ;; With KEYS, any other key is rejected.
+  ($n (t--fontify-plist-p '(:a 1 :c 2) '(:a :b))))
+
+(ert-deftest t-fontify-faces ()
+  "Check both face tables when matching saved values and editing fields."
+  (require 'cus-edit)
+  (dolist (option '(t-fontify-faces t-fontify-extra-faces))
+    (let* ((type (custom-variable-type option))
+           (widget (widget-convert type))
+           (value '((my-face . "k") (other-face . "k")))
+           (case-fold-search t))
+      ($s (widget-apply widget :match nil))
+      ($s (widget-apply widget :match value))
+      (dolist (bad '((nil . "k") (t . "k") (:face . "k") ("face" . "k")
+                     (face . "") (face . "K") (face . "2a") (face . "a_b")
+                     (face . "k\n") (face . k)))
+        ($n (widget-apply widget :match (list bad))))
+      (with-temp-buffer
+        (let* ((root (widget-create type :value value))
+               (rows (car (widget-get root :children)))
+               (entry (cadr (widget-get rows :children)))
+               (fields (widget-get entry :children))
+               (face (car fields))
+               (slug (cadr fields)))
+          (widget-setup)
+          ($n (widget-apply root :validate))
+          ($l (widget-value root) value)
+          (widget-value-set face :bad)
+          ($q (widget-apply root :validate) face)
+          (widget-value-set face 'future-mode-face)
+          (widget-value-set slug "Bad")
+          ($q (widget-apply root :validate) slug)
+          (widget-value-set slug "k2-a")
+          ($n (widget-apply root :validate))
+          ($l (widget-value root) '((my-face . "k") (future-mode-face . "k2-a"))))))))
+
+(ert-deftest t-fontify-lang-alist ()
+  "Validate language names and properties without closing the key set."
+  (require 'cus-edit)
+  (let* ((type (custom-variable-type 't-fontify-lang-alist))
+         (widget (widget-convert type)))
+    (dolist (value '(nil (("c")) (("c" :font-lock nil :shiki nil))
+                         (("c" :font-lock future-mode) ("c" :shiki "cpp"))
+                         (("c" :my-engine (custom value)))))
+      ($s (widget-apply widget :match value))
+      (with-temp-buffer
+        (let ((root (widget-create type :value value)))
+          (widget-setup)
+          ($n (widget-apply root :validate))
+          ($l (widget-value root) value))))
+    (dolist (bad '(("") (" \t") (c :font-lock c-mode) ("c" :shiki)
+                   ("c" mode nil) ("c" :extra nil :extra t)
+                   ("c" :font-lock "c-mode") ("c" :font-lock t) ("c" :font-lock :kw)
+                   ("c" :shiki bash) ("c" :shiki "   ") ("c" . bad)))
+      ($n (widget-apply widget :match (list bad))))))
+
+(ert-deftest t-fontify-lang-alist-edit ()
+  "Validate edited plist fields after their Lisp expressions parse."
+  (require 'cus-edit)
+  (with-temp-buffer
+    (let* ((type (custom-variable-type 't-fontify-lang-alist))
+           (root (widget-create type :value '(("json" :font-lock js-json-mode :shiki "json"))))
+           (rows (car (widget-get root :children)))
+           (fields (widget-get (car (widget-get rows :children)) :children))
+           (lang (car fields))
+           (props (cadr fields))
+           (pairs (widget-get (car (widget-get props :children)) :children))
+           (mode (cadr (widget-get (car pairs) :children)))
+           (key (car (widget-get (cadr pairs) :children)))
+           (name (cadr (widget-get (cadr pairs) :children))))
+      (widget-setup)
+      (widget-value-set lang "  ")
+      ($q (widget-apply root :validate) lang)
+      (widget-value-set lang "conf")
+      (widget-apply mode :value-set "(")
+      ($q (widget-apply root :validate) mode)
+      (widget-value-set mode t)
+      ($q (widget-apply root :validate) props)
+      (widget-value-set mode 'future-mode)
+      (widget-value-set name " ")
+      ($q (widget-apply root :validate) props)
+      (widget-value-set name "ini")
+      (widget-value-set key :font-lock)
+      ($q (widget-apply root :validate) props)
+      (widget-value-set key :my-engine)
+      ($n (widget-apply root :validate))
+      ($l (widget-value root) '(("conf" :font-lock future-mode :my-engine "ini"))))))
+
 ;;;; Fontify Shiki engine
 
 (ert-deftest t-fontify-shiki-timeout ()
@@ -6484,16 +6581,6 @@ fresh: the code under test may store its state in it."
       ($nq s1 s3)
       ($s (member "yy" s3))
       ($n (member "zz" s3)))))
-
-(ert-deftest t--fontify-plist-p ()
-  "Tests for `org-w3ctr--fontify-plist-p'."
-  ($q (t--fontify-plist-p nil) t)
-  ($q (t--fontify-plist-p '(:a 1 :b nil)) t)
-  ($q (t--fontify-plist-p '(:a 1) '(:a :b)) t)
-  (dolist (bad '((:a) (:a 1 :b) (a 1) ("a" 1) (:a 1 :a 2) (:a . 1) x 1))
-    ($n (t--fontify-plist-p bad)))
-  ;; With KEYS, any other key is rejected.
-  ($n (t--fontify-plist-p '(:a 1 :c 2) '(:a :b))))
 
 (ert-deftest t--fontify-lang-entry ()
   "Tests for `org-w3ctr--fontify-lang-entry'."

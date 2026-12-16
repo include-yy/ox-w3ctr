@@ -541,6 +541,74 @@ independent of call order and call count."
   :type 'function)
 
 ;;;; Fontify token IR
+(defun t--fontify-symbol-p (name)
+  "Return non-nil if NAME is a non-boolean, non-keyword symbol."
+  (declare (ftype (function (t) boolean))
+           (pure t) (important-return-value t))
+  (and (symbolp name) (not (booleanp name)) (not (keywordp name))))
+
+(defun t--fontify-plist-p (object &optional keys)
+  "Return non-nil if OBJECT is a property list with distinct keyword keys.
+
+When KEYS, a list of keywords, is non-nil, each key of OBJECT must
+also be one of KEYS."
+  (declare (ftype (function (t &optional list) boolean))
+           (pure t) (important-return-value t))
+  (and (plistp object)
+       (let ((p object) seen (ok t))
+         (while (and ok p)
+           (let ((key (car p)))
+             (if (and (keywordp key) (not (memq key seen))
+                      (or (null keys) (memq key keys)))
+                 (push key seen)
+               (setq ok nil)))
+           (setq p (cddr p)))
+         ok)))
+
+(defun t--fontify-slug-p (slug)
+  "Return t if SLUG is a lowercase ASCII token class suffix."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (let ((case-fold-search nil))
+    (and (stringp slug) (string-match-p "\\`[a-z][a-z0-9-]*\\'" slug) t)))
+
+(defun t--fontify-language-p (name)
+  "Return t if NAME is a non-blank language string."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (and (stringp name) (not (string-blank-p name))))
+
+(defun t--fontify-lang-plist-p (props)
+  "Return t if PROPS contains valid per-language engine settings.
+Allow additional keywords for custom engines."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (and (t--fontify-plist-p props)
+       (let ((mode (plist-get props :font-lock))
+             (name (plist-get props :shiki)))
+         (and (or (null mode) (t--fontify-symbol-p mode))
+              (or (null name) (t--fontify-language-p name))))))
+
+(defun t--fontify-field (type tag predicate message)
+  "Return a Customize field of TYPE with label TAG for a fontify option.
+Use PREDICATE for both initial values and edits.  Report MESSAGE for
+invalid edits after checking any child fields."
+  (declare (ftype (function (symbol string function string) list))
+           (important-return-value t))
+  (list type :tag tag :error message
+        :match (lambda (_widget value) (funcall predicate value))
+        :validate (lambda (widget)
+                    ;; A plist can contain an unfinished Lisp expression.
+                    (or (seq-some (lambda (child) (widget-apply child :validate))
+                                  (widget-get widget :children))
+                        (unless (funcall predicate (widget-value widget))
+                          widget)))))
+
+(defconst t--fontify-faces-widget
+  (list 'alist
+        :key-type (t--fontify-field 'symbol "Face" #'t--fontify-symbol-p
+                                    "Use a face symbol other than nil, t or a keyword")
+        :value-type (t--fontify-field 'string "Slug" #'t--fontify-slug-p
+                                      "Expected a slug matching [a-z][a-z0-9-]*"))
+  "Customize type shared by the base and extra face tables.")
+
 (defcustom t-fontify-faces
   '(;; faces.el, excluding bold, italic, bold-italic, underline, ...
     (shadow . "h")
@@ -575,14 +643,16 @@ independent of call order and call count."
 
 A run of code in FACE becomes <span class=\"tok-SLUG\">; the colours
 of the slugs live in the stylesheet (see `org-w3ctr-fontify-palette').
-A SLUG is a lowercase letter followed by lowercase letters, digits
-or hyphens.  A face without an entry is looked up through its
+FACE is a symbol other than nil, t or a keyword.  It need not be
+defined yet.  A SLUG starts with a lowercase ASCII letter followed
+by lowercase ASCII letters, digits or hyphens.  Several faces can
+share a slug.  A face without an entry is looked up through its
 `:inherit' chain (see `org-w3ctr-fontify-face-fallback'), so most
 derived faces need none.  `default' is deliberately absent: plain
 text gets no span.  Add your own pairs to
 `org-w3ctr-fontify-extra-faces' rather than here."
   :group 'org-export-w3ctr
-  :type '(alist :key-type (symbol :tag "Face") :value-type string))
+  :type t--fontify-faces-widget)
 
 (defcustom t-fontify-extra-faces nil
   "Alist of (FACE . SLUG) pairs consulted before `org-w3ctr-fontify-faces'.
@@ -590,21 +660,28 @@ text gets no span.  Add your own pairs to
 Use it to map a mode's own faces to existing slugs, or to new ones
 that your own stylesheet colours."
   :group 'org-export-w3ctr
-  :type '(alist :key-type (symbol :tag "Face") :value-type string))
+  :type t--fontify-faces-widget)
 
 (defcustom t-fontify-lang-alist
   '(("json" :font-lock js-json-mode))
   "Alist of (LANG . PLIST) choosing how each engine handles LANG.
 
-LANG is a source block language as written in the Org file.  The
-PLIST key `:font-lock' names the major mode the `font-lock' engine uses
-for LANG, overriding `org-src-get-lang-mode'; `:shiki' names the
-Shiki language the `shiki' engine uses, LANG itself by default.
+LANG is a non-blank source language string.  The first matching entry
+wins.  PLIST accepts distinct keywords, including custom engine keys.
+Use a major mode symbol for `:font-lock' to override
+`org-src-get-lang-mode', or a non-blank string for `:shiki' to
+override the default Shiki language name LANG.
 A nil value makes that engine decline LANG.  The default maps
 \"json\", for which Org guesses the absent `json-mode', to the
 built-in `js-json-mode'."
   :group 'org-export-w3ctr
-  :type '(alist :key-type string :value-type plist))
+  :type (list 'alist
+              :key-type (t--fontify-field 'string "Language" #'t--fontify-language-p
+                                          "Language name cannot be blank")
+              :value-type
+              (t--fontify-field 'plist "Engines" #'t--fontify-lang-plist-p
+                                (concat "Use distinct keywords, a mode symbol for :font-lock"
+                                        " and a non-blank string for :shiki, or nil"))))
 
 ;;;; Fontify stylesheet
 (defcustom t-fontify-palette
@@ -713,12 +790,6 @@ process and loads Shiki."
   :safe (lambda (v) (or (null v) (t--shiki-timeout-p v))))
 
 ;;;; Fontify dispatcher
-(defun t--fontify-engine-name-p (name)
-  "Return non-nil if NAME is a non-boolean, non-keyword symbol."
-  (declare (ftype (function (t) boolean))
-           (pure t) (important-return-value t))
-  (and (symbolp name) (not (booleanp name)) (not (keywordp name))))
-
 (defcustom t-fontify-method 'font-lock
   "Method used to fontify source code.
 
@@ -744,15 +815,15 @@ parameter, for example `#+begin_src python :fontify nil'."
                  (const :tag "Browser highlighting" client)
                  (const :tag "No highlighting" nil)
                  (restricted-sexp :tag "Other engine" :value plain
-                                  :match-alternatives (t--fontify-engine-name-p))
+                                  :match-alternatives (t--fontify-symbol-p))
                  (repeat :tag "Engines, in order"
                          (restricted-sexp :tag "Engine" :value plain
                                           :match-alternatives
-                                          (t--fontify-engine-name-p))))
+                                          (t--fontify-symbol-p))))
   :safe (lambda (v)
-          (or (t--fontify-engine-name-p v)
+          (or (t--fontify-symbol-p v)
               (and (proper-list-p v)
-                   (seq-every-p #'t--fontify-engine-name-p v)))))
+                   (seq-every-p #'t--fontify-symbol-p v)))))
 
 (defcustom t-fontify-engines
   '((font-lock :fontify t--font-lock-tokens :available always)
@@ -781,7 +852,7 @@ The `plain' engine is the last resort and must stay registered."
   :group 'org-export-w3ctr
   :type '(alist :key-type (restricted-sexp
                            :tag "Engine" :value plain
-                           :match-alternatives (t--fontify-engine-name-p))
+                           :match-alternatives (t--fontify-symbol-p))
                 :value-type plist))
 
 (defcustom t-fontify-on-error 'warn
@@ -5286,16 +5357,11 @@ table there keyed by `eq' on both input lists."
         (t-error "Fontify extra faces must be a list: %S" extra))
       (unless (proper-list-p faces)
         (t-error "Fontify faces must be a list: %S" faces))
-      (let ((table (append extra faces))
-            (case-fold-search nil))
+      (let ((table (append extra faces)))
         (dolist (entry table)
           (unless (and (consp entry)
-                       (let ((face (car entry))
-                             (slug (cdr entry)))
-                         (and (symbolp face)
-                              (not (or (booleanp face) (keywordp face)))
-                              (stringp slug)
-                              (string-match-p "\\`[a-z][a-z0-9-]*\\'" slug))))
+                       (t--fontify-symbol-p (car entry))
+                       (t--fontify-slug-p (cdr entry)))
             (t-error "Malformed fontify face entry: %S" entry)))
         (when state
           (puthash '(cache . face-table) (list extra faces table) state))
@@ -5320,24 +5386,6 @@ When INFO already has a fontify state, cache the list there keyed by
           (puthash '(cache . slugs) (cons table slugs) state))
         slugs))))
 
-(defun t--fontify-plist-p (object &optional keys)
-  "Return non-nil if OBJECT is a property list with distinct keyword keys.
-
-When KEYS, a list of keywords, is non-nil, each key of OBJECT must
-also be one of KEYS."
-  (declare (ftype (function (t &optional list) boolean))
-           (pure t) (important-return-value t))
-  (and (plistp object)
-       (let ((p object) seen (ok t))
-         (while (and ok p)
-           (let ((key (car p)))
-             (if (and (keywordp key) (not (memq key seen))
-                      (or (null keys) (memq key keys)))
-                 (push key seen)
-               (setq ok nil)))
-           (setq p (cddr p)))
-         ok)))
-
 (defun t--fontify-lang-entry (lang info)
   "Return the plist for LANG in INFO's `:html-fontify-lang-alist', or nil.
 
@@ -5356,13 +5404,9 @@ than t, `:shiki' nil or a non-blank string; other keys are allowed."
       (unless (proper-list-p alist)
         (t-error "Fontify language alist must be a list: %S" alist))
       (dolist (entry alist)
-        (unless (and (consp entry) (t--nw-p (car entry))
-                     (t--fontify-plist-p (cdr entry))
-                     (let ((mode (plist-get (cdr entry) :font-lock)))
-                       (and (symbolp mode)
-                            (not (or (eq mode t) (keywordp mode)))))
-                     (let ((name (plist-get (cdr entry) :shiki)))
-                       (or (null name) (t--nw-p name))))
+        (unless (and (consp entry)
+                     (t--fontify-language-p (car entry))
+                     (t--fontify-lang-plist-p (cdr entry)))
           (t-error "Malformed fontify language entry: %S" entry)))
       (when state
         (puthash '(cache . lang-alist) (cons alist t) state)))
@@ -5664,8 +5708,7 @@ slugs and unknown or repeated property keys."
              (lc (and okp (plist-get plist :light)))
              (dc (and okp (plist-get plist :dark)))
              (styles (and okp (plist-get plist :style))))
-        (unless (and (stringp slug)
-                     (string-match-p "\\`[a-z][a-z0-9-]*\\'" slug)
+        (unless (and (t--fontify-slug-p slug)
                      (stringp lc) (string-match-p "\\`#[0-9a-f]\\{6\\}\\'" lc)
                      (stringp dc) (string-match-p "\\`#[0-9a-f]\\{6\\}\\'" dc)
                      (proper-list-p styles)
@@ -6287,7 +6330,7 @@ or a string (a blank string gives no hint)."
            (important-return-value t))
   (unless (proper-list-p t-fontify-engines)
     (t-error "Fontify engines must be a list: %S" t-fontify-engines))
-  (when-let* (((t--fontify-engine-name-p name))
+  (when-let* (((t--fontify-symbol-p name))
               (entry (assq name t-fontify-engines)))
     (let ((plist (cdr entry)))
       (unless (and (t--fontify-plist-p plist '(:fontify :available :hint))

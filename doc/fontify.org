@@ -117,6 +117,12 @@ as Shiki knows it, aliases included.
         ("text" :font-lock nil)))           ; font-lock declines "text"
 #+end_src
 
+The first entry for a language wins.  Each entry needs a non-blank
+language name and distinct keyword keys.  Custom engines may add their
+own keys.  The =font-lock= engine takes a mode symbol and =shiki= takes
+a non-blank language string.  Either value can be =nil= to make the
+corresponding engine decline.
+
 An engine /declines/ a language it cannot handle; the next engine of
 the method gets the block.  The =font-lock= engine declines a language
 without a defined mode, and a tree-sitter mode (=*-ts-mode=) whose
@@ -141,6 +147,11 @@ maps each to a short /slug/, the CSS class =tok-SLUG=, through
       '((sh-quoted-exec . "s")              ; reuse the string colour
         (my-mode-special-face . "special"))) ; a slug of your own
 #+end_src
+
+Use a face symbol other than =nil=, =t= or a keyword.  You can add it
+before loading the mode.  A slug begins with a lowercase ASCII letter
+and continues with lowercase ASCII letters, digits or hyphens.  Several
+faces can share one slug.
 
 A face without an entry is looked up through its =:inherit= chain:
 =font-lock-function-call-face= inherits from
