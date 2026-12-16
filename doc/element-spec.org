@@ -530,7 +530,9 @@ This one begins on a new line in the same paragraph.
   ASCII letter and containing only ASCII letters, digits, hyphens and
   underscores.  Otherwise generate a deterministic ID.  In a TOC copy
   omit the target.
-- Reject :: A duplicate literal target name or registered ID.
+- Reject :: A duplicate target name, compared ignoring case and
+  whitespace, or a registered ID conflict.  Ordinary and radio targets
+  share the target-name namespace.
 
 <<spec-point>>This sentence has a [[spec-point][named target]].
 

@@ -1633,7 +1633,17 @@ decoding returns the input."
     ($e!l (org-export-string-as source 'w3ctr t)
           '(org-w3ctr-error "Duplicate Org target name \"same\" at line 3")))
   ($e!l (org-export-string-as "<<two words>>\n\n<<two words>>" 'w3ctr t)
-        '(org-w3ctr-error "Duplicate Org target name \"two words\" at line 3")))
+        '(org-w3ctr-error "Duplicate Org target name \"two words\" at line 3"))
+  ;; Names are compared as Org target search cells compare them: case and
+  ;; whitespace are ignored.
+  (dolist (case '(("<<Foo>>\n\n<<foo>>" "foo")
+                  ("<<<Foo>>>\n\n<<foo>>" "foo")
+                  ("<<two  words>>\n\n<<two words>>" "two words")
+                  ("<<<two  words>>>\n\n<<<two words>>>" "two words")
+                  ("<<TWO WORDS>>\n\n<<two words>>" "two words")))
+    ($e!l (org-export-string-as (car case) 'w3ctr t)
+          (list 'org-w3ctr-error
+                (format "Duplicate Org target name %S at line 3" (cadr case))))))
 
 (ert-deftest t--explicit-id ()
   "Tests for `org-w3ctr--explicit-id'."

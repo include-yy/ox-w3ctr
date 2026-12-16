@@ -2177,8 +2177,8 @@ separate buffer."
 (defun t--reference-cache (info)
   "Return the (BY-DATUM . BY-ID) reference hash tables for INFO.
 BY-DATUM (an `eq' table) caches each datum's assigned id.
-BY-ID (an `equal' table) maps string ids and (target . NAME) keys
-to their owning datum to detect collisions and duplicates.
+BY-ID (an `equal' table) maps string ids and normalized target-name
+keys to their owning datum to detect collisions and duplicates.
 Initialize and store the pair in `:html-reference-cache' on first use.
 Return nil when INFO is nil."
   (declare (ftype (function (list) (or null cons)))
@@ -2293,12 +2293,16 @@ incremented and re-hashed until an unused id is found."
 Use an ordinary target's name if it starts with an ASCII letter and
 contains only ASCII letters, digits, hyphens or underscores.
 Generate an ID for any other target.  Signal `org-w3ctr-error' if
-another target in export INFO already owns the same literal name."
+another target in export INFO has the same name, compared as Org
+target search cells compare names: ignoring case and whitespace."
   (declare (ftype (function (t list) string))
            (important-return-value t))
   (let* ((name (org-element-property :value datum))
          (by-id (cdr (t--reference-cache info)))
-         (key (and by-id (stringp name) (cons 'target name)))
+         ;; Mirror `org-export-search-cells' for targets.  Radio targets
+         ;; share the key so equal names conflict across both kinds.
+         (key (and by-id (stringp name)
+                   (cons 'target (mapcar #'upcase (split-string name)))))
          (owner (and key (gethash key by-id)))
          (case-fold-search nil))
     (when (and owner (not (eq owner datum)))
@@ -2341,8 +2345,9 @@ Named #+RESULTS qualify for a generated ID, since Org can resolve
 links to them and the source block may already own the literal name.
 When NAMED-ONLY is non-nil, return nil for unlabeled elements other
 than headlines and either kind of target.  Signal `org-w3ctr-error'
-if `CUSTOM_ID', `NAME', or `ID' fails `org-w3ctr--check-id', or if
-another node in INFO already owns the same ID or target name."
+if `CUSTOM_ID', `NAME', or `ID' fails `org-w3ctr--check-id', if
+another node in INFO already owns the same ID, or if another target
+has the same name ignoring case and whitespace."
   (declare (ftype (function (t list &optional boolean) (or null string)))
            (important-return-value t))
   (let ((type (org-element-type datum)))
