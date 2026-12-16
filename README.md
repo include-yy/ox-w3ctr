@@ -6,10 +6,16 @@ Based on Org-mode's `ox-html.el` and the CSS of W3C Technical Report [tr-design]
 
 ## Status
 
-| Emacs Version   |       30.1 |       31.1 |  32.1 |
-| --------------- | ---------: | ---------: | ----: |
-| Package Version |        0.2 |        0.3 |   0.4 |
-| Date            | 2025-02-23 | 2026-08-24 | 2027? |
+| Emacs Version      |       30.1 |       31.1 |  32.1 |
+| ------------------ | ---------: | ---------: | ----: |
+| Package Version    |        0.2 |        0.3 |   0.4 |
+| Emacs Release Date | 2025-02-23 | 2026-08-24 | 2027? |
+
+The Emacs Version and Emacs Release Date rows are release milestones:
+each package version corresponds to the release time of the Emacs
+version in its column, not to a minimum supported Emacs version.  The
+development branch requires Emacs 32.0.50; see the [package header](ox-w3ctr.el)
+for the current requirement.
 
 The mainline refactoring from `ox-html` is complete and the package is
 already largely usable; remaining work is incremental refinement toward

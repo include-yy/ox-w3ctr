@@ -7,7 +7,7 @@ Guidance for AI agents working in this repository.
 `ox-w3ctr` is an Emacs Lisp package: an Org export back-end that emits HTML
 styled for W3C Technical Reports.  It is a "parasitic implementation" of
 Org's `ox-html.el`, being progressively reimplemented (refactored) in its own
-style.  Requires Emacs 31.
+style.  Requires Emacs 32.0.50; see the package header.
 
 - `ox-w3ctr.el`       — the back-end (main source)
 - `ox-w3ctr-tests.el` — ERT test suite
@@ -58,7 +58,7 @@ facts live in project files (`AGENTS.md`), never in env.md.
 
 Invariants the detected values must satisfy:
 
-- Emacs is a build of version >= 31 (the package's minimum).
+- Emacs is a build of version >= 32.0.50 (the package's minimum).
 - Python is 3.x and actually runs; `python3` can resolve to the
   Windows Store stub (exit code 49) and is broken.
 - Org sources contain `ox-html.el`, `ox.el` and `org-element.el`
