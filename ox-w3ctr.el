@@ -586,27 +586,33 @@ Allow additional keywords for custom engines."
          (and (or (null mode) (t--fontify-symbol-p mode))
               (or (null name) (t--fontify-language-p name))))))
 
-(defun t--fontify-field (type tag predicate message)
+(defun t--fontify-field (type tag predicate message &rest args)
   "Return a Customize field of TYPE with label TAG for a fontify option.
 Use PREDICATE for both initial values and edits.  Report MESSAGE for
-invalid edits after checking any child fields."
-  (declare (ftype (function (symbol string function string) list))
+invalid edits after checking any child fields.  ARGS supplies the
+remaining widget properties and child types."
+  (declare (ftype (function (symbol string function string &rest t) list))
            (important-return-value t))
-  (list type :tag tag :error message
-        :match (lambda (_widget value) (funcall predicate value))
-        :validate (lambda (widget)
-                    ;; A plist can contain an unfinished Lisp expression.
-                    (or (seq-some (lambda (child) (widget-apply child :validate))
-                                  (widget-get widget :children))
-                        (unless (funcall predicate (widget-value widget))
-                          widget)))))
+  (apply #'list type :tag tag :error message
+         :match (lambda (_widget value) (funcall predicate value))
+         :validate (lambda (widget)
+                     ;; A plist can contain an unfinished Lisp expression.
+                     (or (seq-some (lambda (child) (widget-apply child :validate))
+                                   (widget-get widget :children))
+                         (unless (funcall predicate (widget-value widget))
+                           widget)))
+         args))
+
+(defconst t--fontify-slug-widget
+  (t--fontify-field 'string "Slug" #'t--fontify-slug-p
+                    "Expected a slug matching [a-z][a-z0-9-]*")
+  "Customize field for token slugs in face tables and the palette.")
 
 (defconst t--fontify-faces-widget
   (list 'alist
         :key-type (t--fontify-field 'symbol "Face" #'t--fontify-symbol-p
                                     "Use a face symbol other than nil, t or a keyword")
-        :value-type (t--fontify-field 'string "Slug" #'t--fontify-slug-p
-                                      "Expected a slug matching [a-z][a-z0-9-]*"))
+        :value-type t--fontify-slug-widget)
   "Customize type shared by the base and extra face tables.")
 
 (defcustom t-fontify-faces
@@ -684,6 +690,37 @@ built-in `js-json-mode'."
                                         " and a non-blank string for :shiki, or nil"))))
 
 ;;;; Fontify stylesheet
+(defun t--fontify-palette-plist-p (props)
+  "Return t for valid light and dark colours and optional styles in PROPS."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (and (t--fontify-plist-p props '(:light :dark :style))
+       (let ((case-fold-search nil)
+             (styles (plist-get props :style)))
+         (and (seq-every-p
+               (lambda (key)
+                 (let ((color (plist-get props key)))
+                   (and (stringp color)
+                        (string-match-p "\\`#[0-9a-f]\\{6\\}\\'" color))))
+               '(:light :dark))
+              (proper-list-p styles)
+              (null (seq-difference styles '(bold italic)))))))
+
+(defun t--check-fontify-palette (palette)
+  "Check PALETTE and signal `org-w3ctr-error' for the first invalid entry.
+Require a non-empty list of distinct slugs with valid colours and
+styles.  Return nil on success."
+  (declare (ftype (function (t) null)))
+  (unless (and (proper-list-p palette) palette)
+    (t-error "Fontify palette must be a non-empty list: %S" palette))
+  (let (seen)
+    (dolist (entry palette)
+      (unless (and (t--fontify-slug-p (car-safe entry))
+                   (t--fontify-palette-plist-p (cdr entry)))
+        (t-error "Malformed fontify palette entry: %S" entry))
+      (when (member (car entry) seen)
+        (t-error "Duplicate fontify palette slug: %S" (car entry)))
+      (push (car entry) seen))))
+
 (defcustom t-fontify-palette
   '(("h" :light "#57606a" :dark "#8b949e")
     ("sc" :light "#116329" :dark "#56d364")
@@ -709,9 +746,10 @@ built-in `js-json-mode'."
     ("op" :light "#a0361c" :dark "#ff9b80"))
   "Colours and styles to generate for code highlighting.
 
-Each entry has the form (SLUG :light COLOR :dark COLOR [:style STYLES]).
-Each COLOR is a lowercase \"#rrggbb\" string.  STYLES is a list of
-`bold' and `italic' symbols.
+Supply at least one (SLUG :light COLOR :dark COLOR [:style STYLES])
+entry.  Each SLUG follows the rules of `org-w3ctr-fontify-faces' and
+occurs only once.  Each COLOR is a lowercase \"#rrggbb\" string.
+STYLES is a list of `bold' and `italic' symbols.
 
 `org-w3ctr-fontify-faces' and `org-w3ctr-fontify-extra-faces' define
 the slugs that highlighting engines can emit.  This palette controls
@@ -720,7 +758,17 @@ the CSS generated by `org-w3ctr-fontify-update-stylesheet': one
 The shipped colours reach a WCAG contrast of at least 4.5:1 on
 every code background of assets/style.css, in both themes."
   :group 'org-export-w3ctr
-  :type '(alist :key-type string :value-type plist))
+  :type (t--fontify-field
+         'alist "Palette"
+         (lambda (value)
+           (condition-case nil (progn (t--check-fontify-palette value) t)
+             (org-w3ctr-error nil)))
+         "Use at least one palette entry and distinct slugs"
+         :key-type t--fontify-slug-widget
+         :value-type (t--fontify-field
+                      'plist "Colours and styles" #'t--fontify-palette-plist-p
+                      (concat "Use lowercase #rrggbb for :light and :dark"
+                              " and an optional :style list of bold or italic"))))
 
 ;;;; Fontify font-lock engine
 (defcustom t-fontify-face-fallback 'inherit
@@ -790,6 +838,14 @@ process and loads Shiki."
   :safe (lambda (v) (or (null v) (t--shiki-timeout-p v))))
 
 ;;;; Fontify dispatcher
+(defun t--fontify-chain-p (names)
+  "Return t if NAMES is a list of distinct engine names.
+Registration is checked when exporting a code block."
+  (declare (ftype (function (t) boolean)) (pure t) (important-return-value t))
+  (and (proper-list-p names)
+       (seq-every-p #'t--fontify-symbol-p names)
+       (length= (seq-uniq names #'eq) (length names))))
+
 (defcustom t-fontify-method 'font-lock
   "Method used to fontify source code.
 
@@ -810,20 +866,32 @@ per file with `#+OPTIONS: fontify:nil' (or `fontify:(shiki
 font-lock)'), and per block with the opening-line `:fontify'
 parameter, for example `#+begin_src python :fontify nil'."
   :group 'org-export-w3ctr
-  :type '(choice (const :tag "Emacs font-lock" font-lock)
+  :type `(choice (const :tag "Emacs font-lock" font-lock)
                  (const :tag "Shiki" shiki)
                  (const :tag "Browser highlighting" client)
                  (const :tag "No highlighting" nil)
                  (restricted-sexp :tag "Other engine" :value plain
                                   :match-alternatives (t--fontify-symbol-p))
-                 (repeat :tag "Engines, in order"
-                         (restricted-sexp :tag "Engine" :value plain
-                                          :match-alternatives
-                                          (t--fontify-symbol-p))))
-  :safe (lambda (v)
-          (or (t--fontify-symbol-p v)
-              (and (proper-list-p v)
-                   (seq-every-p #'t--fontify-symbol-p v)))))
+                 ,(t--fontify-field
+                   'repeat "Engines, in order" #'t--fontify-chain-p
+                   "Each engine may occur only once"
+                   '(restricted-sexp :tag "Engine" :value plain
+                                     :match-alternatives (t--fontify-symbol-p))))
+  :safe (lambda (v) (or (t--fontify-symbol-p v) (t--fontify-chain-p v))))
+
+(defun t--fontify-engine-plist-p (props &optional live)
+  "Return t if PROPS describes a fontify engine.
+Allow function names before their definitions are loaded.  When LIVE
+is non-nil, require both callbacks to be callable now."
+  (declare (ftype (function (t &optional boolean) boolean))
+           (side-effect-free t) (important-return-value t))
+  (and (t--fontify-plist-p props '(:fontify :available :hint))
+       (string-or-null-p (plist-get props :hint))
+       (seq-every-p
+        (lambda (key)
+          (let ((fn (plist-get props key)))
+            (or (functionp fn) (and (not live) (t--fontify-symbol-p fn)))))
+        '(:fontify :available))))
 
 (defcustom t-fontify-engines
   '((font-lock :fontify t--font-lock-tokens :available always)
@@ -846,14 +914,18 @@ NAME is a non-boolean, non-keyword symbol used in
 - `:hint', optionally, a string saying what the engine needs, added
   to the message about an unavailable engine; a blank string is
   ignored.
-Each key may occur only once, and an unknown key signals
-`org-w3ctr-error' when the engine is selected.
+Each key may occur only once.  Customize accepts callback names before
+their definitions are loaded.  Selecting an engine with an unknown
+key or a missing function signals `org-w3ctr-error'.
 The `plain' engine is the last resort and must stay registered."
   :group 'org-export-w3ctr
-  :type '(alist :key-type (restricted-sexp
-                           :tag "Engine" :value plain
-                           :match-alternatives (t--fontify-symbol-p))
-                :value-type plist))
+  :type (list 'alist
+              :key-type '(restricted-sexp :tag "Engine" :value plain
+                                          :match-alternatives (t--fontify-symbol-p))
+              :value-type (t--fontify-field
+                           'plist "Engine settings" #'t--fontify-engine-plist-p
+                           (concat "Use :fontify and :available callbacks"
+                                   " and an optional :hint string"))))
 
 (defcustom t-fontify-on-error 'warn
   "What to do when a highlighting engine is unavailable or fails.
@@ -5697,26 +5769,14 @@ Signal `org-w3ctr-error' for an invalid PALETTE, including duplicate
 slugs and unknown or repeated property keys."
   (declare (ftype (function (t) string))
            (important-return-value t))
-  (unless (and (proper-list-p palette) palette)
-    (t-error "Fontify palette must be a non-empty list: %S" palette))
-  (let ((case-fold-search nil)
-        vars rules seen)
+  (t--check-fontify-palette palette)
+  (let (vars rules)
     (dolist (entry palette)
-      (let* ((slug (car-safe entry))
-             (plist (cdr-safe entry))
-             (okp (t--fontify-plist-p plist '(:light :dark :style)))
-             (lc (and okp (plist-get plist :light)))
-             (dc (and okp (plist-get plist :dark)))
-             (styles (and okp (plist-get plist :style))))
-        (unless (and (t--fontify-slug-p slug)
-                     (stringp lc) (string-match-p "\\`#[0-9a-f]\\{6\\}\\'" lc)
-                     (stringp dc) (string-match-p "\\`#[0-9a-f]\\{6\\}\\'" dc)
-                     (proper-list-p styles)
-                     (null (seq-difference styles '(bold italic))))
-          (t-error "Malformed fontify palette entry: %S" entry))
-        (when (member slug seen)
-          (t-error "Duplicate fontify palette slug: %S" slug))
-        (push slug seen)
+      (let* ((slug (car entry))
+             (plist (cdr entry))
+             (lc (plist-get plist :light))
+             (dc (plist-get plist :dark))
+             (styles (plist-get plist :style)))
         (push (format "  --tok-%s: light-dark(%s, %s);" slug lc dc) vars)
         (push (concat (format ".tok-%s { color: var(--tok-%s);" slug slug)
                       (if (memq 'bold styles) " font-weight: 700;" "")
@@ -6333,10 +6393,7 @@ or a string (a blank string gives no hint)."
   (when-let* (((t--fontify-symbol-p name))
               (entry (assq name t-fontify-engines)))
     (let ((plist (cdr entry)))
-      (unless (and (t--fontify-plist-p plist '(:fontify :available :hint))
-                   (functionp (plist-get plist :fontify))
-                   (functionp (plist-get plist :available))
-                   (string-or-null-p (plist-get plist :hint)))
+      (unless (t--fontify-engine-plist-p plist t)
         (t-error "Malformed fontify engine: %S" entry))
       plist)))
 

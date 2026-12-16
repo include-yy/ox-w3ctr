@@ -93,10 +93,11 @@ The method is chosen, from the most specific:
 2. per file, with =fontify:= on the =#+OPTIONS:= line;
 3. globally, with =org-w3ctr-fontify-method= (default =font-lock=).
 
-Engine names must be distinct, registered symbols.  Booleans and
-keywords cannot name engines.  A bare =nil= disables highlighting.
-An unknown or repeated name is an error, reported with the block's
-line when it comes from the block.
+Use distinct symbols for the engines in a chain.  Booleans and keywords
+cannot name engines.  A bare =nil= disables highlighting.  Customize
+accepts names before the engines are registered.  At export time an
+unknown or repeated name is an error, reported with the block's line
+when it comes from the block.
 
 A numbered block (=-n= or =+n=) signals =org-w3ctr-error= if dispatch
 reaches =client=.  An earlier engine can still handle the block.
@@ -189,9 +190,11 @@ The shipped slugs:
 
 ** Colours
 
-=org-w3ctr-fontify-palette= holds one light and one dark colour per
-slug, plus optional =bold= / =italic=.  The stylesheet does not read
-it: after changing it, run
+=org-w3ctr-fontify-palette= needs at least one entry.  Each slug may
+appear only once, with a light and a dark colour in lowercase =#rrggbb=
+and an optional list of =bold= and =italic= styles.  Customize and the
+stylesheet generator check the same rules.  To update the stylesheet
+after a change, run
 
 : M-x org-w3ctr-fontify-update-stylesheet
 
@@ -334,8 +337,10 @@ The contract:
   warning.  A blank =:hint= is ignored.
 
 An engine entry may use only =:fontify=, =:available= and =:hint=, with
-each key at most once.  Unknown or duplicate keys signal
-=org-w3ctr-error= when the engine is selected.
+each key at most once.  Customize accepts the names of both callbacks
+before their definitions are loaded.  At export time the selected
+engine must have two callable functions.  Invalid entries signal
+=org-w3ctr-error= when selected.
 
 The tokens are checked before use: a list that misses or adds a
 character, or names an unknown slug, is a failure of the engine.
