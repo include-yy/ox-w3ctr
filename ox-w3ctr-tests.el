@@ -10302,6 +10302,11 @@ using `signal' for WINNER when the dispatcher signals an error."
     ($l (t--html-file-suffix nil) ".htm")
     ($l (t--html-file-suffix "") "")
     ($l (t--html-file-suffix "xhtml") ".xhtml")
+    ($l (t--html-file-suffix "mobile.html") ".mobile.html")
+    (dolist (ext '("mobile/html" "mobile\\html" "x\0y"))
+      ($e!l (t--html-file-suffix ext)
+            (list 'org-w3ctr-error
+                  (format "Invalid :html-extension (slash, backslash or NUL): %S" ext))))
     ($e!l (t--html-file-suffix 42) '(org-w3ctr-error "Invalid :html-extension: 42"))
     ($e!l (t--html-file-suffix ".xhtml")
           '(org-w3ctr-error
@@ -13803,6 +13808,10 @@ using `signal' for WINNER when the dispatcher signals an error."
       (org-mode)
       (setq buffer-file-name (expand-file-name "source.org"))
       (insert "[[file:other.org][Other]]")
+      (dolist (ext '("mobile/html" "mobile\\html" "x\0y"))
+        (let ((opts (list :html-extension ext)))
+          ($e! (t--file-extension opts) 'org-w3ctr-error)
+          ($e! (org-export-as 'w3ctr nil nil t opts) 'org-w3ctr-error)))
       (cl-letf (((symbol-function 'org-export-to-file)
                  (lambda (backend file async _subtree _visible body opts)
                    ;; A child Emacs has its own default extension.
@@ -13810,7 +13819,8 @@ using `signal' for WINNER when the dispatcher signals an error."
                      (cons file (org-export-as backend nil nil body opts))))))
         (pcase-dolist (`(,opts ,suffix)
                        '((nil ".htm") ((:html-extension nil) ".htm")
-                         ((:html-extension "") "") ((:html-extension "xhtml") ".xhtml")))
+                         ((:html-extension "") "") ((:html-extension "xhtml") ".xhtml")
+                         ((:html-extension "mobile.html") ".mobile.html")))
           (dolist (async '(nil t))
             (pcase-let ((`(,file . ,html) (t-export-to-html async nil nil t opts)))
               ($l (file-name-nondirectory file) ($c "source" suffix))
@@ -14443,14 +14453,15 @@ Static check; see the comments for what it does not catch."
       ($s (funcall safe license)))
     ($n (widget-apply widget :match 'not-a-license))
     ($n (funcall safe 'not-a-license)))
-  ;; The extension widget and safe predicate reject a leading dot.
+  ;; The extension must stay within a single file name on all platforms.
   (let ((widget (widget-convert (custom-variable-type 't-extension)))
         (safe (get 't-extension 'safe-local-variable)))
-    (dolist (value '("html" ""))
+    (dolist (value '("html" "" "mobile.html" "x #%\u00e9"))
       ($s (widget-apply widget :match value))
       ($s (funcall safe value)))
-    ($n (widget-apply widget :match ".html"))
-    ($n (funcall safe ".html")))
+    (dolist (value '(".html" "mobile/html" "mobile\\html" "x\0y"))
+      ($n (widget-apply widget :match value))
+      ($n (funcall safe value))))
   ;; The style-file widget accepts nil or an absolute file name.
   (let ((widget (widget-convert (custom-variable-type 't-style-file))))
     ($s (widget-apply widget :match nil))

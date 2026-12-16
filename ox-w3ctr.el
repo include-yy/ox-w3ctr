@@ -993,10 +993,14 @@ extension."
   :safe #'booleanp)
 
 (defun t--extension-p (value)
-  "Return non-nil if VALUE is a string without a leading dot."
+  "Return t if VALUE is a valid HTML file extension.
+Allow empty strings and internal dots.  Reject a leading dot, slash,
+backslash or NUL."
   (declare (ftype (function (t) boolean))
            (pure t) (important-return-value t))
-  (and (stringp value) (not (string-prefix-p "." value))))
+  (and (stringp value)
+       (not (string-prefix-p "." value))
+       (not (string-match-p (rx (any ?/ ?\\ ?\0)) value))))
 
 (defcustom t-inline-images t
   "Whether to render matching image links as <img> elements.
@@ -1056,6 +1060,8 @@ marker)."
 
 (defcustom t-extension "html"
   "File extension for exported HTML, without the leading dot.
+An extension may contain dots, as in \"mobile.html\", but no slash,
+backslash or NUL.
 Use the empty string for extensionless output.  A nil
 `:html-extension' override keeps this setting.  The same extension
 applies to Org file links when `org-w3ctr-link-org-files-as-html'
@@ -7674,13 +7680,15 @@ follows `src'.  Both `src' and attribute values are attribute-escaped."
   "Return the file name suffix for the HTML EXTENSION override.
 Nil uses `org-w3ctr-extension', defaulting to \"html\".  Add a leading
 dot only for a non-empty extension.  Signal `org-w3ctr-error' if the
-resolved extension is not a string or starts with a dot."
+resolved extension fails `org-w3ctr--extension-p'."
   (declare (ftype (function (t) string)) (important-return-value t))
   (let ((ext (or extension t-extension "html")))
     (unless (t--extension-p ext)
-      (if (stringp ext)
-          (t-error "Invalid :html-extension (no leading dot): %S" ext)
-        (t-error "Invalid :html-extension: %S" ext)))
+      (cond ((not (stringp ext))
+             (t-error "Invalid :html-extension: %S" ext))
+            ((string-prefix-p "." ext)
+             (t-error "Invalid :html-extension (no leading dot): %S" ext))
+            (t (t-error "Invalid :html-extension (slash, backslash or NUL): %S" ext))))
     (if (string-empty-p ext) "" (concat "." ext))))
 
 (defun t--link-org-files-as-html (raw-path info)

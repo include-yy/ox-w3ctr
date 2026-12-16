@@ -41,7 +41,7 @@
     (:html-link-org-files-as-html caller "Rewrite the .org extension in file links. No document switch.")
     (:html-inline-images flag "On by default. Nil renders body images as links and suppresses figures. The header logo is independent.")
     (:html-inline-image-rules checked "The options filter checks every link type and regexp pair before parsing, even when images are disabled. Different default extensions. Nil selects Org's default rule.")
-    (:html-extension checked "File extension without a leading dot; a leading dot signals an error. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links.")
+    (:html-extension checked "Reject a leading dot, slash, backslash or NUL. Internal dots are allowed. Nil keeps the configured extension. An empty string removes the suffix from output names and rewritten .org links.")
     (:html-external-link-function hook "Resolve file search options and cross-file IDs from TYPE, RAW-PATH, PATH, OPTION and INFO.")
     (:html-todo-kwd-class-prefix caller "Class prefix for TODO keywords. No document switch.")
     (:html-todo-format-function hook "Format a TODO keyword separately from the rest of the headline.")
